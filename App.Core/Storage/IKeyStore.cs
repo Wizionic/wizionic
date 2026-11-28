@@ -44,9 +44,12 @@ public interface IKeyStore
 
     /// <summary>Built-in tool ids the user turned off. Empty = every built-in is enabled.</summary>
     IReadOnlySet<string> DisabledBuiltinToolIds { get; }
+    /// <summary>True after the user (or setup wizard) has explicitly chosen built-in tool state.</summary>
+    bool BuiltinToolsConfigured { get; }
     bool IsBuiltinToolEnabled(string id);
     Task SetBuiltinToolEnabledAsync(string id, bool enabled, CancellationToken ct = default);
     Task SetDisabledBuiltinToolIdsAsync(IEnumerable<string> ids, CancellationToken ct = default);
+    Task SetBuiltinToolsConfiguredAsync(bool configured, CancellationToken ct = default);
 
     /// <summary>
     /// Setup-wizard default for built-in tools. Writes the current user's settings when

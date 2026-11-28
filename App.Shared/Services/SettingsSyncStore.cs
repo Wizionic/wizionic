@@ -313,7 +313,8 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
             _keys.GetAllMcpTokens().ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase),
             _keys.GetCustomConnectors().ToList(),
             oauth,
-            _keys.DisabledBuiltinToolIds.ToList());
+            _keys.DisabledBuiltinToolIds.ToList(),
+            _keys.BuiltinToolsConfigured);
         return JsonSerializer.Serialize(dto, JsonOpts);
     }
 
@@ -468,6 +469,9 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (dto.DisabledBuiltinTools != null)
             await _keys.SetDisabledBuiltinToolIdsAsync(dto.DisabledBuiltinTools, ct);
 
+        if (dto.BuiltinToolsConfigured.HasValue)
+            await _keys.SetBuiltinToolsConfiguredAsync(dto.BuiltinToolsConfigured.Value, ct);
+
         if (dto.Tokens != null)
         {
             foreach (var (name, token) in dto.Tokens)
@@ -618,7 +622,8 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         Dictionary<string, string>? Tokens,
         List<CustomMcpConnector>? CustomConnectors,
         List<OAuthConnectorSyncDto>? OAuthConnectors = null,
-        List<string>? DisabledBuiltinTools = null);
+        List<string>? DisabledBuiltinTools = null,
+        bool? BuiltinToolsConfigured = null);
 
     private sealed record OAuthConnectorSyncDto(
         string? ConnectorId,

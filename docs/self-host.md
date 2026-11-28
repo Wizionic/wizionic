@@ -47,7 +47,9 @@ A wizard-installed Home Server listens on **all interfaces** (`http://*:5150`), 
 
 The first account is created in the setup wizard (username + password, no email code). That API only accepts requests from loopback, and only while the Users table is empty. Later sign-in is password on that username. Email login codes still need a mailer (`BREVO_API_KEY` or SMTP), which a typical Home Server does not have.
 
-The sample `free-chat` and `wizionic-router` proxied providers in `appsettings.json` point at Lemonade on `http://127.0.0.1:13305/v1/` and read `LEMONADE_API_KEY`. `free-chat` uses `Qwen3.5-4B-GGUF`; `wizionic-router` exposes the stable `wizionic/router` id and forwards to `Wizionic3.5-0.8B-router-Q5_K_M.gguf`. Both set `AllowOnHomeserver: true` so they are available on a local Home Server. The router is `IsRouterOnly` — it appears under Settings → Tool routing, not the chat model menu. Change the base URL, key, or upstream model in config; the app’s saved routing id stays `wizionic/router`.
+The sample `free-chat` and `wizionic-router` proxied providers in `appsettings.json` point at Lemonade on `http://host.docker.internal:13305/v1/` and read `LEMONADE_API_KEY`. `free-chat` uses `Qwen3.5-4B-GGUF`; `wizionic-router` exposes the stable `wizionic/router` id and forwards to `Wizionic3.5-0.8B-router-Q5_K_M`. Both set `AllowOnHomeserver: true` so they are available on a local Home Server. The router is `IsRouterOnly` - it appears under Settings → Tool routing, not the chat model menu. Change the base URL, key, or upstream model in config; the app's saved routing id stays `wizionic/router`.
+
+The production `deployWebsite.ps1` starts the container with `--add-host=host.docker.internal:host-gateway` so the container can reach Lemonade on the host. Lemonade must listen on `0.0.0.0:13305`. There are no array-indexed `AiProviders__Proxied__N__BaseUrl` environment overrides; the URL lives in `appsettings.json`.
 
 `/api/proxy/*` requires a signed-in account and is rate limited. Change or remove the providers if you do not run Lemonade there.
 

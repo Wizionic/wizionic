@@ -325,7 +325,7 @@ Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Gallery`, 
 
 `AiProviders:Proxied` in `appsettings.json` / environment defines server-side OpenAI-compatible providers. The WASM/MAUI client fetches `GET /api/proxy/providers` and calls `POST /api/proxy/chat`; `AiProviderProxyService` resolves the provider, adds `Authorization: Bearer <key>` (and an optional secret header), and forwards to `{BaseUrl}/chat/completions`. Keys stay on the host.
 
-- `free-chat` and `wizionic-router` both use Lemonade at `http://127.0.0.1:13305/v1/` with `LEMONADE_API_KEY`.
+- `free-chat` and `wizionic-router` both use Lemonade at `http://host.docker.internal:13305/v1/` with `LEMONADE_API_KEY`. The production deploy adds `--add-host=host.docker.internal:host-gateway`; Lemonade listens on `0.0.0.0:13305`.
 - `wizionic-router` exposes the stable public id `wizionic/router`; `UpstreamModelId` forwards to the actual served GGUF (`Wizionic3.5-0.8B-router-Q5_K_M.gguf`). Updating the model only changes server config.
 - `IsRouterOnly` hides a model from the chat picker while keeping it in Settings → Tool routing.
 - `AllowOnHomeserver` opts a provider in on a local Home Server; the default is off.

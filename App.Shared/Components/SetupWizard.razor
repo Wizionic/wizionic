@@ -424,7 +424,7 @@
     private string firstAdminDoneLabel = "skipped";
     private bool wantLemonade;
     private bool wantOllama;
-    private bool wantHomeAssistant = true;
+    private bool wantHomeAssistant = false;
     private bool _wizardWasVisible;
     private readonly HashSet<string> selectedLemonadeModels = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> selectedOllamaModels = new(StringComparer.OrdinalIgnoreCase);
@@ -468,12 +468,15 @@
             if (AppEnvironment.IsMaui)
             {
                 await KeyStore.LoadAsync();
-                wantHomeAssistant = KeyStore.IsBuiltinToolEnabled(App.Core.Tools.BuiltinToolCatalog.HomeAssistant);
+                // First-run setup defaults HA off. Once the user has explicitly
+                // configured built-in tools, reflect their current choice.
+                wantHomeAssistant = KeyStore.BuiltinToolsConfigured
+                    && KeyStore.IsBuiltinToolEnabled(App.Core.Tools.BuiltinToolCatalog.HomeAssistant);
             }
         }
         catch
         {
-            // Setup still runs with the default (on).
+            // Setup still runs with the default (off).
         }
 
         _wizardWasVisible = Wizard.IsVisible;
@@ -483,7 +486,8 @@
     {
         var visible = Wizard.IsVisible;
         if (visible && !_wizardWasVisible && AppEnvironment.IsMaui)
-            wantHomeAssistant = KeyStore.IsBuiltinToolEnabled(App.Core.Tools.BuiltinToolCatalog.HomeAssistant);
+            wantHomeAssistant = KeyStore.BuiltinToolsConfigured
+                && KeyStore.IsBuiltinToolEnabled(App.Core.Tools.BuiltinToolCatalog.HomeAssistant);
         _wizardWasVisible = visible;
         _ = InvokeAsync(StateHasChanged);
     }
