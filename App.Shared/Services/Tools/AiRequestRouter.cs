@@ -58,9 +58,19 @@ public sealed class AiRequestRouter
         var fallback = _rules.ClassifyRules(
             message, activeModules, conversationId, useSessionStickiness: false);
 
-        var modelId = (ModelProfileId.ResolveRoutingModelId(_keyStore) ?? "").Trim();
+        var modelId = ModelProfileId.ResolveRoutingModelIdOrDefault(_keyStore);
         if (string.IsNullOrEmpty(modelId))
             return Relabel(fallback, sourceLabel + "→Rules", "no routing model");
+
+        var availableModels = _catalog.GetAvailableModels();
+        if (string.Equals(modelId, WizionicRouterModel.HostedModelId, StringComparison.OrdinalIgnoreCase) &&
+            !availableModels.Any(m => string.Equals(m.Id, modelId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Relabel(
+                fallback,
+                sourceLabel + "→Rules",
+                "hosted routing model unavailable: " + modelId);
+        }
 
         var available = activeModules
             .Where(m => m.IsAvailable && _gate.IsModuleEnabled(m.ModuleName))
@@ -129,7 +139,7 @@ public sealed class AiRequestRouter
                     sourceLabel + "→Rules",
                     string.IsNullOrWhiteSpace(text)
                         ? "AI empty reply; used rules"
-                        : "AI reply not JSON; used rules");
+                        : "AI reply not JSON: " + Truncate(text, 200) + "; used rules");
 
             if (soft != null)
                 return soft;
@@ -139,7 +149,7 @@ public sealed class AiRequestRouter
                 sourceLabel + "→Rules",
                 string.IsNullOrWhiteSpace(text)
                     ? "AI empty reply"
-                    : "AI reply not JSON: " + Truncate(text, 60));
+                    : "AI reply not JSON: " + Truncate(text, 200));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -484,29 +494,77 @@ public sealed class AiRequestRouter
         }
 
         var start = t.IndexOf('{');
-        var end = t.LastIndexOf('}');
-        if (start < 0 || end <= start)
+        if (start >= 0)
         {
-            // JSON lived only inside <think>…</think>
-            start = text.IndexOf('{');
-            end = text.LastIndexOf('}');
-            if (start < 0 || end <= start)
-                return null;
-            return text[start..(end + 1)];
+            var end = FindJsonObjectEnd(t, start);
+            if (end > start)
+                return t[start..(end + 1)];
         }
 
-        return t[start..(end + 1)];
+        // JSON lived only inside <think>…</think>, or content was duplicated.
+        start = text.IndexOf('{');
+        if (start >= 0)
+        {
+            var end = FindJsonObjectEnd(text, start);
+            if (end > start)
+                return text[start..(end + 1)];
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Finds the closing brace of the first JSON object, respecting strings/escapes.
+    /// Small models sometimes emit two JSON objects (content + reasoning) or extra prose.
+    /// </summary>
+    private static int FindJsonObjectEnd(string text, int start)
+    {
+        var depth = 0;
+        var inString = false;
+        var escape = false;
+
+        for (var i = start; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (inString)
+            {
+                if (escape)
+                    escape = false;
+                else if (c == '\\')
+                    escape = true;
+                else if (c == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (c == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (c == '{')
+            {
+                depth++;
+            }
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0)
+                    return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
     /// Small thinking models often put the only useful text in reasoning fields with empty content.
+    /// Prefer visible content; never concatenate content and reasoning into two JSON objects.
     /// </summary>
     private static string ExtractText(ChatResponse response)
     {
-        var sb = new StringBuilder();
-
-        if (!string.IsNullOrWhiteSpace(response.Text))
-            sb.AppendLine(response.Text);
+        var visible = new List<string>();
 
         if (response.Messages != null)
         {
@@ -515,9 +573,18 @@ public sealed class AiRequestRouter
                 foreach (var c in msg.Contents)
                 {
                     if (c is TextContent tc && !string.IsNullOrWhiteSpace(tc.Text))
-                        sb.AppendLine(tc.Text);
+                        visible.Add(tc.Text);
                 }
+            }
+        }
 
+        if (visible.Count == 0 && !string.IsNullOrWhiteSpace(response.Text))
+            visible.Add(response.Text);
+
+        if (visible.Count == 0 && response.Messages != null)
+        {
+            foreach (var msg in response.Messages)
+            {
                 if (msg.AdditionalProperties != null)
                 {
                     foreach (var key in new[] { "reasoning", "reasoning_content", "reasoning_text" })
@@ -526,16 +593,23 @@ public sealed class AiRequestRouter
                         {
                             var s = val as string ?? val.ToString();
                             if (!string.IsNullOrWhiteSpace(s))
-                                sb.AppendLine(s);
+                                visible.Add(s);
                         }
                     }
                 }
 
-                TryAppendRawReasoning(msg.RawRepresentation, sb);
+                var rawReasoning = new StringBuilder();
+                TryAppendRawReasoning(msg.RawRepresentation, rawReasoning);
+                if (!string.IsNullOrWhiteSpace(rawReasoning.ToString()))
+                    visible.Add(rawReasoning.ToString());
             }
         }
 
-        return sb.ToString().Trim();
+        return string.Join("\n", visible
+            .Select(v => v.Trim())
+            .Where(v => v.Length > 0)
+            .Distinct(StringComparer.Ordinal))
+            .Trim();
     }
 
     private static void TryAppendRawReasoning(object? raw, StringBuilder sb)

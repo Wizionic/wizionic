@@ -392,14 +392,15 @@
 
         <label style="margin-top: 0.75rem;">Routing model</label>
         <select class="form-select form-select-sm" style="max-width: 28rem;" @bind="routingModelDraft">
-            <option value="">— none (Rules only) —</option>
+            <option value="">— default (wizionic/router) —</option>
             @foreach (var m in routingModelOptions)
             {
                 <option value="@m.Id">@m.Label</option>
             }
         </select>
         <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
-            Prefer a small local model (Lemonade / Ollama). Not used when mode is Rules, when no model is set,
+            If blank, the hosted <code>wizionic/router</code> is used when AI or Hybrid mode needs a router.
+            Prefer a small local model (Lemonade / Ollama) when available. Not used when mode is Rules,
             or when Hybrid sees only predictable tools (Time, Calculator, Notes, Calendar, Gallery, PDF).
         </p>
 
@@ -1344,17 +1345,13 @@
                 _ => ToolRoutingMode.Rules
             };
             var modelId = string.IsNullOrWhiteSpace(routingModelDraft) ? null : routingModelDraft.Trim();
-            if (mode != ToolRoutingMode.Rules && string.IsNullOrEmpty(modelId))
-            {
-                routingSaveMessage = "Pick a routing model for AI or Hybrid mode (or switch to Rules only).";
-                routingSaveIsError = true;
-                return;
-            }
 
             await KeyStore.SetToolRoutingAsync(mode, modelId);
             routingSaveMessage = mode == ToolRoutingMode.Rules
                 ? "Tool routing saved: Rules only."
-                : $"Tool routing saved: {mode} with {modelId}.";
+                : modelId is null
+                    ? $"Tool routing saved: {mode} with the default hosted router (wizionic/router)."
+                    : $"Tool routing saved: {mode} with {modelId}.";
             routingSaveIsError = false;
         }
         catch (Exception ex)

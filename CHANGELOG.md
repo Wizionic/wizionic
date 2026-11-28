@@ -10,9 +10,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Added
 
 - Built-in tools can be switched on or off individually under **Tools → Built-in**, including PDF and cloud images. A disabled tool is never offered to the model, even when a skill or slash command asks for it.
-- The desktop setup wizard asks whether you use Home Assistant before it installs Lemonade or Ollama. Answering no leaves Home Assistant off for the first signed-in account on that device.
+- The desktop setup wizard asks whether you use Home Assistant before it installs Lemonade or Ollama. Home Assistant now starts off by default; answering yes enables it.
+- When no routing model is configured, AI/Hybrid routing uses the hosted `wizionic/router` when available. A local router installed or selected during setup still takes precedence.
 - Hosted providers now support a stable public model id (`UpstreamModelId`) and a router-only flag. The sample `wizionic-router` proxy exposes `wizionic/router` and forwards to Lemonade's `Wizionic3.5-0.8B-router-Q5_K_M.gguf`; it appears under Settings → Tool routing, not the chat picker.
-- Proxied providers can opt in on a local Home Server with `AllowOnHomeserver`. Free Chat is restored through Lemonade on `http://127.0.0.1:13305/v1/` using `LEMONADE_API_KEY`.
+- Proxied providers can opt in on a local Home Server with `AllowOnHomeserver`. Free Chat is restored through Lemonade on `http://host.docker.internal:13305/v1/` using `LEMONADE_API_KEY`. The production deploy adds the Docker `host-gateway` mapping; the URL lives in `appsettings.json`, not indexed environment overrides.
 
 ### Changed
 
@@ -22,6 +23,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Chat remembers compact tool results from recent turns, so follow-ups can use the actual entity, color, brightness, or volume rather than relying on the assistant's prose.
 - When a built-in tool is turned off, the system prompt tells the model it is disabled and where to re-enable it. Home Assistant follow-ups like "turn it off" route from the active device session in AI/Hybrid mode.
 - `GetEntityState` returns a compact state and key attributes instead of the full HA JSON blob; provider failures are marked as failed in the tool trace.
+- Hosted router responses now parse the first balanced JSON object. Proxy replies that duplicate the JSON in content and reasoning no longer produce a false `AI reply not JSON` fallback. The Settings routing test includes the raw reply when parsing still fails.
 - Light colors resolve names and `#RRGGBB` to explicit `rgb_color` (purple/violet = `#8000FF`). `ControlLight` verifies the readback, polls briefly for lag, and retries once with the current brightness before reporting an unconfirmed change. Compact state uses `last_updated` so attribute changes are visible.
 
 ## [0.3.23] — 2026-11-21

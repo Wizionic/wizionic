@@ -1,4 +1,5 @@
 using App.Core.Cloud;
+using App.Core.Tools;
 
 namespace App.Core.Storage;
 
@@ -79,6 +80,19 @@ public static class ModelProfileId
         if (!string.IsNullOrWhiteSpace(fromProfile))
             return fromProfile;
         return keys.ToolRoutingModelId;
+    }
+
+    /// <summary>
+    /// Explicit profile/setting routing model, or the hosted Wizionic router when
+    /// nothing is configured. The default is resolved at runtime so local Lemonade/
+    /// Ollama auto-selection can still fill an empty routing slot.
+    /// </summary>
+    public static string ResolveRoutingModelIdOrDefault(IKeyStore keys, string? pickerOrCatalogId = null)
+    {
+        var configured = ResolveRoutingModelId(keys, pickerOrCatalogId);
+        return string.IsNullOrWhiteSpace(configured)
+            ? WizionicRouterModel.HostedModelId
+            : configured.Trim();
     }
 
     public static string? ResolveImageModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>

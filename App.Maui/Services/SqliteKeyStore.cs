@@ -31,6 +31,7 @@ public class SqliteKeyStore : IKeyStore
     private const string MaxOutputTokensKey = "wasm-max-output-tokens";
     private const string ToolRoutingKey = "wasm-tool-routing";
     private const string BuiltinToolsKey = "wasm-builtin-tools";
+    private const string BuiltinToolsConfiguredKey = "wasm-builtin-tools-configured";
     private const string HelpModelsKey = "wasm-help-models";
     private const string SystemPromptKey = "wasm-system-prompt";
     private const string UserProfileKey = "wasm-user-profile";
@@ -59,6 +60,7 @@ public class SqliteKeyStore : IKeyStore
     private OllamaConfig _ollamaConfig = new();
     private LemonadeConfig _lemonadeConfig = new();
     private HashSet<string> _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
+    private bool _builtinToolsConfigured;
     private HashSet<string> _enabledMcpServers = new();
     private Dictionary<string, string> _mcpTokens = new();
     private List<CustomMcpConnector> _customMcpConnectors = new();
@@ -110,6 +112,9 @@ public class SqliteKeyStore : IKeyStore
             if (ids != null)
                 _disabledBuiltinTools = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
         }
+
+        var configuredJson = await GetItemAsync(BuiltinToolsConfiguredKey, ct);
+        _builtinToolsConfigured = configuredJson is "1" or "true" or "True";
 
         var mcpJson = await GetItemAsync(McpEnabledKey, ct);
         if (!string.IsNullOrEmpty(mcpJson))
@@ -256,6 +261,7 @@ public class SqliteKeyStore : IKeyStore
         _ollamaConfig = new();
         _lemonadeConfig = new();
         _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
+        _builtinToolsConfigured = false;
         _enabledMcpServers = new();
         _mcpTokens = new();
         _customMcpConnectors = new();
@@ -455,6 +461,7 @@ public class SqliteKeyStore : IKeyStore
     }
 
     public IReadOnlySet<string> DisabledBuiltinToolIds => _disabledBuiltinTools;
+    public bool BuiltinToolsConfigured => _builtinToolsConfigured;
 
     public bool IsBuiltinToolEnabled(string id) =>
         !string.IsNullOrWhiteSpace(id) && !_disabledBuiltinTools.Contains(id);
@@ -468,6 +475,7 @@ public class SqliteKeyStore : IKeyStore
         else
             _disabledBuiltinTools.Add(id);
 
+        _builtinToolsConfigured = true;
         await SaveBuiltinToolsAsync(ct);
     }
 
@@ -475,7 +483,14 @@ public class SqliteKeyStore : IKeyStore
     {
         _disabledBuiltinTools = new HashSet<string>(
             ids.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
+        _builtinToolsConfigured = true;
         await SaveBuiltinToolsAsync(ct);
+    }
+
+    public async Task SetBuiltinToolsConfiguredAsync(bool configured, CancellationToken ct = default)
+    {
+        _builtinToolsConfigured = configured;
+        await SetItemAsync(BuiltinToolsConfiguredKey, configured ? "1" : "0", ct);
     }
 
     public async Task SetBuiltinToolsDeviceDefaultAsync(bool useHomeAssistant, CancellationToken ct = default)
@@ -491,17 +506,21 @@ public class SqliteKeyStore : IKeyStore
             .ToList());
 
         _disabledBuiltinTools = new HashSet<string>(disabled, StringComparer.OrdinalIgnoreCase);
+        _builtinToolsConfigured = true;
 
         if (_auth.IsAuthenticated)
         {
             await SetItemAsync(BuiltinToolsKey, json, ct);
+            await SetItemAsync(BuiltinToolsConfiguredKey, "1", ct);
             return;
         }
 
         // Signed out (first-run wizard): write both the guest key (for in-session
         // reloads) and the unprefixed device default (inherited by the first sign-in).
         await SetItemAsync(BuiltinToolsKey, json, ct);
+        await SetItemAsync(BuiltinToolsConfiguredKey, "1", ct);
         await _db.SetStringAsync(BuiltinToolsKey, json, ct);
+        await _db.SetStringAsync(BuiltinToolsConfiguredKey, "1", ct);
     }
 
     private async Task SaveBuiltinToolsAsync(CancellationToken ct)
@@ -510,6 +529,7 @@ public class SqliteKeyStore : IKeyStore
             .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
             .ToList());
         await SetItemAsync(BuiltinToolsKey, json, ct);
+        await SetItemAsync(BuiltinToolsConfiguredKey, _builtinToolsConfigured ? "1" : "0", ct);
     }
 
     public string? HelpAnswerModelId => _helpAnswerModelId;

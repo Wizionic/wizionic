@@ -33,9 +33,11 @@ public sealed class CompositeRequestRouter : IRequestRouter
         CancellationToken ct = default)
     {
         var mode = _keyStore.ToolRoutingMode;
-        var hasModel = !string.IsNullOrWhiteSpace(_keyStore.ToolRoutingModelId);
+        var routingModelId = ModelProfileId.ResolveRoutingModelIdOrDefault(_keyStore);
+        var hasModel = !string.IsNullOrWhiteSpace(routingModelId);
 
-        // No model configured → always rules
+        // No model configured → always rules (the default resolver normally supplies
+        // wizionic/router, but keep this guard if that changes).
         if (mode is ToolRoutingMode.Ai or ToolRoutingMode.Hybrid && !hasModel)
             mode = ToolRoutingMode.Rules;
 
