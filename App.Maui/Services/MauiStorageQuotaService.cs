@@ -1,4 +1,5 @@
 using App.Core.Auth;
+using App.Core.Diagnostics;
 using App.Core.Storage;
 using System.Globalization;
 
@@ -9,10 +10,20 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
     private const string PercentKey = "app-storage-quota-percent";
     private const string HardCapKey = "app-storage-quota-hard-cap";
 
+    /// <summary>
+    /// A snapshot is several full-table scans, so it is cached and reused by every save in the
+    /// window. Deletes and compaction invalidate it explicitly.
+    /// </summary>
+    private static readonly TimeSpan SnapshotTtl = TimeSpan.FromSeconds(30);
+
     private readonly SqliteSettingsDatabase _settings;
     private readonly SqliteHistoryDatabase _history;
     private readonly IAuthService _auth;
     private readonly string _dataRoot;
+    private readonly SemaphoreSlim _snapshotGate = new(1, 1);
+
+    private SnapshotCache? _cache;
+    private long _reservedBytes;
 
     public MauiStorageQuotaService(
         SqliteSettingsDatabase settings,
@@ -24,6 +35,8 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
         _auth = auth;
         _dataRoot = MauiAppData.Directory;
     }
+
+    private sealed record SnapshotCache(StorageQuotaSnapshot Snapshot, DateTime AtUtc);
 
     private string PrefKey(string baseKey)
     {
@@ -54,6 +67,7 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
             PrefKey(HardCapKey),
             settings.HardCapBytes is > 0 ? settings.HardCapBytes.Value.ToString(CultureInfo.InvariantCulture) : "",
             ct);
+        InvalidateSnapshot();
     }
 
     public async Task<long> MeasureAppUsageBytesAsync(CancellationToken ct = default)
@@ -62,18 +76,49 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
         return snap.AppUsageBytes;
     }
 
-    public async Task<StorageQuotaSnapshot> GetSnapshotAsync(CancellationToken ct = default)
+    public Task<StorageQuotaSnapshot> GetSnapshotAsync(CancellationToken ct = default)
     {
+        var cached = _cache;
+        if (cached is not null && DateTime.UtcNow - cached.AtUtc < SnapshotTtl)
+            return Task.FromResult(cached.Snapshot);
+
+        return RefreshSnapshotAsync(ct);
+    }
+
+    private async Task<StorageQuotaSnapshot> RefreshSnapshotAsync(CancellationToken ct)
+    {
+        await _snapshotGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var cached = _cache;
+            if (cached is not null && DateTime.UtcNow - cached.AtUtc < SnapshotTtl)
+                return cached.Snapshot;
+
+            // Scanning every content table plus DriveInfo must not run on the UI thread.
+            var snapshot = await MauiSqlite.OffUiThreadAsync(() => BuildSnapshotAsync(ct)).ConfigureAwait(false);
+            _cache = new SnapshotCache(snapshot, DateTime.UtcNow);
+            Interlocked.Exchange(ref _reservedBytes, 0);
+            return snapshot;
+        }
+        finally
+        {
+            _snapshotGate.Release();
+        }
+    }
+
+    private async Task<StorageQuotaSnapshot> BuildSnapshotAsync(CancellationToken ct)
+    {
+        using var trace = PerfTrace.Begin("storage.quota.snapshot");
+
         var settings = await GetSettingsAsync(ct);
 
-        // Live content lengths (encrypted payloads) — reflects deletes without waiting for VACUUM.
-        var chat = await _history.SumContentLengthAsync("conversation_content", ct);
-        var notes = await _history.SumContentLengthAsync("note_content", ct);
-        var galleryImages = await _history.SumContentLengthAsync("album_image_content", ct);
-        var galleryLegacy = await _history.SumContentLengthAsync("album_content", ct);
-        var gallery = galleryImages + galleryLegacy;
-        var noteAudio = await _history.SumContentLengthAsync("note_audio_content", ct);
-        var documents = await _history.SumContentLengthAsync("document_content", ct);
+        // One connection, one command: live encrypted payload sizes per area.
+        var totals = await _history.ReadContentTotalsAsync(ct);
+        var chat = totals.Conversations;
+        var notes = totals.Notes;
+        var gallery = totals.AlbumImages + totals.LegacyAlbums;
+        var noteAudio = totals.NoteAudio;
+        var documents = totals.Documents;
 
         // On-disk size of the app data DB only (not help_rag.db / other files under AppData).
         long dbBytes = 0;
@@ -125,14 +170,34 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
         // Drop leftover whole-album blobs from the first gallery implementation.
         await _history.PurgeLegacyAlbumContentAsync(ct);
         await _history.VacuumAsync(ct);
+        InvalidateSnapshot();
     }
 
     public async Task<bool> CanAcceptBytesAsync(long additionalBytes, CancellationToken ct = default)
     {
         if (additionalBytes <= 0) return true;
+
         var snap = await GetSnapshotAsync(ct);
-        return snap.AppUsageBytes + additionalBytes <= snap.EffectiveLimitBytes;
+
+        // The snapshot is cached, so count bytes accepted since it was taken.
+        var used = snap.AppUsageBytes + Interlocked.Read(ref _reservedBytes) + additionalBytes;
+        if (used > snap.EffectiveLimitBytes && _cache is not null && DateTime.UtcNow - _cache.AtUtc >= SnapshotTtl / 4)
+        {
+            // Close to the edge and working from an older snapshot: take a fresh reading.
+            InvalidateSnapshot();
+            snap = await GetSnapshotAsync(ct);
+            used = snap.AppUsageBytes + Interlocked.Read(ref _reservedBytes) + additionalBytes;
+        }
+
+        if (used > snap.EffectiveLimitBytes)
+            return false;
+
+        Interlocked.Add(ref _reservedBytes, additionalBytes);
+        return true;
     }
+
+    /// <summary>Drop the cached snapshot (settings change, compact, or a caller that just deleted data).</summary>
+    public void InvalidateSnapshot() => _cache = null;
 
     private static long FileSizeIfExists(string path)
     {

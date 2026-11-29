@@ -1,6 +1,7 @@
 using App.Core.Auth;
 using App.Core.Cloud;
 using App.Core.Connectors;
+using App.Core.Diagnostics;
 using App.Core.Lemonade;
 using App.Core.ModelsDev;
 using App.Core.Ollama;
@@ -43,6 +44,8 @@ public class SqliteKeyStore : IKeyStore
     private readonly SqliteSettingsDatabase _db;
     private readonly IAuthService _auth;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private bool _loaded;
 
     private List<CloudProviderConfig> _cloudProviders = new();
     private List<ModelProfile> _modelProfiles = new();
@@ -79,6 +82,8 @@ public class SqliteKeyStore : IKeyStore
 
     public async Task LoadAsync(CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin("keys.load");
+        _loaded = false;
         ResetInMemoryState();
 
         var cloudJson = await GetItemAsync(CloudProvidersKey, ct);
@@ -243,6 +248,29 @@ public class SqliteKeyStore : IKeyStore
             _userProfile.AssistantName = storedName.Trim();
 
         await MigrateAssistantNameFromHomeAssistantAsync(ct);
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Ticker-safe load: the settings are read from SQLite once per sign-in/profile change,
+    /// not every time a background loop wants to know the current model or tool routing.
+    /// </summary>
+    public async Task EnsureLoadedAsync(CancellationToken ct = default)
+    {
+        if (_loaded)
+            return;
+
+        await _loadGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_loaded)
+                return;
+            await LoadAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
     }
 
     private void ResetInMemoryState()
