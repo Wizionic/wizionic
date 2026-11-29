@@ -1,4 +1,5 @@
 using App.Core.Auth;
+using App.Core.Diagnostics;
 using App.Core.Storage;
 using System.Net;
 using System.Text.Json;
@@ -118,6 +119,7 @@ public class SqliteConversationStore : IConversationStore
 
     public async Task<List<ChatMessage>> LoadConversationAsync(string id, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin($"chat.load {id}");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
         var json = await ReadContentAsync(storageKey, ct);
@@ -130,6 +132,7 @@ public class SqliteConversationStore : IConversationStore
 
     public async Task SaveConversationAsync(string id, List<ChatMessage> messages, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin($"chat.save {id}");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
         var json = JsonSerializer.Serialize(messages);
@@ -208,6 +211,7 @@ public class SqliteConversationStore : IConversationStore
 
     public async Task UpdateIndexAfterSaveAsync(string id, List<ChatMessage> messages, List<LocalConvo> currentIndex, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin($"chat.index {id}");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
         var existing = await _db.GetConvoMetaByIdAsync(ns, id, ct);

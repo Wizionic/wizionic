@@ -237,6 +237,9 @@ public static class MauiProgram
 
 	private static void RegisterAppServices(IServiceCollection services, IConfiguration configuration)
 	{
+		// Slow-operation/UI-stall trace beside the SQLite files. Enabled for the life of the process.
+		App.Core.Diagnostics.PerfTrace.LogFilePath = Path.Combine(MauiAppData.Directory, "perf.log");
+
 		services.Configure<AppServerOptions>(
 			configuration.GetSection(AppServerOptions.SectionName));
 

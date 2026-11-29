@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using App.Core.Auth;
+using App.Core.Diagnostics;
 
 namespace App.Core.Storage;
 
@@ -67,6 +68,7 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
 
     public async Task<List<SyncManifestEntry>> LoadManifestEntriesAsync(bool backfillMissingFingerprints = false, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin("notes.manifest");
         var headers = await HeadersAsync(Namespace, ct);
         var list = new List<SyncManifestEntry>(headers.Count);
         foreach (var header in headers)
@@ -105,6 +107,7 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
 
     public async Task<NoteCommit> CommitAsync(string id, NoteMutation mutation, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin($"note.commit {id}");
         var ns = Namespace;
         var key = Key(ns, id);
         var incoming = mutation.Entries == null ? null : NoteSyncMerger.Normalize(mutation.Entries);

@@ -10,6 +10,12 @@ public interface IKeyStore
 
     Task LoadAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Loads only when the implementation has no cached state. Background tickers use this
+    /// instead of <see cref="LoadAsync"/> so an idle app does not re-read settings on a timer.
+    /// </summary>
+    Task EnsureLoadedAsync(CancellationToken ct = default) => LoadAsync(ct);
+
     string LastSelectedModel { get; }
     /// <summary>True when the user has additive custom instructions (the locked core is never stored).</summary>
     bool HasCustomInstructions { get; }

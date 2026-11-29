@@ -1,4 +1,5 @@
 using App.Core.Auth;
+using App.Core.Diagnostics;
 using App.Core.Storage;
 using Microsoft.JSInterop;
 using System.Text.Json;
@@ -128,6 +129,7 @@ public class SqliteGalleryStore : IGalleryStore
 
     public async Task<List<SyncManifestEntry>> LoadManifestEntriesAsync(bool backfillMissingFingerprints = false, CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin("gallery.album.manifest");
         var ns = GetPrefix();
         var metas = await _db.GetAlbumMetasByNamespaceAsync(ns, ct);
         var entries = new List<SyncManifestEntry>();
@@ -142,7 +144,10 @@ public class SqliteGalleryStore : IGalleryStore
                 ? DeleteSyncPayload.AckValue(deletedAtTicks.Value)
                 : m.ContentFingerprint ?? "";
 
-            if (!deletedAtTicks.HasValue && (backfillMissingFingerprints || string.IsNullOrEmpty(fingerprint)))
+            // Recompute only when the album has no fingerprint. `backfillMissingFingerprints`
+            // used to force a rewrite of every album on every sync manifest, which made an idle
+            // device a continuous writer. Image changes already schedule an album-meta update.
+            if (!deletedAtTicks.HasValue && string.IsNullOrEmpty(fingerprint))
             {
                 var refs = await BuildImageRefsAsync(m.Id, ct);
                 fingerprint = SyncFingerprint.ForAlbumMeta(
@@ -159,6 +164,7 @@ public class SqliteGalleryStore : IGalleryStore
 
     public async Task<List<SyncManifestEntry>> LoadImageManifestEntriesAsync(CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin("gallery.image.manifest");
         var ns = GetPrefix();
         var metas = await _db.GetAlbumImageMetasByNamespaceAsync(ns, ct);
         var entries = new List<SyncManifestEntry>();

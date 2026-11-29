@@ -6,39 +6,45 @@ namespace App.Maui.Services;
 public sealed class SqliteSettingsDatabase
 {
     private readonly string _connectionString;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
     private bool _initialized;
 
     public SqliteSettingsDatabase()
     {
         var dbPath = Path.Combine(MauiAppData.Directory, "wizionic_local.db");
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath
-        }.ToString();
+        _connectionString = MauiSqlite.ConnectionString(dbPath);
     }
 
     public async Task EnsureInitializedAsync(CancellationToken ct = default)
     {
         if (_initialized) return;
 
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
-        var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY NOT NULL,
-                value TEXT
-            );
-            """;
-        await cmd.ExecuteNonQueryAsync(ct);
-        _initialized = true;
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_initialized) return;
+
+            await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
+            var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY NOT NULL,
+                    value TEXT
+                );
+                """;
+            await cmd.ExecuteNonQueryAsync(ct);
+            _initialized = true;
+        }
+        finally
+        {
+            _initGate.Release();
+        }
     }
 
     public async Task<string?> GetStringAsync(string key, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT value FROM settings WHERE key = $key";
         cmd.Parameters.AddWithValue("$key", key);
@@ -49,8 +55,7 @@ public sealed class SqliteSettingsDatabase
     public async Task SetStringAsync(string key, string? value, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO settings (key, value) VALUES ($key, $value)
@@ -64,8 +69,7 @@ public sealed class SqliteSettingsDatabase
     public async Task RemoveAsync(string key, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM settings WHERE key = $key";
         cmd.Parameters.AddWithValue("$key", key);

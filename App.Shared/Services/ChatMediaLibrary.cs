@@ -1,3 +1,4 @@
+using App.Core.Diagnostics;
 using App.Core.Storage;
 using Microsoft.JSInterop;
 
@@ -28,6 +29,7 @@ public sealed class ChatMediaLibrary : IChatMediaLibrary
 
     public async Task<List<GalleryImage>> LoadThumbsAsync(CancellationToken ct = default)
     {
+        using var trace = PerfTrace.Begin("gallery.chatMedia.thumbs");
         var list = new List<GalleryImage>();
         await foreach (var item in EnumerateChatImagesAsync(ct))
         {

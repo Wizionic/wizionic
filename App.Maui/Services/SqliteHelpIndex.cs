@@ -19,7 +19,7 @@ public sealed class SqliteHelpIndex : IHelpIndex
     {
         Directory.CreateDirectory(MauiAppData.Directory);
         _path = Path.Combine(MauiAppData.Directory, "help_rag.db");
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = _path }.ToString();
+        _connectionString = MauiSqlite.ConnectionString(_path);
     }
 
     public async Task<HelpIndexStatus> GetStatusAsync(CancellationToken ct = default)
@@ -185,8 +185,7 @@ public sealed class SqliteHelpIndex : IHelpIndex
 
     private async Task<SqliteConnection> OpenAsync(CancellationToken ct)
     {
-        var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         TryLoadSqliteVec(conn);
         return conn;
     }

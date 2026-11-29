@@ -1,3 +1,4 @@
+using App.Core.Diagnostics;
 using App.Core.Storage;
 using App.Core.Workflows;
 using Microsoft.Extensions.DependencyInjection;
@@ -104,7 +105,8 @@ public sealed class WorkflowDueHost : IDisposable
         await _tick.WaitAsync(ct);
         try
         {
-            await _keys.LoadAsync(ct);
+            using var trace = PerfTrace.Begin("workflow.tick");
+            await _keys.EnsureLoadedAsync(ct);
             _workflowTick++;
             if (_workflowTick >= 4)
             {

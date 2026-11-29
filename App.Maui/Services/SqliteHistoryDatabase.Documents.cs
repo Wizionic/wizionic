@@ -18,8 +18,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task<List<DocumentMetaRow>> GetDocumentMetasByNamespaceAsync(string ns, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT storage_key, id, namespace, name, content_type, size, last_updated, source, conversation_id
@@ -47,8 +46,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task<DocumentMetaRow?> GetDocumentMetaAsync(string ns, string id, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT storage_key, id, namespace, name, content_type, size, last_updated, source, conversation_id
@@ -75,8 +73,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task PutDocumentAsync(DocumentMetaRow row, string contentKey, string content, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         using var transaction = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
@@ -114,8 +111,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task DeleteDocumentMetaAsync(string storageKey, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM document_meta WHERE storage_key = $key";
         cmd.Parameters.AddWithValue("$key", storageKey);
@@ -125,8 +121,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task<string?> GetDocumentContentAsync(string storageKey, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT content FROM document_content WHERE storage_key = $key";
         cmd.Parameters.AddWithValue("$key", storageKey);
@@ -136,8 +131,7 @@ public sealed partial class SqliteHistoryDatabase
     public async Task DeleteDocumentContentAsync(string storageKey, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
         var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM document_content WHERE storage_key = $key";
         cmd.Parameters.AddWithValue("$key", storageKey);

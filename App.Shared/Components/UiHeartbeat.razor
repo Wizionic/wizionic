@@ -1,0 +1,74 @@
+@using App.Core.Diagnostics
+@implements IAsyncDisposable
+
+@code {
+    // Probes the Blazor dispatcher twice a second from the thread pool. A round trip that takes
+    // far longer than the period means the UI thread was blocked (in Blazor Hybrid that is also
+    // the WinUI message loop, which is what Windows reports as "Not Responding"). Slow probes go
+    // to the perf trace, so a freeze names its own duration instead of being guessed at.
+
+    private const int ProbePeriodMs = 500;
+    private const int StallThresholdMs = 400;
+    private const int MinLogSpacingMs = 3000;
+
+    private CancellationTokenSource? _cts;
+    private Task? _loop;
+
+    protected override void OnInitialized()
+    {
+        // Only the desktop app installs a trace file; the host/WASM skip the probe entirely.
+        if (!PerfTrace.Enabled)
+            return;
+
+        _cts = new CancellationTokenSource();
+        _loop = ProbeAsync(_cts.Token);
+    }
+
+    private async Task ProbeAsync(CancellationToken ct)
+    {
+        var expected = Environment.TickCount64 + ProbePeriodMs;
+        var lastLog = 0L;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(ProbePeriodMs, ct).ConfigureAwait(false);
+
+                var due = expected;
+                var started = Environment.TickCount64;
+                expected = started + ProbePeriodMs;
+
+                try
+                {
+                    await InvokeAsync(() => { }).ConfigureAwait(false);
+                }
+                catch
+                {
+                    return; // circuit/component went away
+                }
+
+                var completed = Environment.TickCount64;
+                var roundTrip = completed - started;
+                var drift = Math.Max(0, started - due);
+                var stall = Math.Max(roundTrip, drift);
+                if (stall < StallThresholdMs || completed - lastLog < MinLogSpacingMs)
+                    continue;
+
+                lastLog = completed;
+                PerfTrace.UiStall(stall, $"(dispatcher round trip {roundTrip} ms, timer drift {drift} ms)");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { /* diagnostics only */ }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { _cts?.Cancel(); } catch { /* ignore */ }
+        if (_loop is not null)
+        {
+            try { await _loop; } catch { /* ignore */ }
+        }
+        _cts?.Dispose();
+    }
+}
