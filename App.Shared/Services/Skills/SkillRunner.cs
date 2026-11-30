@@ -1,5 +1,6 @@
 using System.Text;
 using App.Core.Chat;
+using Microsoft.Extensions.AI;
 using App.Core.Skills;
 using App.Core.Storage;
 using App.Core.Tools;
@@ -20,6 +21,7 @@ public sealed class SkillRunner : ISkillRunner
     private readonly IChatModelCatalog _catalog;
     private readonly IToolProvider _tools;
     private readonly IToolExecutionTrace _trace;
+    private readonly ISkillEditPolicyStore _policies;
     private readonly ISkillRunLogStore? _runLogs;
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private int _persistGen;
@@ -32,6 +34,7 @@ public sealed class SkillRunner : ISkillRunner
         IChatModelCatalog catalog,
         IToolProvider tools,
         IToolExecutionTrace trace,
+        ISkillEditPolicyStore policies,
         ISkillRunLogStore? runLogs = null)
     {
         _skills = skills;
@@ -40,6 +43,7 @@ public sealed class SkillRunner : ISkillRunner
         _catalog = catalog;
         _tools = tools;
         _trace = trace;
+        _policies = policies;
         _runLogs = runLogs;
     }
 
@@ -49,6 +53,8 @@ public sealed class SkillRunner : ISkillRunner
             return Fail("No skill specified.");
 
         await _skills.LoadAsync(ct);
+        try { await _policies.LoadAsync(ct); }
+        catch { /* policy is optional; defaults to off */ }
         if (_runLogs is not null)
         {
             try { await _runLogs.LoadAsync(ct); }
@@ -91,12 +97,45 @@ public sealed class SkillRunner : ISkillRunner
             .Where(m => !active.Contains(m))
             .ToList();
 
+        var editPolicy = _policies.Contains(record.Id)
+            ? _policies.Get(record.Id)
+            : SkillEditPolicy.NormalizeLegacy(record.EditPolicy);
+        if (!_policies.Contains(record.Id))
+        {
+            try { await _policies.SetAsync(record.Id, editPolicy, ct); }
+            catch { /* migration is best-effort */ }
+        }
+
+        var skillTools = _tools.GetToolsForModules(["Skills"], includeMcp: false)
+            .OfType<AIFunction>()
+            .ToList();
+        var factEnabled = skillTools.Any(f =>
+            f.Name.Equals(SkillImprovementPrompts.ToolName, StringComparison.OrdinalIgnoreCase));
+        var createEnabled = skillTools.Any(f =>
+            f.Name.Equals(SkillAuthoringPrompts.CreateToolName, StringComparison.OrdinalIgnoreCase));
+
+        var selfImprove = !string.Equals(editPolicy, SkillEditPolicy.Off, StringComparison.OrdinalIgnoreCase)
+            && active.Contains("Skills")
+            && factEnabled;
+        if (selfImprove)
+        {
+            if (!modules.Contains("Skills", StringComparer.OrdinalIgnoreCase))
+                modules.Add("Skills");
+        }
+        else
+        {
+            // Policy is authoritative even if allowed-tools lists the authoring tool.
+            modules.RemoveAll(m => m.Equals("Skills", StringComparison.OrdinalIgnoreCase));
+        }
+
         var body = !string.IsNullOrWhiteSpace(request.BodyOverride)
             ? request.BodyOverride!
             : doc.BodyMarkdown;
 
         var prior = SkillPriorOutcomes.Format(_runLogs, record.Id);
         var system = BuildSkillSystemPrompt(doc, body, request.Parameters, resolution, modelId, prior);
+        if (selfImprove)
+            system += "\n\n" + SkillImprovementPrompts.Build(editPolicy, createEnabled);
         if (disabledModules.Count > 0)
         {
             system += "\n\nUnavailable tools (disabled or not configured on this device): " +
@@ -117,12 +156,16 @@ public sealed class SkillRunner : ISkillRunner
             Source = source,
             WorkflowId = request.WorkflowId,
             WorkflowName = request.WorkflowName,
+            WorkflowRunId = request.WorkflowRunId,
+            ProjectId = request.ProjectId,
+            ProjectName = request.ProjectName,
             TriggerDetail = request.TriggerDetail,
             TaskId = request.TaskId,
             State = SkillRunState.Running,
             StartedAtUtc = started,
             EndedAtUtc = started,
-            Success = false
+            Success = false,
+            UserMessage = request.RequestedMessage ?? request.UserMessageOverride
         };
 
         _trace.Clear();
@@ -149,6 +192,9 @@ public sealed class SkillRunner : ISkillRunner
             !string.Equals(requested, modelId, StringComparison.OrdinalIgnoreCase))
             _trace.Record($"Model '{requested}' is not available on this device; using '{modelId}'.");
         _trace.Record($"🔧 Modules: [{string.Join(", ", modules)}] · MCP={resolution.IncludeMcp}");
+        _trace.Record(selfImprove
+            ? $"📝 Self-improvement: {SkillEditPolicy.Label(editPolicy)} (review in Tools → Skills)"
+            : "📝 Self-improvement: off");
         _trace.Record("📜 Loading skill instructions…");
         _trace.Record("▶ Starting model + tools…");
 
@@ -159,7 +205,12 @@ public sealed class SkillRunner : ISkillRunner
 
         SkillExecutionContext.Current = new SkillExecutionContext
         {
+            SkillId = record.Id,
             SkillName = doc.Name,
+            EditPolicy = editPolicy,
+            Source = source,
+            RunLogId = log.Id,
+            OwnsLog = true,
             SystemInstructions = system,
             Modules = modules,
             IncludeMcp = resolution.IncludeMcp,
@@ -341,6 +392,9 @@ public sealed class SkillRunner : ISkillRunner
         Source = log.Source,
         WorkflowId = log.WorkflowId,
         WorkflowName = log.WorkflowName,
+        WorkflowRunId = log.WorkflowRunId,
+        ProjectId = log.ProjectId,
+        ProjectName = log.ProjectName,
         TriggerDetail = log.TriggerDetail,
         TaskId = log.TaskId,
         State = log.State,
@@ -349,6 +403,7 @@ public sealed class SkillRunner : ISkillRunner
         Success = log.Success,
         Error = log.Error,
         ResultText = log.ResultText,
+        UserMessage = log.UserMessage,
         LogLines = log.LogLines?.ToList() ?? new(),
         Steps = log.Steps?.Select(s => s.Clone()).ToList() ?? new()
     };
@@ -409,6 +464,16 @@ public sealed class SkillExecutionContext
     }
 
     public string SkillName { get; set; } = "";
+    public string SkillId { get; set; } = "";
+    /// <summary><see cref="SkillEditPolicy"/> for this run.</summary>
+    public string EditPolicy { get; set; } = SkillEditPolicy.Off;
+    /// <summary>manual | chat | workflow | a2a.</summary>
+    public string Source { get; set; } = "";
+    public string? RunLogId { get; set; }
+    /// <summary>True when <see cref="SkillRunner"/> already persists this run's log.</summary>
+    public bool OwnsLog { get; set; }
+    /// <summary>Facts proposed during this run (bounded so a model cannot spam the history).</summary>
+    public int ProposalCount { get; set; }
     public string SystemInstructions { get; set; } = "";
     public IReadOnlyList<string> Modules { get; set; } = Array.Empty<string>();
     public bool IncludeMcp { get; set; }

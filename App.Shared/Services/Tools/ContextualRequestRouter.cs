@@ -57,6 +57,45 @@ public sealed class ContextualRequestRouter : IRequestRouter
         string? conversationId = null,
         bool useSessionStickiness = true)
     {
+        var route = ClassifyRulesCore(message, activeModules, conversationId, useSessionStickiness);
+
+        // A skill-authoring request can ride alongside a device/tool intent, or stand alone.
+        if (string.IsNullOrWhiteSpace(route.SkillId) && MessageSuggestsSkillAuthoring(message))
+        {
+            var hasSkills = activeModules.Any(m =>
+                m.IsAvailable &&
+                _gate.IsModuleEnabled(m.ModuleName) &&
+                m.ModuleName.Equals("Skills", StringComparison.OrdinalIgnoreCase));
+
+            if (hasSkills)
+            {
+                if (route.Modules.Count == 0)
+                {
+                    return RequestRoute.WithModules(
+                        ["Skills"],
+                        "skill authoring intent",
+                        source: "Rules");
+                }
+
+                if (!route.Modules.Contains("Skills", StringComparer.OrdinalIgnoreCase))
+                {
+                    return route with
+                    {
+                        Modules = route.Modules.Concat(["Skills"]).ToList()
+                    };
+                }
+            }
+        }
+
+        return route;
+    }
+
+    private RequestRoute ClassifyRulesCore(
+        string message,
+        IReadOnlyList<IToolModule> activeModules,
+        string? conversationId,
+        bool useSessionStickiness)
+    {
         var available = new HashSet<string>(
             activeModules.Where(m => m.IsAvailable && _gate.IsModuleEnabled(m.ModuleName)).Select(m => m.ModuleName),
             StringComparer.OrdinalIgnoreCase);
@@ -333,6 +372,25 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (hits.Count == 1) return hits[0];
 
         return null;
+    }
+
+    /// <summary>
+    /// True when the user asks to turn a workflow into a new skill, or otherwise author one.
+    /// Slash skill runs are excluded; those are already skill-scoped.
+    /// </summary>
+    public static bool MessageSuggestsSkillAuthoring(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.Trim().ToLowerInvariant();
+        if (m.StartsWith('/'))
+            return false;
+        if (!Regex.IsMatch(m, @"\bskills?\b"))
+            return false;
+
+        return Regex.IsMatch(m,
+            @"\b(create|make|add|new|save|write|turn|convert|build|draft)\b");
     }
 
     /// <summary>

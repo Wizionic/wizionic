@@ -70,9 +70,9 @@
         <section class="cf-conn-section">
             <h2 class="cf-conn-section-title">Workflows</h2>
             <p class="text-muted" style="font-size:0.88rem;margin:-0.35rem 0 0.85rem;">
-                Schedule skills with model routing. Runs show on the Workflows calendar and in Skills → Recent runs.
+                Schedule skills with model routing. Runs show on the Workflows calendar and in the list below.
             </p>
-            <WorkflowsPanel />
+            <WorkflowsPanel PresetSkillId="@presetSkillId" />
         </section>
     }
     else if (activeTab == "fleet")
@@ -482,6 +482,7 @@
 
 @code {
     private string activeTab = "tools";
+    private string? presetSkillId;
     private void ShowSkillsTab() => activeTab = "skills";
     private void ShowWorkflowsTab() => activeTab = "workflows";
     private void ShowFleetTab() => activeTab = "fleet";
@@ -502,7 +503,9 @@
         new(BuiltinToolCatalog.LocalImages, "🍋", "Lemonade", "Local image and speech tools", "Lemonade", false),
         new(BuiltinToolCatalog.CloudImages, "☁️", "Cloud images", "Generate and edit images with the selected cloud provider", "Cloud", false),
         new(BuiltinToolCatalog.Browser, "🌐", "Web browser", "Embedded browser agent (desktop app)", "BrowserAgent", true),
-        new(BuiltinToolCatalog.HomeAssistant, "🏠", "Home Assistant", "Control HA devices (desktop app)", "HomeAssistant", true)
+        new(BuiltinToolCatalog.HomeAssistant, "🏠", "Home Assistant", "Control HA devices (desktop app)", "HomeAssistant", true),
+        new(BuiltinToolCatalog.SkillCreate, "🆕", "Create skills", "Let chat draft new skills for review", "Skills", false),
+        new(BuiltinToolCatalog.SkillEdit, "📝", "Skill self-improvement", "Let a running model propose verified facts for the current skill", "Skills", false)
     ];
 
     private IEnumerable<BuiltinToolRow> VisibleBuiltinTools =>
@@ -662,7 +665,10 @@
                         activeTab = "skills";
                     else if (val.Equals("fleet", StringComparison.OrdinalIgnoreCase))
                         activeTab = "fleet";
-                    break;
+                }
+                else if (key.Equals("skill", StringComparison.OrdinalIgnoreCase))
+                {
+                    presetSkillId = val;
                 }
             }
         }

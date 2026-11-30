@@ -25,6 +25,9 @@
             Services.GetService<IAuthService>(),
             Services.GetService<ISyncPreferencesStore>(),
             Services.GetService<ISkillStore>(),
-            Services.GetService<ISkillRunLogStore>());
+            Services.GetService<ISkillRunLogStore>(),
+            Services.GetService<App.Core.Workflows.IWorkflowStore>(),
+            Services.GetService<App.Core.Workflows.IWorkflowRunStateStore>(),
+            Services.GetService<IServiceScopeFactory>());
     }
 }

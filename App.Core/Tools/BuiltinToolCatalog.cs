@@ -46,6 +46,8 @@ public static class BuiltinToolCatalog
     public const string CloudImages = "images.cloud";
     public const string Browser = "browser";
     public const string HomeAssistant = "homeassistant";
+    public const string SkillCreate = "skills.create";
+    public const string SkillEdit = "skills.edit";
 
     private static readonly IReadOnlyList<BuiltinToolDescriptor> Catalog =
     [
@@ -61,7 +63,9 @@ public static class BuiltinToolCatalog
         new(LocalImages, "Lemonade", [], BuiltinToolTier.SemiAmbiguous, "Lemonade"),
         new(CloudImages, "Cloud", [], BuiltinToolTier.SemiAmbiguous, "Cloud images"),
         new(Browser, "BrowserAgent", [], BuiltinToolTier.Ambiguous, "Web browser"),
-        new(HomeAssistant, "HomeAssistant", [], BuiltinToolTier.Ambiguous, "Home Assistant")
+        new(HomeAssistant, "HomeAssistant", [], BuiltinToolTier.Ambiguous, "Home Assistant"),
+        new(SkillCreate, "Skills", ["create_skill"], BuiltinToolTier.SemiAmbiguous, "Create skills"),
+        new(SkillEdit, "Skills", ["record_skill_fact"], BuiltinToolTier.SemiAmbiguous, "Skill self-improvement")
     ];
 
     public static IReadOnlyList<BuiltinToolDescriptor> All => Catalog;

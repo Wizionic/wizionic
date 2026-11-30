@@ -9,4 +9,7 @@ namespace App.Shared.Services.Tools;
 public sealed class ToolConversationContext : IToolConversationContext
 {
     public string? ConversationId { get; set; }
+    public string? ModelId { get; set; }
+    public string? Source { get; set; }
+    public string? RunLogId { get; set; }
 }

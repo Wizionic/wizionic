@@ -25,6 +25,8 @@ public static class SkillSeedCatalog
         Name = name,
         Markdown = markdown.Trim() + "\n",
         Enabled = true,
+        // Imported examples are read-only until the user opts in.
+        EditPolicy = SkillEditPolicy.Off,
         UpdatedAtUtc = DateTimeOffset.UtcNow
     };
 

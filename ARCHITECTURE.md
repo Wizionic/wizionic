@@ -418,10 +418,10 @@ Reusable procedural knowledge for the chat agent, stored **locally** as portable
 | **Format** | Official frontmatter: `name`, `description`, optional `license`, `compatibility`, `metadata`, `allowed-tools` + freeform markdown body |
 | **Extensions** | `author` / `version` / `tags` / `trigger-phrases` / `input-schema` live under `metadata` (portable) |
 | **Store** | `ISkillStore` → preferences-backed JSON (WASM/MAUI); **not** on the central server DB |
-| **UI** | Tools page → **Skills** tab (`SkillsPanel.razor`): list, create (form), raw editor, upload `.md`, export, run modal, import examples |
+| **UI** | Tools page → **Skills** tab (`SkillsPanel.razor`): list, create (form), raw editor, upload `.md`, export, run modal, import examples. The shared `WorkflowRunPanel` shows live step/tool progress and **Cancel**; it collapses when finished and offers **Save result** for project runs. |
 | **Run** | `ISkillRunner` forces modules from `allowed-tools` via `SkillToolResolver`, injects skill body as system instructions, reuses `ChatCompletionService` + function invocation |
 | **Chat** | Type `/skill-name` or `run skill skill-name` — `ContextualRequestRouter` attaches skill tools + body |
-| **Run log** | `ISkillRunLogStore` — source (`manual` / `chat` / `workflow`), model id, tool trace, result |
+| **Run log** | `ISkillRunLogStore` — source (`manual` / `chat` / `workflow` / `project` / `a2a`), model id, tool trace, result, `WorkflowRunId` grouping, and the original `UserMessage` for rerun. Recent runs are grouped by run id. |
 | **Sync** | Settings category `skills` (WebRTC) |
 | **Examples** | Image, HA lights, stock, GitHub, calendar planning, research URL |
 
@@ -433,7 +433,7 @@ Thin custom YAML **`wizionic.workflow/v1`** (not a full CNCF Open Workflow engin
 |-------|--------|
 | **Store** | `IWorkflowStore` (local preferences) |
 | **Runtime** | `IWorkflowOrchestrator` → model resolve → `ISkillRunner` with `Source=workflow` |
-| **UI** | Tools → **Workflows** tab (form editor + raw YAML); Calendar sidebar + schedule dialog |
+| **UI** | Tools → **Workflows** tab (form editor + raw YAML); live run panel; **Recent workflow runs** grouped by run id; Calendar sidebar + schedule dialog |
 | **Due runs** | Best-effort while the process is running: `WorkflowDueHost` (MAUI, all TFMs + Linux) ticks every ~1 min (`ProjectCalendarsAsync` + `ProcessDueAsync`); WASM uses `WorkflowDueBootstrap`. Also on Calendar open / Workflows refresh |
 | **Calendar edit** | Workflow occurrences open a **schedule** dialog (start + repeat only), not the full event form |
 | **Sync** | **Device-local only** — workflow definitions are **not** a WebRTC settings category; the Workflows calendar (`IsWorkflowCalendar`) and events with `WorkflowId` are **excluded** from calendar sync so the same schedule does not fire on every device |
@@ -466,7 +466,7 @@ flowchart TB
 
   subgraph side["Side effects"]
     Cal["Workflows calendar projection<br/>IsWorkflowCalendar · WorkflowId"]
-    Log["ISkillRunLogStore<br/>source: manual | chat | workflow"]
+    Log["ISkillRunLogStore<br/>grouped by WorkflowRunId"]
   end
 
   Cron --> Tick
@@ -1197,15 +1197,35 @@ When adding or changing a page:
 - Edit **both** `docs/user/` and `wwwroot/help/` (or copy the folder).
 - Do not re-paste the help article into the Razor page. If the UI feels wordy, move the text to Help.
 
+Interaction conventions (see also **UI** in `AGENTS.md`):
+
+- Reuse the theme tokens and shared component classes in `App.Shared/wwwroot/css/app.css` (`project-*`, `cf-*`, `workflow-run-*`); avoid one-off styles.
+- Hover actions use three-dot/icon buttons revealed for precise pointers, but stay visible and tappable on touch (`@media (hover: hover) and (pointer: fine)` + `@media (any-pointer: coarse)`). Never make an action hover-only.
+- Do not use `position: sticky/fixed` for run or progress panels. Cap them (`max-height: min(45vh, 32rem)`), scroll their detail body, and keep tab/page content `flex: 1; min-height: 0; overflow: auto`.
+- Use progressive disclosure (`<details>`, expand/collapse) for long run output.
+- Icon buttons need `title` + `aria-label`; toggles need `aria-expanded`; progress/status needs `role="status"` or `aria-live`.
+- Keep tap targets ≥ ~2rem, wrap toolbars, and check narrow widths and safe areas.
+
 ## Projects
 
 `/projects` and the legacy `/documents` route host `ProjectsPage`. A project embeds the same `ChatPage` as ordinary chat. Project chat IDs encode membership (`project-chat:{projectGuid}:{chatGuid}`); source and output links in chat messages identify stable project files. Unfiled legacy documents stay in their existing store until moved.
 
-`ProjectStore` uses the authenticated IndexedDB/SQLite document backend. Project headers, workflow definitions, file headers and 256 KiB binary parts have independently versioned `proj:` keys. Display names, sizes and revisions are metadata; bodies, files and derived indexes are encrypted. Removing an item replaces its value with a tombstone. Changing a filename updates the header, not the binary parts.
+| Surface | Behavior |
+|---------|----------|
+| **Chat** | Embedded `ChatPage`; project files, instructions, linked notes, and linked skills are retrieved as evidence. |
+| **Files** | `ProjectStore` files (PDF, Markdown, text, HTML, Word, images; 32 MB each) with preview, rename, attach, delete, and linked notes. |
+| **Skills** | Link skills with `ProjectSkillLink` (`project:s:`); `IProjectSkillRunService` runs one with project context. The run list contains linked skills only; cards show the last run and **Run** / **Unlink**. **Recent runs** can rerun with the stored message. |
+| **Search** | `ProjectSearchService` + `ProjectRetrieval.SearchAsync` return file page hits, linked-note hits, and chat-message hits with snippets. |
+| **Workflows** | Link device workflows (`project:w:`); run them from the project with the referenced skill and model. |
+| **Instructions** | Project-level text included in every project turn. |
 
-Project records use the WebRTC queue, peer acknowledgements and retry path alongside chat-history sync. The queue loads one binary part when it is ready to send. A receiving client persists each part before acknowledging it. Workflow definitions travel with the project; receiving a definition never installs a schedule. Successful linked workflow runs write a project transcript and output files.
+`ProjectStore` uses the authenticated IndexedDB/SQLite document backend. Project headers, workflow definitions, note links, chat links, skill links, file headers and 256 KiB binary parts have independently versioned `proj:` keys (`f`, `w`, `n`, `c`, `s`). Display names, sizes and revisions are metadata; bodies, files and derived indexes are encrypted. Removing an item replaces its value with a tombstone. Changing a filename updates the header, not the binary parts.
+
+Project records use the WebRTC queue, peer acknowledgements and retry path alongside chat-history sync. The queue loads one binary part when it is ready to send. A receiving client persists each part before acknowledging it. Workflow definitions travel with the project; receiving a definition never installs a schedule. Chat links are unlinked with **✕**; **trash** deletes the conversation on every synced device and removes its project links. Successful linked workflow and skill runs write a project chat transcript; text stays in the chat and only attachments/tool outputs become files automatically. **Save result** writes a Markdown summary on demand.
 
 PDF.js 5.4.624 and its workers, fonts and character maps live in `App.Shared/wwwroot/vendor/pdfjs/` (upstream license included). `projects.js` renders pages and extracts text locally. `ProjectRetrieval` builds an encrypted, device-only passage index, using keyword retrieval and optional local embeddings. Only the selected project's retrieved excerpts and file inventory accompany a model request. Search indexes never enter the sync queue.
+
+**Run panel:** `WorkflowRunPanel` is shared by Projects and Workflows. It is non-sticky, capped (`max-height: min(45vh, 32rem)`), scrolls its detail body, expands while running, and collapses when terminal. `WorkflowRunStateStore` holds live progress; `ISkillRunLogStore` is the persistent history, grouped by `WorkflowRunId` in **Recent workflow runs**.
 
 ## In-app Help and optional RAG
 
@@ -1448,4 +1468,4 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
 
 ---
 
-*Last updated: November 2026 — ARCHITECTURE.md at repo root (not public wwwroot). Agents: one orchestrator runs a skill on another device over encrypted A2A frames (SignalR), worker-owned logs and step feedback. HA companion page + areas + convenience tools; wake word on Profile/Voice (not HA blob); Voice mode; AI router thinking-off path; UI copy in Help.*
+*Last updated: November 2026 — ARCHITECTURE.md at repo root (not public wwwroot). Projects workspace: linked skills, project-scoped search, shared run panel, grouped run history. Agents: one orchestrator runs a skill on another device over encrypted A2A frames (SignalR), worker-owned logs and step feedback. HA companion page + areas + convenience tools; wake word on Profile/Voice (not HA blob); Voice mode; AI router thinking-off path; UI copy in Help.*

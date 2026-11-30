@@ -5,7 +5,7 @@ All notable changes to Wizionic are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.36] — 2026-11-30
 
 ### Added
 
@@ -14,6 +14,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - When no routing model is configured, AI/Hybrid routing uses the hosted `wizionic/router` when available. A local router installed or selected during setup still takes precedence.
 - Hosted providers now support a stable public model id (`UpstreamModelId`) and a router-only flag. The sample `wizionic-router` proxy exposes `wizionic/router` and forwards to Lemonade's `Wizionic3.5-0.8B-router-Q5_K_M.gguf`; it appears under Settings → Tool routing, not the chat picker.
 - Proxied providers can opt in on a local Home Server with `AllowOnHomeserver`. Free Chat is restored through Lemonade on `http://host.docker.internal:13305/v1/` using `LEMONADE_API_KEY`. The production deploy adds the Docker `host-gateway` mapping; the URL lives in `appsettings.json`, not indexed environment overrides.
+- Projects workspace: a project-scoped **Search** tab covers files, linked notes, and chats; linked skills have **Run** / **Unlink**; **Recent runs** can rerun a project skill with its stored message; **Recent workflow runs** groups steps by run; project chat rows have a confirmed **trash** action; **Save result** writes a Markdown summary on demand.
 
 ### Changed
 
@@ -25,6 +26,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `GetEntityState` returns a compact state and key attributes instead of the full HA JSON blob; provider failures are marked as failed in the tool trace.
 - Hosted router responses now parse the first balanced JSON object. Proxy replies that duplicate the JSON in content and reasoning no longer produce a false `AI reply not JSON` fallback. The Settings routing test includes the raw reply when parsing still fails.
 - Light colors resolve names and `#RRGGBB` to explicit `rgb_color` (purple/violet = `#8000FF`). `ControlLight` verifies the readback, polls briefly for lag, and retries once with the current brightness before reporting an unconfirmed change. Compact state uses `last_updated` so attribute changes are visible.
+- Project skill and workflow text results stay in the project chat; only attachments and tool outputs save to **Files** automatically. The shared run panel is non-sticky, capped and scrollable, and collapses when a run finishes.
+
+### Fixed
+
+- Skill and workflow text results no longer create `.md` files automatically; use **Save result** when you want a Markdown copy.
+- Long skill and workflow runs no longer cover the Files/Skills/Workflows tabs; the run panel scrolls while tab content stays visible.
+- Deleting a project chat removes the conversation on every synced device and cleans up its project links.
 
 ## [0.3.23] — 2026-11-21
 

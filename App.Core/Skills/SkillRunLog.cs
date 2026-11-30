@@ -6,6 +6,7 @@ public static class SkillRunSource
     public const string Manual = "manual";
     public const string Chat = "chat";
     public const string Workflow = "workflow";
+    public const string Project = "project";
     public const string A2A = "a2a";
 }
 
@@ -30,6 +31,10 @@ public sealed class SkillRunLog
     public string Source { get; set; } = SkillRunSource.Manual;
     public string? WorkflowId { get; set; }
     public string? WorkflowName { get; set; }
+    /// <summary>Groups the per-skill logs of one multi-step workflow run.</summary>
+    public string? WorkflowRunId { get; set; }
+    public string? ProjectId { get; set; }
+    public string? ProjectName { get; set; }
     public string? TriggerDetail { get; set; }
     /// <summary>A2A task id when another device started this run. Empty for local runs.</summary>
     public string? TaskId { get; set; }
@@ -40,6 +45,8 @@ public sealed class SkillRunLog
     public bool Success { get; set; }
     public string? Error { get; set; }
     public string? ResultText { get; set; }
+    /// <summary>Original user message for a project/manual run (not the composed project prompt).</summary>
+    public string? UserMessage { get; set; }
     /// <summary>Tool/route log lines collected during the run.</summary>
     public List<string> LogLines { get; set; } = new();
     /// <summary>Structured steps. Empty on logs saved before this field existed.</summary>

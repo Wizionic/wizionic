@@ -5,17 +5,19 @@
 @using App.Shared.Services.Workflows
 @inject IWorkflowStore WorkflowStore
 @inject IWorkflowOrchestrator Orchestrator
+@inject IWorkflowRunStateStore RunStates
 @inject ISkillStore SkillStore
+@inject ISkillRunLogStore SkillLogs
 @inject IKeyStore KeyStore
 @inject ChatModelCatalogService ModelCatalog
 @implements IDisposable
 
 <div class="cf-skills-panel">
     <div class="cf-skills-toolbar">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate">+ New workflow</button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ImportSamples" disabled="@busy">Import samples</button>
+        <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenCreate()"><i class="bi bi-plus-lg"></i> New workflow</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ImportSamples" disabled="@busy"><i class="bi bi-download"></i> Import samples</button>
         <button type="button" class="btn btn-outline-primary btn-sm" @onclick="RefreshAll" disabled="@busy">
-            @(busy ? "…" : "Refresh + project calendar")
+            <i class="bi bi-arrow-clockwise"></i> @(busy ? "…" : "Refresh + project calendar")
         </button>
     </div>
 
@@ -23,6 +25,10 @@
     {
         <div class="cf-conn-banner @(bannerError ? "cf-conn-banner-error" : "cf-conn-banner-ok")">
             @banner
+            @if (lastRunResult?.Steps.Count > 0)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="OpenRunDetail">View steps</button>
+            }
             <button type="button" class="cf-conn-banner-close" @onclick="() => banner = null">✕</button>
         </div>
     }
@@ -30,6 +36,11 @@
     <p class="text-muted" style="font-size:0.85rem;margin:0 0 0.75rem;">
         Workflows schedule skills and can pick models. Scheduled runs appear on the <strong>Workflows</strong> calendar.
     </p>
+
+    @if (ActiveRun is not null)
+    {
+        <WorkflowRunPanel Run="ActiveRun" OnCancel="CancelRun" OnClose="DismissRun" />
+    }
 
     @if (!workflows.Any())
     {
@@ -54,7 +65,11 @@
                                 }
                             </div>
                             <div class="cf-tool-card-desc">
-                                skill <code>@(doc?.ExecuteSkill.Id ?? "?")</code>
+                                @if (doc is not null && doc.Steps.Count > 0)
+                                {
+                                    <text>@doc.Steps.Count steps · </text>
+                                }
+                                <code>@(doc is null ? "?" : WorkflowMarkdown.StepSummary(doc))</code>
                                 · @(doc?.Trigger.Type ?? "manual")
                                 @if (!string.IsNullOrWhiteSpace(doc?.Trigger.Expression))
                                 {
@@ -74,7 +89,7 @@
                         </div>
                     </div>
                     <div class="cf-tool-card-actions">
-                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => RunNow(w)" disabled="@busy">Run</button>
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => RunNow(w)" disabled="@busy"><i class="bi bi-play-fill"></i> Run</button>
                         <div class="cf-conn-menu-wrap">
                             <button type="button" class="cf-conn-menu-btn" @onclick="() => ToggleMenu(w.Id)">⋮</button>
                             @if (openMenuId == w.Id)
@@ -92,6 +107,58 @@
                 </div>
             }
         </div>
+    }
+
+    @if (RecentGroups.Any())
+    {
+        <section class="cf-conn-section" style="margin-top:1.5rem;">
+            <div class="cf-conn-section-head">
+                <h3 class="cf-conn-section-title" style="font-size:0.98rem;">Recent workflow runs</h3>
+            </div>
+            <div class="cf-skill-run-history">
+                @foreach (var group in RecentGroups)
+                {
+                    <details class="cf-skill-run-group">
+                        <summary class="cf-skill-run-history-item">
+                            <span class="cf-skill-run-history-name">
+                                @group.Name
+                                <span class="cf-skill-status @(group.Running ? "is-running" : group.Success ? "is-live" : group.Partial ? "is-pending" : "is-failed")">
+                                    @(group.Running ? "Running" : group.Success ? "OK" : group.Partial ? "Partial" : "Failed")
+                                </span>
+                                <span class="cf-tool-by">@group.Logs.Count steps</span>
+                            </span>
+                            <span class="cf-skill-run-history-meta">
+                                @group.Duration.ToString("0.0")s · @group.Started.ToLocalTime().ToString("g")
+                                @if (!string.IsNullOrWhiteSpace(group.ProjectName))
+                                {
+                                    <text> · @group.ProjectName</text>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(group.Logs[0].ModelId))
+                                {
+                                    <text> · @group.Logs[0].ModelId</text>
+                                }
+                            </span>
+                        </summary>
+                        <div class="cf-skill-run-group-steps">
+                            @foreach (var log in group.Logs)
+                            {
+                                <div class="cf-skill-run-history-item">
+                                    <span class="cf-skill-run-history-name">
+                                        @log.SkillName
+                                        <span class="cf-skill-status @(log.Success ? "is-live" : "is-failed")">@(log.Success ? "OK" : "Failed")</span>
+                                    </span>
+                                    <span class="cf-skill-run-history-meta">@log.DurationSeconds.ToString("0.0")s · @log.StartedAtUtc.ToLocalTime().ToString("g")</span>
+                                    @if (!string.IsNullOrWhiteSpace(log.Error ?? log.ResultText))
+                                    {
+                                        <div class="cf-skill-version-meta" style="white-space:pre-wrap;max-height:6rem;overflow:auto;">@TrimText(log.Error ?? log.ResultText!)</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </details>
+                }
+            </div>
+        </section>
     }
 </div>
 
@@ -115,11 +182,11 @@
                     <div class="cf-skill-form-row">
                         <div>
                             <label class="cf-conn-label">Id (lowercase, hyphens)</label>
-                            <input class="cf-dialog-input" @bind="fId" @bind:event="oninput" placeholder="nightly-inspiration" />
+                            <input class="cf-dialog-input" @bind="fId" @bind:event="oninput" @bind:after="OnIdInput" placeholder="nightly-inspiration" />
                         </div>
                         <div>
                             <label class="cf-conn-label">Display name</label>
-                            <input class="cf-dialog-input" @bind="fName" @bind:event="oninput" placeholder="Nightly inspiration" />
+                            <input class="cf-dialog-input" @bind="fName" @bind:event="oninput" @bind:after="OnNameInput" placeholder="Nightly inspiration" />
                         </div>
                     </div>
 
@@ -128,24 +195,76 @@
                         <span>Enabled</span>
                     </label>
 
-                    <label class="cf-conn-label">Skill to run</label>
-                    @if (skillOptions.Count > 0)
-                    {
-                        <select class="cf-dialog-input" @bind="fSkillId">
-                            @foreach (var s in skillOptions)
-                            {
-                                <option value="@s">@s</option>
-                            }
-                        </select>
-                    }
-                    else
-                    {
-                        <input class="cf-dialog-input" @bind="fSkillId" @bind:event="oninput" placeholder="skill-name" />
-                        <p class="text-muted" style="font-size:0.78rem;margin:0.25rem 0 0;">No skills installed yet — type a skill id, or create one under the Skills tab.</p>
-                    }
+                    <div class="cf-conn-section-head" style="margin-top:0.75rem;">
+                        <label class="cf-conn-label" style="margin:0;">Steps</label>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="AddStep">+ Add step</button>
+                    </div>
 
-                    <label class="cf-conn-label">Run message (optional)</label>
-                    <input class="cf-dialog-input" @bind="fUserMessage" placeholder="Nightly run" />
+                    @for (var i = 0; i < fSteps.Count; i++)
+                    {
+                        var index = i;
+                        var step = fSteps[index];
+                        <div class="cf-workflow-step">
+                            <div class="cf-skill-form-row">
+                                <div>
+                                    <label class="cf-conn-label">Skill @(index + 1)</label>
+                                    @if (skillOptions.Count > 0)
+                                    {
+                                        <select class="cf-dialog-input" value="@step.SkillId" @onchange="e => OnStepSkillChanged(index, e)">
+                                            @foreach (var s in skillOptions)
+                                            {
+                                                <option value="@s">@s</option>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(step.SkillId) &&
+                                                 !skillOptions.Contains(step.SkillId, StringComparer.OrdinalIgnoreCase))
+                                            {
+                                                <option value="@step.SkillId">@step.SkillId</option>
+                                            }
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <input class="cf-dialog-input" value="@step.SkillId" @oninput="e => OnStepSkillInput(index, e)" placeholder="skill-name" />
+                                    }
+                                </div>
+                                <div>
+                                    <label class="cf-conn-label">Run message (optional)</label>
+                                    <input class="cf-dialog-input" value="@step.UserMessage" @oninput="e => OnStepMessageInput(index, e)" placeholder="What should this step do?" />
+                                </div>
+                            </div>
+                            <div class="cf-workflow-step-actions">
+                                @if (index > 0)
+                                {
+                                    <label class="cf-skill-tool-check">
+                                        <input type="checkbox" checked="@step.UsePreviousResult" @onchange="e => OnStepFlag(index, e, true)" />
+                                        <span>Use previous result</span>
+                                    </label>
+                                }
+                                <label class="cf-skill-tool-check">
+                                    <input type="checkbox" checked="@step.ContinueOnError" @onchange="e => OnStepFlag(index, e, false)" />
+                                    <span>Continue on error</span>
+                                </label>
+                                @if (index > 0)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => MoveStep(index, -1)">↑</button>
+                                }
+                                @if (index < fSteps.Count - 1)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => MoveStep(index, 1)">↓</button>
+                                }
+                                @if (fSteps.Count > 1)
+                                {
+                                    <button type="button" class="project-icon-btn danger" title="Remove step" aria-label="Remove step" @onclick="() => RemoveStep(index)"><i class="bi bi-trash"></i></button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (skillOptions.Count == 0)
+                    {
+                        <p class="text-muted" style="font-size:0.78rem;margin:0.25rem 0 0;">
+                            No skills installed yet — type a skill id, or create one under the Skills tab.
+                        </p>
+                    }
 
                     <label class="cf-conn-label">When to run</label>
                     <select class="cf-dialog-input" @bind="fTriggerMode" @bind:after="OnTriggerModeChanged">
@@ -254,23 +373,26 @@
                         <option value="fixed">Fixed (preferred only, then last chat)</option>
                     </select>
 
-                    <label class="cf-skill-tool-check" style="margin-top:0.75rem;">
-                        <input type="checkbox" @bind="fProjectCalendar" />
-                        <span>Show on Workflows calendar</span>
-                    </label>
-
-                    @if (fProjectCalendar)
+                    @if (fTriggerMode == "schedule")
                     {
-                        <div class="cf-skill-form-row">
-                            <div>
-                                <label class="cf-conn-label">Calendar title</label>
-                                <input class="cf-dialog-input" @bind="fCalendarTitle" placeholder="@(string.IsNullOrWhiteSpace(fName) ? "Workflow" : fName)" />
+                        <label class="cf-skill-tool-check" style="margin-top:0.75rem;">
+                            <input type="checkbox" @bind="fProjectCalendar" />
+                            <span>Show on Workflows calendar</span>
+                        </label>
+
+                        @if (fProjectCalendar)
+                        {
+                            <div class="cf-skill-form-row">
+                                <div>
+                                    <label class="cf-conn-label">Calendar title</label>
+                                    <input class="cf-dialog-input" @bind="fCalendarTitle" @bind:event="oninput" @bind:after="OnCalendarTitleInput" placeholder="@(string.IsNullOrWhiteSpace(fName) ? "Workflow" : fName)" />
+                                </div>
+                                <div>
+                                    <label class="cf-conn-label">Color</label>
+                                    <input class="cf-dialog-input" type="color" @bind="fCalendarColor" style="height:2.4rem;padding:0.2rem;" />
+                                </div>
                             </div>
-                            <div>
-                                <label class="cf-conn-label">Color</label>
-                                <input class="cf-dialog-input" type="color" @bind="fCalendarColor" style="height:2.4rem;padding:0.2rem;" />
-                            </div>
-                        </div>
+                        }
                     }
                 </div>
             }
@@ -299,9 +421,43 @@
     </div>
 }
 
+@if (runDetailOpen && lastRunResult is not null)
+{
+    <div class="cf-conn-modal-backdrop"
+         @onmousedown="() => _armed = true"
+         @onclick="OnRunDetailBackdropClick">
+        <div class="cf-conn-modal cf-skill-run-modal"
+             @onmousedown="() => _armed = false"
+             @onmousedown:stopPropagation="true"
+             @onclick:stopPropagation="true">
+            <div class="cf-conn-modal-title">Workflow steps</div>
+            @foreach (var s in lastRunResult.Steps)
+            {
+                <div class="cf-skill-version" style="margin-bottom:0.45rem;">
+                    <div class="cf-skill-version-head">
+                        <span>
+                            <strong>@(s.Index + 1). @s.SkillId</strong>
+                            <span class="cf-skill-status @(s.Success ? "is-live" : "is-pending")">@(s.Success ? "ok" : "failed")</span>
+                        </span>
+                        <span class="cf-skill-version-meta">@s.DurationSeconds.ToString("0.0")s</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(s.Error) || !string.IsNullOrWhiteSpace(s.Text))
+                    {
+                        <div class="cf-skill-version-meta" style="white-space:pre-wrap;max-height:8rem;overflow:auto;">@(s.Error ?? s.Text)</div>
+                    }
+                </div>
+            }
+            <div style="display:flex;justify-content:flex-end;margin-top:1rem;">
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => runDetailOpen = false">Close</button>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<WorkflowRecord> workflows = new();
     private List<string> skillOptions = new();
+    private List<SkillRunLog> recentRuns = new();
     private bool busy;
     private string? banner;
     private bool bannerError;
@@ -313,12 +469,18 @@
     private string? editorError;
     private bool _armed;
 
+    [Parameter] public string? PresetSkillId { get; set; }
+
     // Form fields
     private string fId = "";
     private string fName = "";
     private bool fEnabled = true;
-    private string fSkillId = "";
-    private string fUserMessage = "";
+    private List<WorkflowStepForm> fSteps = new();
+    private bool _idTouched;
+    private bool _nameTouched;
+    private bool _calendarTitleTouched;
+    private WorkflowRunResult? lastRunResult;
+    private bool runDetailOpen;
     private string fTriggerMode = "manual"; // manual | schedule
     private DateTime fStartLocal = DateTime.Now.Date.AddHours(9);
     private string fStartStr = DateTime.Now.Date.AddHours(9).ToString("yyyy-MM-ddTHH:mm");
@@ -354,12 +516,27 @@
     protected override async Task OnInitializedAsync()
     {
         WorkflowStore.Changed += OnChanged;
+        RunStates.Changed += OnRunStatesChanged;
+        SkillLogs.Changed += OnRunLogsChanged;
         await SkillStore.LoadAsync();
         skillOptions = SkillStore.List().Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        await LoadRecentRunsAsync();
         await RefreshAll();
+
+        if (!string.IsNullOrWhiteSpace(PresetSkillId))
+        {
+            var preset = PresetSkillId;
+            PresetSkillId = null;
+            OpenCreate(preset);
+        }
     }
 
-    public void Dispose() => WorkflowStore.Changed -= OnChanged;
+    public void Dispose()
+    {
+        WorkflowStore.Changed -= OnChanged;
+        RunStates.Changed -= OnRunStatesChanged;
+        SkillLogs.Changed -= OnRunLogsChanged;
+    }
 
     private void OnChanged() => _ = InvokeAsync(async () =>
     {
@@ -367,6 +544,84 @@
         workflows = WorkflowStore.List().ToList();
         StateHasChanged();
     });
+
+    private WorkflowRunProgress? ActiveRun =>
+        RunStates.Runs
+            .Where(r => r.Kind == WorkflowRunKind.Workflow)
+            .OrderByDescending(r => r.State == WorkflowRunState.Running)
+            .ThenByDescending(r => r.StartedAtUtc)
+            .FirstOrDefault();
+
+    private void OnRunStatesChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnRunLogsChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadRecentRunsAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadRecentRunsAsync()
+    {
+        try { await SkillLogs.LoadAsync(); }
+        catch { /* history optional on host */ }
+        recentRuns = SkillLogs.ListRecent(80)
+            .Where(l => string.Equals(l.Source, SkillRunSource.Workflow, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private sealed class RunGroup
+    {
+        public string Key { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? ProjectName { get; set; }
+        public DateTimeOffset Started { get; set; }
+        public double Duration { get; set; }
+        public bool Success { get; set; }
+        public bool Partial { get; set; }
+        public bool Running { get; set; }
+        public List<SkillRunLog> Logs { get; set; } = new();
+    }
+
+    private IEnumerable<RunGroup> RecentGroups =>
+        recentRuns
+            .GroupBy(l => string.IsNullOrWhiteSpace(l.WorkflowRunId) ? l.Id : l.WorkflowRunId)
+            .Select(g =>
+            {
+                var logs = g.OrderBy(l => l.StartedAtUtc).ToList();
+                var first = logs[0];
+                return new RunGroup
+                {
+                    Key = g.Key,
+                    Name = string.IsNullOrWhiteSpace(first.WorkflowName)
+                        ? first.SkillName
+                        : first.WorkflowName,
+                    ProjectName = first.ProjectName,
+                    Started = logs.Min(l => l.StartedAtUtc),
+                    Duration = logs.Sum(l => l.DurationSeconds),
+                    Success = logs.All(l => l.Success),
+                    Partial = logs.Any(l => l.Success) && !logs.All(l => l.Success),
+                    Running = logs.Any(l => l.State == SkillRunState.Running),
+                    Logs = logs
+                };
+            })
+            .OrderByDescending(g => g.Started);
+
+    private static string TrimText(string value) =>
+        value.Length <= 400 ? value : value[..400] + "…";
+
+    private async Task CancelRun()
+    {
+        var run = ActiveRun;
+        if (run is not null)
+            await RunStates.CancelAsync(run.RunId);
+    }
+
+    private void DismissRun()
+    {
+        var run = ActiveRun;
+        if (run is not null)
+            RunStates.Dismiss(run.RunId);
+    }
 
     private void ToggleMenu(string id) => openMenuId = openMenuId == id ? null : id;
 
@@ -379,6 +634,7 @@
             workflows = WorkflowStore.List().ToList();
             await SkillStore.LoadAsync();
             skillOptions = SkillStore.List().Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            await LoadRecentRunsAsync();
             try { await Orchestrator.ProjectCalendarsAsync(); }
             catch { /* calendar optional on host */ }
             try { await Orchestrator.ProcessDueAsync(); }
@@ -393,19 +649,24 @@
         catch { return null; }
     }
 
-    private void OpenCreate()
+    private void OpenCreate(string? presetSkill = null)
     {
         editingId = null;
         editorError = null;
         editorTab = 0;
-        var skill = skillOptions.FirstOrDefault() ?? "positive-inspiration-image";
+        _idTouched = false;
+        _nameTouched = false;
+        _calendarTitleTouched = false;
+        lastRunResult = null;
+        runDetailOpen = false;
+
+        var skill = !string.IsNullOrWhiteSpace(presetSkill)
+            ? presetSkill!
+            : skillOptions.FirstOrDefault() ?? "positive-inspiration-image";
         var model = KeyStore.LastSelectedModel ?? "";
-        fId = "my-workflow";
-        fName = "My workflow";
+
         fEnabled = true;
-        fSkillId = skill;
-        fUserMessage = "Scheduled workflow run";
-        fTriggerMode = "schedule";
+        fTriggerMode = "manual";
         SetStartLocal(DateTime.Now.Date.AddHours(9));
         fRepeatPreset = "daily";
         fCronExpression = "0 9 * * *";
@@ -414,9 +675,22 @@
         preferredPickerOpen = false;
         fallbackPickerOpen = false;
         fStrategy = "fallback_chain";
-        fProjectCalendar = true;
-        fCalendarTitle = "My workflow";
-        fCalendarColor = "#7c3aed";
+        fProjectCalendar = false;
+        fId = WorkflowMarkdown.NormalizeId(skill);
+        fName = HumanName(skill);
+        fCalendarTitle = fName;
+        fCalendarColor = ColorFor(skill);
+
+        ApplySkillDefaults(skill);
+        fSteps = new List<WorkflowStepForm>
+        {
+            new()
+            {
+                SkillId = skill,
+                UserMessage = DefaultRunMessage(skill)
+            }
+        };
+
         yamlText = WorkflowMarkdown.Serialize(BuildDocFromForm());
         editorOpen = true;
     }
@@ -428,9 +702,21 @@
         editorTab = 0;
         yamlText = w.Yaml;
         LoadFormFromDoc(SafeParse(w.Yaml) ?? new WorkflowDocument { Id = w.Id, Name = w.Name });
-        // Ensure skill is in dropdown even if disabled/missing from list
-        if (!string.IsNullOrWhiteSpace(fSkillId) && !skillOptions.Contains(fSkillId, StringComparer.OrdinalIgnoreCase))
-            skillOptions = skillOptions.Append(fSkillId).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        _idTouched = true;
+        _nameTouched = true;
+        _calendarTitleTouched = true;
+        lastRunResult = null;
+        runDetailOpen = false;
+
+        // Ensure every step skill is in the dropdown even if disabled/missing from the list.
+        foreach (var step in fSteps.Where(s => !string.IsNullOrWhiteSpace(s.SkillId)).ToList())
+        {
+            if (!skillOptions.Contains(step.SkillId, StringComparer.OrdinalIgnoreCase))
+                skillOptions = skillOptions
+                    .Append(step.SkillId)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+        }
         editorOpen = true;
     }
 
@@ -439,8 +725,34 @@
         fId = doc.Id ?? "";
         fName = string.IsNullOrWhiteSpace(doc.Name) ? doc.Id ?? "" : doc.Name;
         fEnabled = doc.Enabled;
-        fSkillId = doc.ExecuteSkill.Id ?? "";
-        fUserMessage = doc.ExecuteSkill.UserMessage ?? "";
+
+        var steps = doc.Steps.Count > 0
+            ? doc.Steps
+            : new List<WorkflowStep>
+            {
+                new()
+                {
+                    SkillId = doc.ExecuteSkill.Id ?? "",
+                    UserMessage = doc.ExecuteSkill.UserMessage,
+                    Parameters = doc.ExecuteSkill.Parameters
+                }
+            };
+
+        fSteps = steps
+            .Where(s => !string.IsNullOrWhiteSpace(s.SkillId) || !string.IsNullOrWhiteSpace(s.UserMessage))
+            .Select(s => new WorkflowStepForm
+            {
+                SkillId = s.SkillId ?? "",
+                UserMessage = s.UserMessage ?? "",
+                Parameters = new Dictionary<string, string>(s.Parameters, StringComparer.OrdinalIgnoreCase),
+                ContinueOnError = s.ContinueOnError,
+                UsePreviousResult = s.UsePreviousResult,
+                Label = s.Label
+            })
+            .ToList();
+        if (fSteps.Count == 0)
+            fSteps.Add(new WorkflowStepForm());
+
         fPreferredModel = doc.Orchestrator.PreferredModel ?? "";
         fFallbackModel = doc.Orchestrator.FallbackModel ?? "";
         preferredPickerOpen = false;
@@ -478,6 +790,157 @@
                 fCronExpression = doc.Trigger.Expression ?? "0 9 * * *";
             }
         }
+    }
+
+    private void ApplySkillDefaults(string skillId)
+    {
+        var rec = SkillStore.Get(skillId);
+        if (rec is null)
+            return;
+
+        var baseId = WorkflowMarkdown.NormalizeId(rec.Name);
+        if (string.IsNullOrWhiteSpace(baseId))
+            baseId = "workflow";
+        var id = baseId;
+        var n = 2;
+        while (WorkflowStore.Get(id) is not null &&
+               !string.Equals(id, editingId, StringComparison.OrdinalIgnoreCase))
+        {
+            id = $"{baseId}-{n++}";
+        }
+
+        fId = id;
+        fName = HumanName(rec.Name);
+        fCalendarTitle = fName;
+        fPreferredModel = KeyStore.LastSelectedModel ?? "";
+        fFallbackModel = fPreferredModel;
+        fCalendarColor = ColorFor(rec.Name);
+    }
+
+    private string DefaultRunMessage(string skillId)
+    {
+        var rec = SkillStore.Get(skillId);
+        if (rec is null)
+            return "";
+
+        var doc = SkillMarkdown.Parse(rec.Markdown);
+        var desc = (doc.Description ?? "").Trim();
+        if (desc.Length == 0)
+            return $"Run {HumanName(rec.Name)}.";
+
+        var dot = desc.IndexOf('.');
+        if (dot > 0 && dot < 200)
+            desc = desc[..(dot + 1)];
+        return desc.Length <= 200 ? desc : desc[..200] + "…";
+    }
+
+    private static string HumanName(string? name) =>
+        string.Join(' ', (name ?? "").Split('-', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
+
+    private static readonly string[] WorkflowColors =
+        ["#7c3aed", "#2563eb", "#059669", "#d97706", "#dc2626", "#0891b2"];
+
+    private static string ColorFor(string? name)
+    {
+        var sum = 0;
+        foreach (var c in name ?? "")
+            sum += c;
+        return WorkflowColors[Math.Abs(sum) % WorkflowColors.Length];
+    }
+
+    private void OnIdInput() => _idTouched = true;
+
+    private void OnNameInput()
+    {
+        _nameTouched = true;
+        if (!_calendarTitleTouched)
+            fCalendarTitle = fName;
+        if (!_idTouched)
+            fId = WorkflowMarkdown.NormalizeId(fName);
+    }
+
+    private void OnCalendarTitleInput() => _calendarTitleTouched = true;
+
+    private void AddStep()
+    {
+        var skill = skillOptions.FirstOrDefault() ?? "";
+        fSteps.Add(new WorkflowStepForm
+        {
+            SkillId = skill,
+            UserMessage = DefaultRunMessage(skill)
+        });
+    }
+
+    private void RemoveStep(int index)
+    {
+        if (fSteps.Count > 1)
+            fSteps.RemoveAt(index);
+    }
+
+    private void MoveStep(int index, int delta)
+    {
+        var target = index + delta;
+        if (target < 0 || target >= fSteps.Count)
+            return;
+        (fSteps[index], fSteps[target]) = (fSteps[target], fSteps[index]);
+    }
+
+    private void OnStepSkillChanged(int index, ChangeEventArgs e)
+    {
+        var step = fSteps[index];
+        var old = step.SkillId;
+        step.SkillId = e.Value?.ToString() ?? "";
+        if (string.IsNullOrWhiteSpace(step.UserMessage) ||
+            string.Equals(step.UserMessage, DefaultRunMessage(old), StringComparison.Ordinal))
+        {
+            step.UserMessage = DefaultRunMessage(step.SkillId);
+        }
+
+        if (index == 0 && !_idTouched && !_nameTouched)
+            ApplySkillDefaults(step.SkillId);
+    }
+
+    private void OnStepSkillInput(int index, ChangeEventArgs e)
+    {
+        fSteps[index].SkillId = e.Value?.ToString() ?? "";
+    }
+
+    private void OnStepMessageInput(int index, ChangeEventArgs e)
+    {
+        fSteps[index].UserMessage = e.Value?.ToString() ?? "";
+    }
+
+    private void OnStepFlag(int index, ChangeEventArgs e, bool previous)
+    {
+        var on = e.Value is bool b && b;
+        if (previous)
+            fSteps[index].UsePreviousResult = on;
+        else
+            fSteps[index].ContinueOnError = on;
+    }
+
+    private void OpenRunDetail()
+    {
+        if (lastRunResult is not null)
+            runDetailOpen = true;
+    }
+
+    private void OnRunDetailBackdropClick()
+    {
+        if (_armed)
+            runDetailOpen = false;
+        _armed = false;
+    }
+
+    private sealed class WorkflowStepForm
+    {
+        public string SkillId { get; set; } = "";
+        public string UserMessage { get; set; } = "";
+        public Dictionary<string, string> Parameters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool ContinueOnError { get; set; }
+        public bool UsePreviousResult { get; set; }
+        public string? Label { get; set; }
     }
 
     private static DateTime? TryExtractStartFromCron(string? expression)
@@ -530,7 +993,19 @@
         }
     }
 
-    private void OnTriggerModeChanged() { /* re-render for conditional fields */ }
+    private void OnTriggerModeChanged()
+    {
+        if (fTriggerMode == "schedule")
+        {
+            fProjectCalendar = true;
+            if (!_calendarTitleTouched)
+                fCalendarTitle = fName;
+        }
+        else
+        {
+            fProjectCalendar = false;
+        }
+    }
 
     private void OnRepeatChanged()
     {
@@ -578,12 +1053,27 @@
             expression = pair.Expression;
         }
 
+        var steps = fSteps
+            .Where(s => !string.IsNullOrWhiteSpace(s.SkillId))
+            .Select(s => new WorkflowStep
+            {
+                SkillId = s.SkillId.Trim(),
+                UserMessage = string.IsNullOrWhiteSpace(s.UserMessage) ? null : s.UserMessage.Trim(),
+                Parameters = new Dictionary<string, string>(s.Parameters, StringComparer.OrdinalIgnoreCase),
+                ContinueOnError = s.ContinueOnError,
+                UsePreviousResult = s.UsePreviousResult,
+                Label = string.IsNullOrWhiteSpace(s.Label) ? null : s.Label.Trim()
+            })
+            .ToList();
+
+        var multi = steps.Count > 1;
+        var single = steps.FirstOrDefault();
         var name = string.IsNullOrWhiteSpace(fName) ? id : fName.Trim();
         var calTitle = string.IsNullOrWhiteSpace(fCalendarTitle) ? name : fCalendarTitle.Trim();
 
         return new WorkflowDocument
         {
-            Schema = WorkflowMarkdown.SchemaId,
+            Schema = multi ? WorkflowMarkdown.SchemaIdV2 : WorkflowMarkdown.SchemaId,
             Id = id,
             Name = name,
             Enabled = fEnabled,
@@ -599,14 +1089,18 @@
                 PreferredModel = string.IsNullOrWhiteSpace(fPreferredModel) ? null : fPreferredModel.Trim(),
                 FallbackModel = string.IsNullOrWhiteSpace(fFallbackModel) ? null : fFallbackModel.Trim()
             },
-            ExecuteSkill = new WorkflowExecuteSkill
-            {
-                Id = (fSkillId ?? "").Trim(),
-                UserMessage = string.IsNullOrWhiteSpace(fUserMessage) ? null : fUserMessage.Trim()
-            },
+            ExecuteSkill = multi
+                ? new WorkflowExecuteSkill()
+                : new WorkflowExecuteSkill
+                {
+                    Id = single?.SkillId ?? "",
+                    UserMessage = single?.UserMessage,
+                    Parameters = single?.Parameters ?? new(StringComparer.OrdinalIgnoreCase)
+                },
+            Steps = multi ? steps : new List<WorkflowStep>(),
             Calendar = new WorkflowCalendarProjection
             {
-                Project = fProjectCalendar,
+                Project = fTriggerMode == "schedule" && fProjectCalendar,
                 Title = calTitle,
                 Color = string.IsNullOrWhiteSpace(fCalendarColor) ? "#7c3aed" : fCalendarColor
             }
@@ -719,10 +1213,20 @@
         try
         {
             var result = await Orchestrator.RunAsync(w.Id);
+            lastRunResult = result;
+            runDetailOpen = false;
+
+            var ok = result.Steps.Count(s => s.Success);
+            var total = result.Steps.Count;
             if (result.Success)
             {
-                banner = $"Workflow ran · model {result.ModelId} · check Skills → Recent runs (source Workflow)";
+                banner = $"Workflow ran · {ok}/{total} steps · model {result.ModelId} · see Recent workflow runs below";
                 bannerError = false;
+            }
+            else if (result.Partial)
+            {
+                banner = $"Workflow partially ran · {ok}/{total} steps · {result.Error}";
+                bannerError = true;
             }
             else
             {

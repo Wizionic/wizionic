@@ -8,7 +8,7 @@ namespace App.Core.Agents;
 public static class A2AChannel
 {
     public const string MessageType = "a2a";
-    public const string ProtocolVersion = "1.0";
+    public const string ProtocolVersion = "1.1";
 }
 
 public static class A2AMethod
@@ -26,6 +26,7 @@ public static class A2ATaskState
     public const string Submitted = "submitted";
     public const string Working = "working";
     public const string Completed = "completed";
+    public const string Partial = "partial";
     public const string Failed = "failed";
     public const string Canceled = "canceled";
 }
@@ -44,8 +45,12 @@ public sealed class A2AEnvelope
 
 public sealed class A2ASendBody
 {
+    /// <summary>skill | workflow</summary>
+    public string TargetType { get; set; } = "skill";
     public string SkillId { get; set; } = "";
     public string SkillName { get; set; } = "";
+    public string? WorkflowId { get; set; }
+    public string? WorkflowName { get; set; }
     public string? UserMessage { get; set; }
 }
 
@@ -79,9 +84,16 @@ public sealed class AgentTaskReceipt
     public string TaskId { get; set; } = "";
     public string WorkerDeviceId { get; set; } = "";
     public string WorkerName { get; set; } = "";
+    /// <summary>skill | workflow</summary>
+    public string TargetType { get; set; } = "skill";
     public string SkillId { get; set; } = "";
     public string SkillName { get; set; } = "";
+    public string? WorkflowId { get; set; }
+    public string? WorkflowName { get; set; }
     public string? UserMessage { get; set; }
+
+    public string DisplayName =>
+        !string.IsNullOrWhiteSpace(WorkflowName) ? WorkflowName! : SkillName;
     public DateTimeOffset StartedAtUtc { get; set; }
     public DateTimeOffset? EndedAtUtc { get; set; }
     public DateTimeOffset LastEventUtc { get; set; }

@@ -11,6 +11,8 @@ public sealed class SkillRunRequest
     public string? ModelId { get; set; }
     public string? ConversationId { get; set; }
     public string? UserMessageOverride { get; set; }
+    /// <summary>Original user message for rerun/history (before project context is added).</summary>
+    public string? RequestedMessage { get; set; }
     public Dictionary<string, string>? Parameters { get; set; }
     public string? BodyOverride { get; set; }
 
@@ -18,6 +20,10 @@ public sealed class SkillRunRequest
     public string Source { get; set; } = SkillRunSource.Manual;
     public string? WorkflowId { get; set; }
     public string? WorkflowName { get; set; }
+    /// <summary>Groups the per-skill logs of one multi-step workflow run.</summary>
+    public string? WorkflowRunId { get; set; }
+    public string? ProjectId { get; set; }
+    public string? ProjectName { get; set; }
     public string? TriggerDetail { get; set; }
     /// <summary>A2A task id when a remote orchestrator started this run.</summary>
     public string? TaskId { get; set; }

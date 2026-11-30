@@ -341,7 +341,8 @@ public sealed class MauiSyncService : ISyncService, IWebRtcTransportCallbacks
     public async Task<AgentCardPublishResult> PublishAgentCardAsync(
         IReadOnlyList<AgentSkillCard> skills,
         bool claimOrchestrator,
-        bool releaseOrchestrator)
+        bool releaseOrchestrator,
+        IReadOnlyList<AgentWorkflowCard>? workflows = null)
     {
         if (_hub?.State != HubConnectionState.Connected || string.IsNullOrEmpty(MyDeviceId))
             return new AgentCardPublishResult(false, false);
@@ -349,8 +350,10 @@ public sealed class MauiSyncService : ISyncService, IWebRtcTransportCallbacks
         try
         {
             var json = JsonSerializer.Serialize(skills ?? Array.Empty<AgentSkillCard>(), A2AJson.Options);
+            var workflowsJson = JsonSerializer.Serialize(
+                workflows ?? Array.Empty<AgentWorkflowCard>(), A2AJson.Options);
             var accepted = await _hub.InvokeAsync<bool>(
-                "UpdateAgentCard", MyDeviceId, json, claimOrchestrator, releaseOrchestrator);
+                "UpdateAgentCardWithWorkflows", MyDeviceId, json, workflowsJson, claimOrchestrator, releaseOrchestrator);
             return new AgentCardPublishResult(accepted, Denied: claimOrchestrator && !accepted);
         }
         catch (Exception ex)
