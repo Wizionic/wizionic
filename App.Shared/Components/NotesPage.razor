@@ -157,10 +157,6 @@
 
                         @if (msg.DeletedAt is null)
                         {
-                            @if (msg.ItemId?.Contains("-recovered-", StringComparison.Ordinal) == true)
-                            {
-                                <small>Recovered copy from a conflicting edit</small>
-                            }
                             <div class="message-row" style="margin-bottom: 32px; display: flex; justify-content:  flex-start;">
                                     <div class="note-entry-wrap @(isEditing ? "note-editing" : "")" @onclick:stopPropagation="true">
                                      <div class="note-response-actions contextual-actions @(isEditing || openEntryMenuIndex == capturedIndex ? "actions-open" : null)" @onclick:stopPropagation="true">
@@ -348,10 +344,44 @@
                                                 }
                                             </div>
                                         }
-                                        @if (msg.Timestamp.HasValue)
+                                        <div style="font-size:0.6em;color:var(--cf-text-muted);text-align:right;margin-top:2px;opacity:0.7">
+                                            @EntryTimestampLabel(msg)
+                                            @if (msg.ItemId is { } entryId && _conflicts.TryGetValue(entryId, out var earlier) && earlier.Count > 0)
+                                            {
+                                                <button type="button"
+                                                        class="menu-button note-action-btn"
+                                                        style="opacity:1;margin-left:6px"
+                                                        title="Compare an earlier version kept from a sync conflict"
+                                                        @onclick="() => ShowEarlierVersion(entryId)"
+                                                        @onclick:stopPropagation="true">
+                                                    Earlier version (@earlier.Count)
+                                                </button>
+                                            }
+                                        </div>
+                                        @if (msg.ItemId is { } shownId && _earlierEntryId == shownId && _earlierVersion is { } earlierVersion)
                                         {
-                                            <div style="font-size:0.6em;color:var(--cf-text-muted);text-align:right;margin-top:2px;opacity:0.7">
-                                                @(msg.Timestamp.Value.ToLocalTime().ToString("MMM d, HH:mm"))
+                                            <div class="note-earlier-version"
+                                                 style="margin-top:8px;padding:12px;border:1px solid var(--cf-border);border-radius:8px;background:var(--cf-surface-alt);text-align:left"
+                                                 @onclick:stopPropagation="true">
+                                                <div style="font-size:0.8em;font-weight:600;margin-bottom:6px">
+                                                    Earlier version · saved @earlierVersion.DetectedAt.ToLocalTime().ToString("MMM d, HH:mm")
+                                                </div>
+                                                @if (NoteContentFormatter.IsHtml(earlierVersion.Message.ContentFormat))
+                                                {
+                                                    <div class="ql-snow note-quill-display">
+                                                        <div class="ql-editor">@((MarkupString)earlierVersion.Message.Content)</div>
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="chat-markdown note-entry-body">
+                                                        @((MarkupString)NoteContentFormatter.ToDisplayHtml(earlierVersion.Message.Content, earlierVersion.Message.ContentFormat))
+                                                    </div>
+                                                }
+                                                <div style="margin-top:10px;display:flex;gap:8px">
+                                                    <button type="button" class="newnote-btn newnote-btn-primary" @onclick="RestoreEarlierVersionAsync">Restore this version</button>
+                                                    <button type="button" class="newnote-btn" @onclick="DismissEarlierVersionAsync">Dismiss</button>
+                                                </div>
                                             </div>
                                         }
                                     </div>
@@ -501,6 +531,10 @@
     private List<ChatMessage> currentNoteMessages = new();
     private List<ChatMessage> _loadedEntries = [];
     private List<NotebookDraft> _recoveredDrafts = [];
+    private Dictionary<string, List<NoteConflict>> _conflicts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _archivedCopyScans = new(StringComparer.OrdinalIgnoreCase);
+    private string? _earlierEntryId;
+    private NoteConflict? _earlierVersion;
     private readonly SemaphoreSlim _draftGate = new(1);
     private string _draftSession = "";
     private int _draftGeneration, _loadGeneration;
@@ -807,6 +841,65 @@
         if (id == activeNoteId && editingMessageIndex == null) await LoadNote(id);
     }
 
+    /// <summary>Last-modified is what matters; creation time is secondary.</summary>
+    private static string EntryTimestampLabel(ChatMessage msg)
+    {
+        var created = msg.Timestamp;
+        var edited = msg.ModifiedAt;
+        if (created.HasValue && edited.HasValue && edited.Value > created.Value.AddMinutes(1))
+            return $"Edited {edited.Value.ToLocalTime():MMM d, HH:mm} · created {created.Value.ToLocalTime():MMM d, HH:mm}";
+        var shown = edited ?? created;
+        return shown.HasValue ? $"Created {shown.Value.ToLocalTime():MMM d, HH:mm}" : "";
+    }
+
+    private void ShowEarlierVersion(string entryId)
+    {
+        if (_earlierEntryId == entryId)
+        {
+            _earlierEntryId = null;
+            _earlierVersion = null;
+        }
+        else
+        {
+            _earlierEntryId = entryId;
+            _earlierVersion = _conflicts.TryGetValue(entryId, out var list) ? list.FirstOrDefault() : null;
+        }
+        StateHasChanged();
+    }
+
+    private async Task RestoreEarlierVersionAsync()
+    {
+        if (activeNoteId is not {} id || _earlierEntryId is not {} entryId || _earlierVersion is not {} version)
+            return;
+
+        if (!await CommitActiveEditAsync(persistToStore: true)) return;
+
+        var current = (await NoteStore.LoadNoteAsync(id))
+            .FirstOrDefault(m => string.Equals(m.ItemId, entryId, StringComparison.OrdinalIgnoreCase) && m.DeletedAt is null);
+        if (current is null) return;
+
+        var restored = ChatMessageHelper.TouchModified(current,
+            content: version.Message.Content ?? "",
+            contentFormat: version.Message.ContentFormat ?? NoteContentFormatter.FormatHtml);
+        var commit = await NoteStore.CommitAsync(id, new(Entries: [NoteSyncMerger.Edited(current, restored)]));
+        await NoteStore.DismissConflictAsync(id, version);
+        if (commit.Changed && commit.Payload is {} payload)
+            SyncBridge.ScheduleAutoSyncNoteAfterLocalSave(id, payload.Title);
+
+        _earlierEntryId = null;
+        _earlierVersion = null;
+        await LoadNote(id);
+    }
+
+    private async Task DismissEarlierVersionAsync()
+    {
+        if (activeNoteId is not {} id || _earlierVersion is not {} version) return;
+        await NoteStore.DismissConflictAsync(id, version);
+        _earlierEntryId = null;
+        _earlierVersion = null;
+        await LoadNote(id);
+    }
+
     /// <summary>
     /// True = dirty draft applied with a new ModifiedAt.
     /// False = no content change (do not save).
@@ -895,22 +988,38 @@
         if (isNotesMicRecording)
             await StopNotesMicAsync(cancelOnly: false);
 
-        if (editingMessageIndex is null)
-            return;
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            if (editingMessageIndex is null)
+                return;
 
-        var id = activeNoteId!;
-        var session = editSessionKey;
-        var changed = await TryApplyDirtyDraftAsync();
-        if (session != editSessionKey) return;
-        if (changed is null) throw new InvalidOperationException("The note editor is not ready to save.");
-        var revision = _draftGeneration;
-        if (persistToStore && changed == true) await SaveCurrent();
-        if (session != editSessionKey) return;
-        if (revision != _draftGeneration) { await FlushEditAsync(persistToStore); return; }
-        if (_hasCheckpoint) await ClearSessionDraftAsync(id, _draftSession);
-        if (revision != _draftGeneration) { await FlushEditAsync(persistToStore); return; }
-        CancelEdit();
-        if (id == activeNoteId && !IsActiveNoteLocked) await LoadNote(id);
+            var id = activeNoteId!;
+            var session = editSessionKey;
+            var draftId = _draftSession;
+            var changed = await TryApplyDirtyDraftAsync();
+            if (session != editSessionKey) return;
+            if (changed is null) throw new InvalidOperationException("The note editor is not ready to save.");
+
+            if (persistToStore && changed == true)
+                await SaveCurrent();
+            if (session != editSessionKey) return;
+
+            if (_hasCheckpoint)
+                await ClearSessionDraftAsync(id, draftId);
+            if (session != editSessionKey) return;
+
+            if (!_editDirty)
+            {
+                CancelEdit();
+                if (id == activeNoteId && !IsActiveNoteLocked)
+                    await LoadNote(id);
+                return;
+            }
+
+            // Typing continued while the save was in flight; loop once more.
+        }
+
+        throw new IOException("The note kept changing while saving.");
     }
 
     [JSInvokable]
@@ -1359,11 +1468,40 @@
             return;
         }
 
+        if (_archivedCopyScans.Add(id))
+        {
+            try
+            {
+                // One-time migration of pre-v3 "-recovered-" duplicate entries into the archive.
+                var archived = await NoteStore.ArchiveRecoveredCopiesAsync(id);
+                if (archived > 0)
+                {
+                    Console.WriteLine($"[Notes] Archived {archived} duplicate conflict entr{(archived == 1 ? "y" : "ies")} in {id}");
+                    notes = await NoteStore.LoadIndexAsync();
+                    note = notes.FirstOrDefault(n => n.Id == id);
+                }
+            }
+            catch (Exception ex)
+            {
+                _archivedCopyScans.Remove(id);
+                Console.WriteLine($"[Notes] Conflict cleanup failed: {ex.Message}");
+            }
+        }
+
         var entries = await NoteStore.LoadNoteAsync(id);
         var drafts = await NoteStore.LoadDraftsAsync(id);
+        var conflicts = await NoteStore.LoadConflictsAsync(id);
         if (generation != _loadGeneration || id != activeNoteId || editingMessageIndex != null) return;
         Display(entries);
         _recoveredDrafts = drafts;
+        _conflicts = conflicts
+            .GroupBy(c => c.EntryId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(c => c.DetectedAt).ToList(),
+                StringComparer.OrdinalIgnoreCase);
+        _earlierEntryId = null;
+        _earlierVersion = null;
         _displayedFingerprint = note?.Fingerprint;
         await RefreshLocalAudioAsync();
         StateHasChanged();
@@ -1490,21 +1628,50 @@
     {
         if (activeNoteId is not {} id) return;
         var title = notes.FirstOrDefault(n => n.Id == id)?.Title ?? "Untitled";
+        // Capture what is being committed before the await; typing may continue meanwhile.
+        var savedDraftHtml = _activeEditDraftHtml;
         var originals = _loadedEntries.ToDictionary(m => m.ItemId!);
         var edits = currentNoteMessages.Where(m => !originals.TryGetValue(m.ItemId!, out var old) || m != old)
             .Select(m => originals.TryGetValue(m.ItemId!, out var old) ? NoteSyncMerger.Edited(old, m) : m).ToList();
         if (edits.Count == 0) return;
-        var commit = await NoteStore.CommitAsync(id, new(title, edits));
+        NoteCommit commit;
+        try
+        {
+            commit = await NoteStore.CommitAsync(id, new(title, edits));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] Save failed: {ex.GetType().Name}");
+            _saveError = "Your edit could not be saved. Keep this notebook open and try Save again.";
+            StateHasChanged();
+            return;
+        }
+
         if (commit.Changed) SyncBridge.ScheduleAutoSyncNoteAfterLocalSave(id, title);
+        _saveError = null;
         if (id != activeNoteId) return;
-        if (editingMessageIndex == null) Display(commit.Payload!.Entries);
-        else _loadedEntries = currentNoteMessages.ToList();
+        if (editingMessageIndex == null)
+        {
+            Display(commit.Payload!.Entries);
+        }
+        else
+        {
+            // Keep the live draft (Quill owns it) but remember the durable state and the exact
+            // text that was saved, so typing during the commit is still seen as unsaved.
+            _loadedEntries = commit.Payload!.Entries;
+            _editBaselineHtml = savedDraftHtml ?? _editBaselineHtml;
+            _editDirty = _activeEditDraftHtml is not null
+                && !NoteHtmlEquals(_activeEditDraftHtml, _editBaselineHtml);
+        }
         _displayedFingerprint = commit.Fingerprint;
         notes = await NoteStore.LoadIndexAsync();
     }
 
     private async Task DeleteNote(string id)
     {
+        if (id == activeNoteId && _hasCheckpoint)
+            await ClearSessionDraftAsync(id, _draftSession);
+
         var deletedAt = await NoteStore.DeleteNoteAsync(id);
         if (id == activeNoteId)
         {

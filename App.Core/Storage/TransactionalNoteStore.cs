@@ -7,7 +7,7 @@ namespace App.Core.Storage;
 
 public sealed record NoteMutation(string? Title = null, List<ChatMessage>? Entries = null,
     long? TitleTicks = null, bool? Protected = null, long? ProtectionTicks = null,
-    bool Remote = false, long? DeleteTicks = null, bool Repair = false);
+    bool Remote = false, long? DeleteTicks = null, bool Repair = false, bool LegacyPeer = false);
 public sealed record NoteCommit(bool Changed, string Fingerprint, NoteSyncPayload? Payload);
 
 // Matches the existing IndexedDB record names. Exact clock strings also survive the JS
@@ -25,7 +25,7 @@ public sealed record NotebookDraft(string Session, ChatMessage Original, string 
 
 public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService crypto) : INoteStore
 {
-    private const string Verified = "v2:";
+    private const string Verified = "v3:";
     protected abstract Task<List<NoteHeader>> HeadersAsync(string ns, CancellationToken ct);
     protected abstract Task<NoteSnapshot> ReadAsync(string key, CancellationToken ct);
     // Compare and write under one database transaction (including across browser tabs).
@@ -35,6 +35,97 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
     private string Namespace => StorageNamespace.GetPrefix(auth);
     private static string Key(string ns, string id) => ns + "n-wasmchat-note-" + id;
     private string DraftNamespace(string id) => Namespace + "note-drafts:" + id + ":";
+    private string ConflictNamespace(string id) => Namespace + "note-conflicts:" + id + ":";
+    private const int MaxConflictsPerNote = 40;
+
+    public async Task<List<NoteConflict>> LoadConflictsAsync(string id, CancellationToken ct = default)
+    {
+        var list = new List<NoteConflict>();
+        var ns = ConflictNamespace(id);
+        var key = await auth.GetOrCreateHistoryEncryptionKeyAsync();
+        foreach (var header in (await HeadersAsync(ns, ct)).OrderByDescending(h => h.LastUpdated, StringComparer.Ordinal))
+        {
+            var row = await ReadAsync(header.Key, ct);
+            if (row.Content is null) continue;
+            var json = await crypto.DecryptAsync(key, row.Content, ct);
+            if (string.IsNullOrWhiteSpace(json)) continue;
+            var conflict = JsonSerializer.Deserialize<NoteConflict>(json);
+            if (conflict is not null) list.Add(conflict);
+        }
+        return list;
+    }
+
+    public Task DismissConflictAsync(string id, NoteConflict conflict, CancellationToken ct = default) =>
+        RemoveDraftRowAsync(ConflictKey(ConflictNamespace(id), conflict), ct);
+
+    private static string ConflictKey(string ns, NoteConflict c) => ns + c.EntryId + ":" + c.VersionHash;
+
+    /// <summary>
+    /// Encrypted side store for versions that lost a merge. Written before the body so an
+    /// interrupted save never leaves the losing text unrecoverable. Deduplicated by version.
+    /// </summary>
+    private async Task SaveConflictsAsync(string id, IReadOnlyList<NoteConflict> conflicts, CancellationToken ct)
+    {
+        if (conflicts.Count == 0) return;
+        var ns = ConflictNamespace(id);
+        var headers = await HeadersAsync(ns, ct);
+        var known = headers.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
+        var key = await auth.GetOrCreateHistoryEncryptionKeyAsync();
+        foreach (var conflict in conflicts)
+        {
+            var rowKey = ConflictKey(ns, conflict);
+            if (known.Contains(rowKey)) continue;
+            var json = JsonSerializer.Serialize(conflict);
+            var cipher = await crypto.EncryptAsync(key, json, ct);
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(cipher) || cipher == json)
+                throw new InvalidOperationException("Could not encrypt the earlier version of this entry.");
+            var meta = new NoteHeader(rowKey, conflict.EntryId, ns, "(earlier version)",
+                conflict.DetectedAt.ToString("o"), false, null, null);
+            if (!await ReplaceAsync(await ReadAsync(rowKey, ct), meta, cipher, ct))
+                throw new IOException("The earlier version changed while saving.");
+            known.Add(rowKey);
+        }
+
+        var extra = known.Count - MaxConflictsPerNote;
+        if (extra > 0)
+        {
+            foreach (var old in headers.OrderBy(h => h.LastUpdated, StringComparer.Ordinal).Take(extra))
+                await RemoveDraftRowAsync(old.Key, ct);
+        }
+    }
+
+    /// <summary>
+    /// Turns pre-v3 "recovered copy" entries back into archived earlier versions of their
+    /// parent entry. Idempotent; safe to run on every notebook open.
+    /// </summary>
+    public async Task<int> ArchiveRecoveredCopiesAsync(string id, CancellationToken ct = default)
+    {
+        var entries = await LoadNoteAsync(id, ct);
+        static string? ParentOf(string? itemId)
+        {
+            if (string.IsNullOrEmpty(itemId)) return null;
+            var at = itemId.IndexOf("-recovered-", StringComparison.Ordinal);
+            return at <= 0 ? null : itemId[..at];
+        }
+
+        var live = entries.Where(e => e.DeletedAt is null && !string.IsNullOrEmpty(e.ItemId)).ToList();
+        var ids = live.Select(e => e.ItemId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var copies = live.Where(e => ParentOf(e.ItemId) is { } parent && ids.Contains(parent)).ToList();
+        if (copies.Count == 0) return 0;
+
+        var archived = copies
+            .Select(c => new NoteConflict(ParentOf(c.ItemId)!, c,
+                NoteSyncMerger.EffectiveTime(c) is var t && t > DateTime.UnixEpoch ? t : DateTime.UtcNow))
+            .ToList();
+        await SaveConflictsAsync(id, archived, ct);
+
+        var tombstones = copies
+            .Select(c => NoteSyncMerger.Edited(c, ChatMessageHelper.SoftDelete(c)))
+            .ToList();
+        await CommitAsync(id, new(Entries: tombstones), ct);
+        return copies.Count;
+    }
+
     public async Task<List<NotebookDraft>> LoadDraftsAsync(string id, CancellationToken ct = default)
     {
         var drafts = new List<NotebookDraft>();
@@ -102,8 +193,16 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
         var m = row.Meta;
         return m == null || !string.IsNullOrEmpty(m.DeletedAt) ? null : Payload(m, await DecodeAsync(row, ct));
     }
-    private static NoteSyncPayload Payload(NoteHeader m, List<ChatMessage> entries) => new(m.Id, m.Title, entries,
-        m.IsPasswordProtected == true, m.ProtectionClock() == 0 ? null : m.ProtectionClock(), m.TitleClock() == 0 ? null : m.TitleClock());
+    private static NoteSyncPayload Payload(NoteHeader m, List<ChatMessage> entries)
+    {
+        var fingerprint = SyncFingerprint.ForNote(m.Id, m.Title, entries, m.IsPasswordProtected == true,
+            m.ProtectionClock(), m.TitleClock());
+        return new(m.Id, m.Title, entries, m.IsPasswordProtected == true,
+            m.ProtectionClock() == 0 ? null : m.ProtectionClock(),
+            m.TitleClock() == 0 ? null : m.TitleClock(),
+            Protocol: NoteSyncPayload.CurrentProtocol,
+            Revision: fingerprint);
+    }
 
     public async Task<NoteCommit> CommitAsync(string id, NoteMutation mutation, CancellationToken ct = default)
     {
@@ -112,8 +211,10 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
         var key = Key(ns, id);
         var incoming = mutation.Entries == null ? null : NoteSyncMerger.Normalize(mutation.Entries);
         var now = DateTime.UtcNow;
-        while (true)
+        for (var attempt = 0; ; attempt++)
         {
+            if (attempt >= 8)
+                throw new IOException("The notebook kept changing while saving. Try again.");
             ct.ThrowIfCancellationRequested();
             if (ns != Namespace) throw new InvalidOperationException("Notebook user changed during save.");
             var row = await ReadAsync(key, ct);
@@ -141,7 +242,15 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
                 return new(false, WireFingerprint(m), null);
             }
             var local = await DecodeAsync(row, ct);
-            var entries = incoming == null ? local : NoteSyncMerger.MergeEntries(local, incoming, partial: !mutation.Remote);
+            var merge = incoming == null
+                ? new MergeResult(local, [])
+                : NoteSyncMerger.Merge(local, incoming,
+                    detectConflicts: !mutation.LegacyPeer,
+                    partial: !mutation.Remote,
+                    preferIncoming: !mutation.Remote);
+            var entries = merge.Entries;
+            if (!mutation.LegacyPeer && merge.Conflicts.Count > 0)
+                await SaveConflictsAsync(id, merge.Conflicts, ct);
             var title = m.Title;
             var titleClock = m.TitleClock();
             if (mutation.Remote && old != null)
@@ -156,11 +265,15 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
             else if (mutation.Protected is bool flag && flag != locked)
                 (locked, lockClock) = (flag, mutation.ProtectionTicks ?? now.Ticks);
             var fp = SyncFingerprint.ForNote(id, title, entries, locked, lockClock, titleClock);
-            var changed = old == null || deleted != 0 || SyncFingerprint.ForNote(id, m.Title, local, m.IsPasswordProtected == true, m.ProtectionClock(), m.TitleClock()) != fp;
+            var previousFp = SyncFingerprint.ForNote(id, m.Title, local, m.IsPasswordProtected == true, m.ProtectionClock(), m.TitleClock());
+            var changed = old == null || deleted != 0 || previousFp != fp;
+            // Merge bookkeeping (ancestry, display position) must also be persisted, otherwise
+            // the two devices keep rediscovering the same divergence on every exchange.
+            var writeBody = changed || Bookkeeping(entries) != Bookkeeping(local);
             var next = m with { Title = title, TitleChangedTicks = titleClock, ExactTitle = titleClock.ToString(),
                 IsPasswordProtected = locked, ProtectionChangedTicks = lockClock, ExactProtection = lockClock.ToString(),
                 LastUpdated = changed ? now.ToString("o") : m.LastUpdated, DeletedAt = null, ContentFingerprint = Verified + fp };
-            if (changed || m.ContentFingerprint != next.ContentFingerprint)
+            if (writeBody || m.ContentFingerprint != next.ContentFingerprint)
             {
                 var json = JsonSerializer.Serialize(entries);
                 var secret = await auth.GetOrCreateHistoryEncryptionKeyAsync();
@@ -173,14 +286,38 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
             return new(changed, fp, Payload(next, entries));
         }
     }
+    private static string Bookkeeping(IEnumerable<ChatMessage> entries) =>
+        string.Join(";", entries.Select(e =>
+            $"{e.ItemId}|{e.NotePosition}|{e.NotePositionClock}|{(e.NoteAncestors is { Count: > 0 } a ? string.Join(",", a) : "")}"));
+
     public virtual async Task<DateTime> DeleteNoteAsync(string id, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
         await CommitAsync(id, new(DeleteTicks: now.Ticks), ct);
+        await DeleteSideRecordsAsync(id, ct);
         return now;
     }
+
+    /// <summary>Drafts and earlier versions of a notebook that no longer exists.</summary>
+    private async Task DeleteSideRecordsAsync(string id, CancellationToken ct)
+    {
+        foreach (var ns in new[] { DraftNamespace(id), ConflictNamespace(id) })
+        {
+            foreach (var header in await HeadersAsync(ns, ct))
+                await RemoveDraftRowAsync(header.Key, ct);
+        }
+    }
+
     public async Task<bool> TryApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default) =>
-        (await CommitAsync(id, new(Remote: true, DeleteTicks: deletedAtTicks), ct)).Changed;
+        (await ApplyRemoteDeleteAsync(id, deletedAtTicks, ct)).Changed;
+
+    /// <summary>Applies a peer's tombstone. Returns the commit so the sender can be acked.</summary>
+    public virtual async Task<NoteCommit> ApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default)
+    {
+        var applied = await CommitAsync(id, new(Remote: true, DeleteTicks: deletedAtTicks), ct);
+        if (applied.Changed) await DeleteSideRecordsAsync(id, ct);
+        return applied;
+    }
     public async Task SetPasswordProtectedAsync(string id, bool isProtected, long? protectionChangedTicks = null, CancellationToken ct = default) =>
         await CommitAsync(id, new(Protected: isProtected, ProtectionTicks: protectionChangedTicks), ct);
     public async Task ReorderNotesAsync(IReadOnlyList<string> orderedIds, CancellationToken ct = default)

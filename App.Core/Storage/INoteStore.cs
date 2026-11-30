@@ -11,6 +11,11 @@ public interface INoteStore
     Task<List<NotebookDraft>> LoadDraftsAsync(string id, CancellationToken ct = default);
     Task WriteDraftAsync(string id, NotebookDraft draft, CancellationToken ct = default);
     Task ClearDraftAsync(string id, string session, CancellationToken ct = default);
+    /// <summary>Encrypted earlier versions kept out of the notebook body.</summary>
+    Task<List<NoteConflict>> LoadConflictsAsync(string id, CancellationToken ct = default);
+    Task DismissConflictAsync(string id, NoteConflict conflict, CancellationToken ct = default);
+    /// <summary>Archives legacy "-recovered-" duplicate entries and hides them. Idempotent.</summary>
+    Task<int> ArchiveRecoveredCopiesAsync(string id, CancellationToken ct = default);
     Task<DateTime> DeleteNoteAsync(string id, CancellationToken ct = default);
 
     Task<string?> GetMetaTitleAsync(string id, CancellationToken ct = default);
@@ -29,4 +34,5 @@ public interface INoteStore
     Task ReorderNotesAsync(IReadOnlyList<string> orderedIds, CancellationToken ct = default);
 
     Task<bool> TryApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default);
+    Task<NoteCommit> ApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default);
 }

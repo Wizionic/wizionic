@@ -41,15 +41,57 @@ public static class SyncFingerprint
         long protectionChangedTicks = 0) =>
         Compute(ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom: null, isPasswordProtected, protectionChangedTicks));
 
+    /// <summary>
+    /// Canonical hash of one entry's visible content.
+    /// Deliberately excludes merge bookkeeping (<c>NoteAncestors</c>, <c>NotePosition</c>,
+    /// <c>NotePositionClock</c>) so two devices holding the same text always agree.
+    /// </summary>
+    public static string ForEntry(ChatMessage m)
+    {
+        var sb = new StringBuilder(256);
+        sb.Append(m.ItemId ?? "").Append('\u001f')
+          .Append(m.Role ?? "").Append('\u001f')
+          .Append(m.Content ?? "").Append('\u001f')
+          .Append(m.ContentFormat ?? "").Append('\u001f')
+          .Append(m.DeletedAt?.Ticks.ToString() ?? "0").Append('\u001f')
+          .Append(m.Timestamp?.Ticks.ToString() ?? "0").Append('\u001f')
+          .Append(m.ModifiedAt?.Ticks.ToString() ?? "0").Append('\u001f')
+          .Append(m.ModelUsed ?? "").Append('\u001f');
+        if (m.Attachments is { Count: > 0 })
+        {
+            foreach (var a in m.Attachments)
+                sb.Append(a.Name).Append('|').Append(a.ContentType).Append('|')
+                  .Append(a.Size).Append('|').Append(Compute(a.DataBase64 ?? "")).Append(';');
+        }
+        sb.Append('\u001e');
+        if (m.AudioClips is { Count: > 0 })
+        {
+            foreach (var c in m.AudioClips)
+                sb.Append(c.Id).Append(';');
+        }
+        return Compute(sb.ToString());
+    }
+
+    /// <summary>
+    /// Canonical hash of a notebook's visible state. Entries are hashed independently and
+    /// sorted, so display order and merge bookkeeping never change the value.
+    /// </summary>
     public static string ForNote(
         string noteId,
         string title,
         List<ChatMessage> entries,
         bool isPasswordProtected = false,
         long protectionChangedTicks = 0,
-        long titleChangedTicks = 0) =>
-        Compute(NoteSyncPayload.Serialize(
-            noteId, title, entries, isPasswordProtected, protectionChangedTicks, titleChangedTicks));
+        long titleChangedTicks = 0)
+    {
+        var sb = new StringBuilder(256 + entries.Count * 17);
+        sb.Append("note3|").Append(noteId).Append('|').Append(title ?? "").Append('|')
+          .Append(isPasswordProtected ? '1' : '0').Append('|')
+          .Append(protectionChangedTicks).Append('|').Append(titleChangedTicks);
+        foreach (var hash in entries.Select(ForEntry).Order(StringComparer.Ordinal))
+            sb.Append('|').Append(hash);
+        return Compute(sb.ToString());
+    }
 
     public static string ForAlbumMeta(
         string albumId,
@@ -263,8 +305,15 @@ public record NoteSyncPayload(
     /// <summary>
     /// UTC ticks of last intentional rename. Null/0 = legacy peer.
     /// </summary>
-    long? TitleChangedTicks = null)
+    long? TitleChangedTicks = null,
+    /// <summary>0 = older client that does not send ancestry or revisions.</summary>
+    int Protocol = 0,
+    /// <summary>Sender's content fingerprint, echoed back by the receiver's ack.</summary>
+    string? Revision = null)
 {
+    /// <summary>Current note wire protocol. Older peers are merged without creating conflicts.</summary>
+    public const int CurrentProtocol = 3;
+
     private static readonly JsonSerializerOptions JsonOpts = SyncJson.Options;
 
     public static string Serialize(
@@ -273,7 +322,9 @@ public record NoteSyncPayload(
         List<ChatMessage> entries,
         bool isPasswordProtected = false,
         long protectionChangedTicks = 0,
-        long titleChangedTicks = 0) =>
+        long titleChangedTicks = 0,
+        int protocol = 0,
+        string? revision = null) =>
         JsonSerializer.Serialize(
             new NoteSyncPayload(
                 noteId,
@@ -281,7 +332,9 @@ public record NoteSyncPayload(
                 entries,
                 isPasswordProtected,
                 protectionChangedTicks > 0 ? protectionChangedTicks : null,
-                titleChangedTicks > 0 ? titleChangedTicks : null),
+                titleChangedTicks > 0 ? titleChangedTicks : null,
+                protocol,
+                revision),
             JsonOpts);
 
     public static NoteSyncPayload? Deserialize(string json)
