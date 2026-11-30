@@ -169,6 +169,17 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     private readonly Dictionary<string, int> _peerFailureCount = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _peerBackoffUntil = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Note wire protocol that understands entry deltas. Peers below this get whole notes.</summary>
+    private const int NoteDeltaProtocol = 4;
+    /// <summary>Above these counts a note is sent whole: the hash lists stop being worth it.</summary>
+    private const int MaxNoteHintEntries = 400;
+    private const int MaxNoteDeltaEntries = 2000;
+    /// <summary>Per-note record of what we last sent, so the next edit only sends its own entry.</summary>
+    private readonly Dictionary<string, Dictionary<string, string>> _noteEntryBaseline = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _noteRevisionBaseline = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _peerNoteProtocol = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _noteDeltaLock = new();
+
     private async Task ExclusiveAsync(Func<Task> work)
     {
         if (_holdingGate.Value)
@@ -273,7 +284,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         List<SyncManifestEntry>? AlbumImages = null,
         List<SyncManifestEntry>? Calendars = null,
         List<SyncManifestEntry>? CalendarEvents = null,
-        bool IncludeNotes = false);
+        bool IncludeNotes = false,
+        int NoteProtocol = 0);
 
     private record SyncManifestResponse(
         List<string> NeededConvos,
@@ -302,7 +314,12 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         List<DeleteSyncPayload>? SenderShouldDeleteCalendars = null,
         List<string>? NeededCalendarEvents = null,
         int UpToDateCalendarEvents = 0,
-        List<DeleteSyncPayload>? SenderShouldDeleteCalendarEvents = null);
+        List<DeleteSyncPayload>? SenderShouldDeleteCalendarEvents = null,
+        int NoteProtocol = 0,
+        /// <summary>Our own entry inventory for each note we asked for, so the owner can send only the difference.</summary>
+        List<NoteDeltaHint>? NoteHints = null);
+
+    private record NoteDeltaHint(string NoteId, string? Revision, List<NoteEntryRef> Entries);
 
     private const string SyncAckStateKey = "app-sync-ack-state";
     private const string SyncManifestVerifiedKey = "app-sync-manifest-verified";
@@ -379,7 +396,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     }
 
     public async Task<bool> EnqueueNoteSyncAsync(string targetDeviceId, string noteId, string title,
-        List<ChatMessage> entries, bool skipIfBusy = false)
+        List<ChatMessage> entries, bool skipIfBusy = false,
+        IReadOnlyList<ChatMessage>? exactEntries = null, bool forceFull = false)
     {
         if (string.IsNullOrEmpty(targetDeviceId))
             return false;
@@ -394,7 +412,60 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (payload == null) return false;
         var revision = payload.Revision ?? SyncFingerprint.ForNote(
             payload.NoteId, payload.Title, payload.Entries);
-        var dataJson = JsonSerializer.Serialize(payload, SyncJson.Options);
+
+        var all = payload.Entries;
+        List<ChatMessage> toSend;
+        var partial = false;
+
+        if (exactEntries is not null)
+        {
+            toSend = exactEntries.ToList();
+            partial = true;
+        }
+        else if (forceFull || PeerNoteProtocol(targetDeviceId) < NoteDeltaProtocol)
+        {
+            toSend = all;
+        }
+        else
+        {
+            var baseline = GetNoteBaseline(noteId);
+            if (baseline is null || all.Count > MaxNoteDeltaEntries)
+            {
+                toSend = all;
+            }
+            else
+            {
+                toSend = all.Where(e =>
+                {
+                    var id = e.ItemId ?? "";
+                    return !baseline.TryGetValue(id, out var hash) || hash != SyncFingerprint.ForEntry(e);
+                }).ToList();
+
+                if (toSend.Count > MaxNoteDeltaEntries)
+                {
+                    toSend = all;
+                }
+                else
+                {
+                    partial = toSend.Count < all.Count;
+                    if (toSend.Count == 0
+                        && string.Equals(revision, GetNoteRevisionBaseline(noteId), StringComparison.Ordinal))
+                    {
+                        SyncDebugLog.Info($"Note {ShortNoteId(noteId)} unchanged since last send to {targetDeviceId}; skipping");
+                        return false;
+                    }
+                }
+            }
+        }
+
+        if (skipIfBusy && IsAlreadyQueuedOrActive(targetDeviceId,
+                new SyncQueueItem { Kind = SyncItemKind.Note, ItemId = noteId, DataJson = "" }))
+        {
+            SyncDebugLog.Info($"Note {ShortNoteId(noteId)} already in flight to {targetDeviceId}; sending once more after it finishes");
+            return false;
+        }
+
+        var dataJson = SerializeNoteMessage(payload, toSend, partial);
         var item = new SyncQueueItem
         {
             Kind = SyncItemKind.Note,
@@ -405,14 +476,111 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             ContentFingerprint = revision
         };
 
-        if (skipIfBusy && IsAlreadyQueuedOrActive(targetDeviceId, item))
-        {
-            SyncDebugLog.Info($"Note {noteId} already in flight to {targetDeviceId}; sending once more after it finishes");
-            return false;
-        }
+        // Whatever we just sent, this peer should now hold our current state.
+        SetNoteBaseline(noteId, revision, all);
 
         await EnqueueSyncAsync(targetDeviceId, item);
         return true;
+    }
+
+    private static string ShortNoteId(string noteId) =>
+        noteId.Length <= 8 ? noteId : noteId[..8];
+
+    private static string SerializeNoteMessage(NoteSyncPayload payload, IReadOnlyList<ChatMessage> entries, bool partial)
+    {
+        // Entry order is device-local: never push presentation positions to peers.
+        var outgoing = entries
+            .Select(e => e with { NotePosition = null, NotePositionClock = null })
+            .ToList();
+
+        // Small notes travel with their full inventory so a diverged peer can push back
+        // exactly what we lack instead of the whole notebook.
+        var inventory = payload.Entries.Count <= MaxNoteHintEntries
+            ? payload.Entries.Select(e => new NoteEntryRef(e.ItemId ?? "", SyncFingerprint.ForEntry(e))).ToList()
+            : null;
+
+        var json = JsonSerializer.Serialize(payload with { Entries = outgoing, Inventory = inventory }, SyncJson.Options);
+
+        var (textBytes, attachmentBytes, images) = MeasureNoteEntries(outgoing);
+        SyncDebugLog.Info(
+            $"note {ShortNoteId(payload.NoteId)} {(partial ? "delta" : "full")}: " +
+            $"{outgoing.Count}/{payload.Entries.Count} entry(ies), " +
+            $"{System.Text.Encoding.UTF8.GetByteCount(json):N0} B " +
+            $"(text {textBytes:N0} B, images {images} / {attachmentBytes:N0} B)");
+        return json;
+    }
+
+    private static (long Text, long Attachments, int Images) MeasureNoteEntries(IEnumerable<ChatMessage> entries)
+    {
+        long text = 0, attachments = 0;
+        var images = 0;
+        foreach (var entry in entries)
+        {
+            text += System.Text.Encoding.UTF8.GetByteCount(entry.Content ?? "");
+            if (entry.Attachments is not { Count: > 0 }) continue;
+            foreach (var attachment in entry.Attachments)
+            {
+                attachments += System.Text.Encoding.UTF8.GetByteCount(attachment.DataBase64 ?? "");
+                if (attachment.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
+                    images++;
+            }
+        }
+        return (text, attachments, images);
+    }
+
+    private Dictionary<string, string>? GetNoteBaseline(string noteId)
+    {
+        lock (_noteDeltaLock)
+            return _noteEntryBaseline.TryGetValue(noteId, out var map) ? map : null;
+    }
+
+    private string? GetNoteRevisionBaseline(string noteId)
+    {
+        lock (_noteDeltaLock)
+            return _noteRevisionBaseline.TryGetValue(noteId, out var revision) ? revision : null;
+    }
+
+    private void SetNoteBaseline(string noteId, string revision, IReadOnlyList<ChatMessage> entries)
+    {
+        if (entries.Count > MaxNoteDeltaEntries)
+        {
+            InvalidateNoteBaseline(noteId);
+            return;
+        }
+
+        var map = new Dictionary<string, string>(entries.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (!string.IsNullOrEmpty(entry.ItemId))
+                map[entry.ItemId!] = SyncFingerprint.ForEntry(entry);
+        }
+
+        lock (_noteDeltaLock)
+        {
+            _noteEntryBaseline[noteId] = map;
+            _noteRevisionBaseline[noteId] = revision;
+        }
+    }
+
+    private void InvalidateNoteBaseline(string noteId)
+    {
+        lock (_noteDeltaLock)
+        {
+            _noteEntryBaseline.Remove(noteId);
+            _noteRevisionBaseline.Remove(noteId);
+        }
+    }
+
+    private int PeerNoteProtocol(string peerId)
+    {
+        lock (_noteDeltaLock)
+            return _peerNoteProtocol.TryGetValue(peerId, out var protocol) ? protocol : NoteDeltaProtocol;
+    }
+
+    private void SetPeerNoteProtocol(string peerId, int protocol)
+    {
+        lock (_noteDeltaLock)
+            _peerNoteProtocol[peerId] = Math.Max(0, protocol);
     }
 
     public async Task EnqueueAlbumMetaSyncAsync(string targetDeviceId, string albumId, string title)
@@ -794,7 +962,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             SyncDebugLog.Info($"BuildLocalManifest calendars={calendars.Count} calendarEvents={calendarEvents.Count} (workflow excluded)");
         }
 
-        return new SyncManifestOffer(convos, notes, bookmarks, folders, apps, albums, albumImages, calendars, calendarEvents, includeNotes);
+        return new SyncManifestOffer(convos, notes, bookmarks, folders, apps, albums, albumImages, calendars, calendarEvents, includeNotes, NoteDeltaProtocol);
     }
 
     private static bool ManifestEntryNeedsSync(
@@ -1263,21 +1431,41 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         {
             var payload = await _noteStore.ReadPayloadAsync(noteId);
             if (payload == null) continue;
-            var title = payload.Title;
-            var dataJson = JsonSerializer.Serialize(payload, SyncJson.Options);
-            var fingerprint = payload.Revision ?? SyncFingerprint.ForNote(noteId, title, payload.Entries);
+            var hint = response.NoteHints?.FirstOrDefault(h =>
+                string.Equals(h.NoteId, noteId, StringComparison.OrdinalIgnoreCase));
 
-            var item = new SyncQueueItem
+            if (hint is null)
             {
-                Kind = SyncItemKind.Note,
-                ItemId = noteId,
-                NoteTitle = title,
-                DataJson = dataJson,
-                ContentFingerprint = fingerprint
-            };
-            if (!IsAlreadyQueuedOrActive(peerId, item))
+                if (await EnqueueNoteSyncAsync(peerId, noteId, payload.Title, [], forceFull: true))
+                    queued++;
+                continue;
+            }
+
+            var known = new Dictionary<string, string>(hint.Entries.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var entryRef in hint.Entries)
+                known[entryRef.Id] = entryRef.Hash;
+
+            var missing = payload.Entries
+                .Where(e =>
+                {
+                    var id = e.ItemId ?? "";
+                    return !known.TryGetValue(id, out var hash) || hash != SyncFingerprint.ForEntry(e);
+                })
+                .ToList();
+
+            if (missing.Count == 0 && string.Equals(hint.Revision, payload.Revision, StringComparison.Ordinal))
             {
-                await EnqueueSyncAsync(peerId, item, allowDuplicate: true);
+                SyncDebugLog.Info($"Note {ShortNoteId(noteId)} already matches {peerId}; nothing to send");
+                continue;
+            }
+
+            if (missing.Count > MaxNoteDeltaEntries)
+            {
+                if (await EnqueueNoteSyncAsync(peerId, noteId, payload.Title, [], forceFull: true))
+                    queued++;
+            }
+            else if (await EnqueueNoteSyncAsync(peerId, noteId, payload.Title, [], exactEntries: missing))
+            {
                 queued++;
             }
         }
@@ -1644,6 +1832,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         {
             // Drop the item instead of looping. It stays in the pending set and is retried
             // when this peer backs off or reconnects, so other peers are not starved.
+            if (failedItem.Kind == SyncItemKind.Note && !failedItem.IsDelete)
+                InvalidateNoteBaseline(failedItem.ItemId);
             ApplyPeerBackoff(peerId);
         }
 
@@ -3168,7 +3358,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                         if (result.Payload != null
                             || result.Fingerprint.StartsWith("deleted:", StringComparison.Ordinal))
                             await SendNoteAckAsync(peerId, payload.NoteId, sent, result.Fingerprint);
-                        await SendNoteResultAsync(peerId, payload.NoteId, result);
+                        await SendNoteResultAsync(peerId, payload.NoteId, result, payload.Inventory);
                     }
                 }
             }
@@ -3340,7 +3530,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                     var sent = DeleteSyncPayload.AckValue(deletePayload.DeletedAtTicks);
                     var ack = new DataChannelMessage("note-delete-ack", noteId: deletePayload.Id, requestRevision: sent, storedRevision: result.Fingerprint);
                     await _webrtc.SendDataAsync(peerId, SerializeDataChannelMessage(ack));
-                    if (result.Fingerprint != sent) await SendNoteResultAsync(peerId, deletePayload.Id, result);
+                    if (result.Fingerprint != sent) await SendNoteResultAsync(peerId, deletePayload.Id, result, null);
                 }
             }
             else if (msg.type == "note-delete-ack" && msg.noteId != null)
@@ -3465,6 +3655,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (offer == null)
             return;
 
+        SetPeerNoteProtocol(peerId, offer.NoteProtocol);
         var localConvos = await _conversationStore.LoadManifestEntriesAsync(backfillMissingFingerprints: true);
         var localNotes = offer.IncludeNotes || offer.Notes.Count > 0 ? await _noteStore.LoadManifestEntriesAsync(backfillMissingFingerprints: true) : [];
         var reverseNotes = new List<SyncManifestEntry>();
@@ -3794,6 +3985,23 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (appliedAppDeletes > 0)
             Raise(OnInstalledAppsChanged);
 
+        // Tell the owner exactly which entries we already hold for the notes we need,
+        // so it can reply with just the difference instead of the whole notebook.
+        List<NoteDeltaHint>? noteHints = null;
+        if (neededNotes.Count > 0)
+        {
+            noteHints = new List<NoteDeltaHint>(neededNotes.Count);
+            foreach (var noteId in neededNotes)
+            {
+                var localPayload = await _noteStore.ReadPayloadAsync(noteId);
+                if (localPayload?.Entries is not { } localEntries) continue;
+                if (localEntries.Count > MaxNoteHintEntries) continue;
+                noteHints.Add(new NoteDeltaHint(noteId, localPayload.Revision,
+                    localEntries.Select(e => new NoteEntryRef(e.ItemId ?? "", SyncFingerprint.ForEntry(e))).ToList()));
+            }
+            if (noteHints.Count == 0) noteHints = null;
+        }
+
         var response = new SyncManifestResponse(
             neededConvos,
             neededNotes,
@@ -3821,7 +4029,9 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             senderShouldDeleteCalendars,
             neededCalendarEvents,
             upToDateCalendarEvents,
-            senderShouldDeleteCalendarEvents);
+            senderShouldDeleteCalendarEvents,
+            NoteDeltaProtocol,
+            noteHints);
         var responseJson = System.Text.Json.JsonSerializer.Serialize(response);
         await _webrtc.SendDataAsync(
             peerId,
@@ -3829,7 +4039,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         foreach (var note in reverseNotes)
         {
             if (note.DeletedAtTicks is long ticks) await EnqueueNoteDeleteAsync(peerId, note.Id, new DateTime(ticks, DateTimeKind.Utc));
-            else await EnqueueNoteSyncAsync(peerId, note.Id, note.Title, []);
+            else await EnqueueNoteSyncAsync(peerId, note.Id, note.Title, [], forceFull: true);
         }
 
         SyncDebugLog.Info($"Manifest offer from {peerId}: " +
@@ -3846,6 +4056,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             await FailActiveSyncAsync(peerId, "invalid manifest response");
             return;
         }
+
+        SetPeerNoteProtocol(peerId, response.NoteProtocol);
 
         var appliedConvoDeletes = 0;
         foreach (var del in response.SenderShouldDeleteConvos ?? [])
@@ -4005,9 +4217,39 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(ack));
     }
 
-    private Task SendNoteResultAsync(string peer, string id, NoteCommit result) => result.Payload is {} p
-        ? EnqueueNoteSyncAsync(peer, id, p.Title, p.Entries)
-        : EnqueueNoteDeleteAsync(peer, id, new DateTime(long.Parse(result.Fingerprint["deleted:".Length..]), DateTimeKind.Utc));
+    /// <summary>
+    /// After merging, send the sender only the entries they did not have. The sender's
+    /// inventory makes that exact, so this cannot bounce the whole notebook back and forth.
+    /// Without an inventory we leave it to the next manifest exchange instead of guessing.
+    /// </summary>
+    private async Task SendNoteResultAsync(string peer, string id, NoteCommit result, List<NoteEntryRef>? senderInventory)
+    {
+        if (result.Payload is not { } payload)
+        {
+            await EnqueueNoteDeleteAsync(peer, id, new DateTime(long.Parse(result.Fingerprint["deleted:".Length..]), DateTimeKind.Utc));
+            return;
+        }
+
+        if (senderInventory is null)
+        {
+            SyncDebugLog.Info($"Note {ShortNoteId(id)} diverged with {peer}; manifest exchange will reconcile it");
+            return;
+        }
+
+        var known = new HashSet<string>(
+            senderInventory.Select(e => e.Id + ":" + e.Hash),
+            StringComparer.Ordinal);
+
+        var extras = payload.Entries
+            .Where(e => !known.Contains((e.ItemId ?? "") + ":" + SyncFingerprint.ForEntry(e)))
+            .ToList();
+
+        if (extras.Count == 0)
+            return;
+
+        SyncDebugLog.Info($"Note {ShortNoteId(id)} pushing {extras.Count} extra entry(ies) to {peer}");
+        await EnqueueNoteSyncAsync(peer, id, payload.Title, [], exactEntries: extras);
+    }
 
     private async Task HandleNoteAckAsync(DataChannelMessage ack, string peer, bool delete)
     {

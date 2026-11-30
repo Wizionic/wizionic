@@ -246,7 +246,6 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
                 ? new MergeResult(local, [])
                 : NoteSyncMerger.Merge(local, incoming,
                     detectConflicts: !mutation.LegacyPeer,
-                    partial: !mutation.Remote,
                     preferIncoming: !mutation.Remote);
             var entries = merge.Entries;
             if (!mutation.LegacyPeer && merge.Conflicts.Count > 0)

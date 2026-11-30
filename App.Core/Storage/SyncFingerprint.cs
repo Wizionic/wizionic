@@ -278,6 +278,9 @@ public record ConvoSyncPayload(
     }
 }
 
+/// <summary>Entry id plus its content hash. Used for delta hints and inventories.</summary>
+public sealed record NoteEntryRef(string Id, string Hash);
+
 public record DeleteSyncPayload(string Id, long DeletedAtTicks)
 {
     public static string Serialize(string id, long deletedAtTicks) =>
@@ -309,7 +312,12 @@ public record NoteSyncPayload(
     /// <summary>0 = older client that does not send ancestry or revisions.</summary>
     int Protocol = 0,
     /// <summary>Sender's content fingerprint, echoed back by the receiver's ack.</summary>
-    string? Revision = null)
+    string? Revision = null,
+    /// <summary>
+    /// Sender's full entry inventory (id → content hash), small notes only. Lets the
+    /// receiver work out exactly which entries the sender lacks when it has to push back.
+    /// </summary>
+    List<NoteEntryRef>? Inventory = null)
 {
     /// <summary>Current note wire protocol. Older peers are merged without creating conflicts.</summary>
     public const int CurrentProtocol = 3;
