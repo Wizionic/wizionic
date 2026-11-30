@@ -20,4 +20,11 @@ public sealed class SqliteNoteStore(IAuthService auth, ICryptoService crypto, Sq
         await audio.DeleteByNotebookAsync(id, ct);
         return result;
     }
+
+    public override async Task<NoteCommit> ApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default)
+    {
+        var result = await base.ApplyRemoteDeleteAsync(id, deletedAtTicks, ct);
+        if (result.Changed) await audio.DeleteByNotebookAsync(id, ct);
+        return result;
+    }
 }

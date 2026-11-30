@@ -158,12 +158,16 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     /// <summary>Small items (settings, notes, deletes) waiting for ack after send.</summary>
     private static readonly TimeSpan SmallItemAckTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan AutoSyncDebounce = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan NoteAutoSyncDebounce = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan NoteAutoSyncDebounce = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan PeerOnlineAutoSyncDebounce = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ManifestRecheckCooldown = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan GalleryChangedDebounce = TimeSpan.FromMilliseconds(400);
     private const int MaxSyncRetries = 2;
     private const int LargePayloadThresholdBytes = 256 * 1024;
+    /// <summary>Consecutive failed rounds per peer; drives the backoff so an unreachable
+    /// device cannot starve every other transfer.</summary>
+    private readonly Dictionary<string, int> _peerFailureCount = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _peerBackoffUntil = new(StringComparer.OrdinalIgnoreCase);
 
     private async Task ExclusiveAsync(Func<Task> work)
     {
@@ -374,19 +378,22 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         await EnqueueSyncAsync(targetDeviceId, item);
     }
 
-    public async Task EnqueueNoteSyncAsync(string targetDeviceId, string noteId, string title, List<ChatMessage> entries)
+    public async Task<bool> EnqueueNoteSyncAsync(string targetDeviceId, string noteId, string title,
+        List<ChatMessage> entries, bool skipIfBusy = false)
     {
         if (string.IsNullOrEmpty(targetDeviceId))
-            return;
+            return false;
 
         if (!_isHubConnected())
         {
             SyncDebugLog.Info($"Cannot enqueue note {noteId}: hub not connected.");
-            return;
+            return false;
         }
 
         var payload = await _noteStore.ReadPayloadAsync(noteId);
-        if (payload == null) return;
+        if (payload == null) return false;
+        var revision = payload.Revision ?? SyncFingerprint.ForNote(
+            payload.NoteId, payload.Title, payload.Entries);
         var dataJson = JsonSerializer.Serialize(payload, SyncJson.Options);
         var item = new SyncQueueItem
         {
@@ -394,9 +401,18 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             ItemId = noteId,
             NoteTitle = payload.Title,
             DataJson = dataJson,
-            ContentFingerprint = SyncFingerprint.Compute(dataJson)
+            // Content fingerprint, not a hash of the wire JSON: acks and manifests must agree.
+            ContentFingerprint = revision
         };
+
+        if (skipIfBusy && IsAlreadyQueuedOrActive(targetDeviceId, item))
+        {
+            SyncDebugLog.Info($"Note {noteId} already in flight to {targetDeviceId}; sending once more after it finishes");
+            return false;
+        }
+
         await EnqueueSyncAsync(targetDeviceId, item);
+        return true;
     }
 
     public async Task EnqueueAlbumMetaSyncAsync(string targetDeviceId, string albumId, string title)
@@ -827,7 +843,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     {
         SyncItemKind.Conversation => $"c:{itemId}",
         SyncItemKind.Project => $"project:{itemId}",
-        SyncItemKind.Note => $"note-v2:{itemId}",
+        SyncItemKind.Note => $"note-v3:{itemId}",
         SyncItemKind.Album => $"g:{itemId}",
         SyncItemKind.AlbumImage => $"gi:{itemId}",
         SyncItemKind.Calendar => $"cal:{itemId}",
@@ -1249,7 +1265,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             if (payload == null) continue;
             var title = payload.Title;
             var dataJson = JsonSerializer.Serialize(payload, SyncJson.Options);
-            var fingerprint = SyncFingerprint.Compute(dataJson);
+            var fingerprint = payload.Revision ?? SyncFingerprint.ForNote(noteId, title, payload.Entries);
 
             var item = new SyncQueueItem
             {
@@ -1425,6 +1441,51 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         await ProcessSyncQueueAsync(targetDeviceId);
     }
 
+    private readonly object _peerStateLock = new();
+
+    private void ApplyPeerBackoff(string peerId)
+    {
+        TimeSpan delay;
+        lock (_peerStateLock)
+        {
+            var fails = _peerFailureCount[peerId] = _peerFailureCount.GetValueOrDefault(peerId) + 1;
+            delay = fails switch
+            {
+                1 => TimeSpan.FromSeconds(30),
+                2 => TimeSpan.FromMinutes(2),
+                _ => TimeSpan.FromMinutes(10)
+            };
+            _peerBackoffUntil[peerId] = DateTime.UtcNow + delay;
+        }
+        SyncDebugLog.Info($"Pausing sync to {peerId} for {delay.TotalSeconds:0}s after repeated failures");
+        StartDetached(async () =>
+        {
+            await Task.Delay(delay);
+            lock (_peerStateLock)
+            {
+                if (_peerBackoffUntil.TryGetValue(peerId, out var until) && until > DateTime.UtcNow)
+                    return;
+                _peerBackoffUntil.Remove(peerId);
+            }
+            await ExclusiveAsync(() => ProcessSyncQueueAsync(peerId));
+        });
+    }
+
+    private bool IsPeerBackedOff(string peerId)
+    {
+        lock (_peerStateLock)
+            return _peerBackoffUntil.TryGetValue(peerId, out var until) && DateTime.UtcNow < until;
+    }
+
+    private void ClearPeerFailures(string peerId)
+    {
+        lock (_peerStateLock)
+        {
+            _peerFailureCount.Remove(peerId);
+            _peerBackoffUntil.Remove(peerId);
+        }
+    }
+
     private async Task ProcessSyncQueueAsync(string targetDeviceId)
     {
         if (_activeSyncByPeer.TryGetValue(targetDeviceId, out var active))
@@ -1432,6 +1493,12 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             var pending = _syncQueues.TryGetValue(targetDeviceId, out var q) ? q.Count : 0;
             SyncDebugLog.Info($"Sync queue for {targetDeviceId} waiting " +
                 $"({pending} pending, active: {DescribeQueueItem(active)})");
+            return;
+        }
+
+        if (IsPeerBackedOff(targetDeviceId))
+        {
+            SyncDebugLog.Info($"Sync queue for {targetDeviceId} is paused after repeated failures");
             return;
         }
 
@@ -1572,6 +1639,12 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             queue.Enqueue(failedItem);
             SyncDebugLog.Info($"Re-queued {DescribeQueueItem(failedItem)} " +
                 $"for {peerId} (retry {failedItem.RetryCount}/{MaxSyncRetries})");
+        }
+        else
+        {
+            // Drop the item instead of looping. It stays in the pending set and is retried
+            // when this peer backs off or reconnects, so other peers are not starved.
+            ApplyPeerBackoff(peerId);
         }
 
         await ProcessSyncQueueAsync(peerId);
@@ -1744,27 +1817,68 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             if (forceAckClear)
                 await ClearPeerAckForItemAsync(SyncItemKind.Note, noteId);
 
-            var manifest = await _noteStore.LoadManifestEntriesAsync();
-            var entry = manifest.FirstOrDefault(n => n.Id == noteId);
-            var fingerprint = entry?.ContentFingerprint;
+            await PumpNotePushAsync(noteId);
+        });
+    }
 
-            var targets = GetOnlineSyncTargetIdsInternal().ToList();
-            var enqueued = false;
-            foreach (var targetId in targets)
+    private bool IsNotePending(string noteId)
+    {
+        lock (_pendingNotePushIds)
+            return _pendingNotePushIds.Contains(noteId);
+    }
+
+    /// <summary>
+    /// Sends a changed notebook at most once per peer. While a copy is in flight the note
+    /// stays pending and a single follow-up send happens when that copy finishes, so a
+    /// burst of typing cannot queue several multi-megabyte transfers.
+    /// </summary>
+    private async Task PumpNotePushAsync(string noteId)
+    {
+        if (!AutoSyncNotes || !_isHubConnected())
+            return;
+
+        NoteSyncPayload? payload;
+        try
+        {
+            payload = await _noteStore.ReadPayloadAsync(noteId);
+        }
+        catch (Exception ex)
+        {
+            SyncDebugLog.Info($"Cannot read note {noteId} for sync: {ex.Message}");
+            return;
+        }
+
+        if (payload?.Revision is null)
+        {
+            ForgetPendingNotePush(noteId);
+            return;
+        }
+
+        var busy = false;
+        foreach (var targetId in GetOnlineSyncTargetIdsInternal().ToList())
+        {
+            var probe = new SyncQueueItem { Kind = SyncItemKind.Note, ItemId = noteId, DataJson = "" };
+            if (IsAlreadyQueuedOrActive(targetId, probe))
             {
-                if (await IsItemAcknowledgedAsync(targetId, SyncItemKind.Note, noteId, fingerprint))
-                {
-                    SyncDebugLog.Info($"Skipping note {noteId} for {targetId} (unchanged since last ack)");
-                    continue;
-                }
-
-                await EnqueueNoteSyncAsync(targetId, noteId, title ?? "", []);
-                enqueued = true;
+                busy = true;
+                continue;
             }
 
-            if (enqueued || targets.Count > 0)
-                ForgetPendingNotePush(noteId);
-        });
+            if (await IsItemAcknowledgedAsync(targetId, SyncItemKind.Note, noteId, payload.Revision))
+                continue;
+
+            await EnqueueNoteSyncAsync(targetId, noteId, payload.Title, [], skipIfBusy: true);
+        }
+
+        if (!busy)
+            ForgetPendingNotePush(noteId);
+    }
+
+    private void SchedulePendingNotePump(string noteId)
+    {
+        if (!AutoSyncNotes || !IsNotePending(noteId))
+            return;
+        StartDetached(() => PumpNotePushAsync(noteId));
     }
 
     public void ScheduleAutoSyncAlbumDeleteAfterLocalDelete(string albumId, DateTime deletedAtUtc)
@@ -2293,6 +2407,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             return;
 
         var supportsBrowser = DeviceSupportsBrowserSync(deviceId);
+        if (IsPeerBackedOff(deviceId))
+            return;
         var includeBookmarks = AutoSyncBookmarks && supportsBrowser && _browserStore != null;
         var includeApps = AutoSyncInstalledApps && supportsBrowser && _sidebarStore != null;
         var includeAlbums = AutoSyncGallery && _galleryStore != null;
@@ -2401,50 +2517,60 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     }
     private async Task AdvanceSyncQueueAsync(string peerId)
     {
-        if (!_activeSyncByPeer.Remove(peerId))
+        if (!_activeSyncByPeer.Remove(peerId, out var completed))
             return;
 
+        ClearPeerFailures(peerId);
         _outboundSentByPeer.Remove(peerId);
         CancelSyncTimeout(peerId);
         ClearChunkAssembliesForPeer(peerId);
         // Successfully completed at least one outbound item — turn fulfilled.
         _owedOutboundTurn.Remove(peerId);
 
-        if (!_syncQueues.TryGetValue(peerId, out var queue) || queue.Count == 0)
-        {
-            // Keep the DataChannel up so the next local save does not need a new ICE handshake.
-            _deferredRemoteOffers.Remove(peerId);
-            return;
-        }
-
-        var nextItem = queue.Dequeue();
-        _activeSyncByPeer[peerId] = nextItem;
-
         try
         {
-            var channelOpen = await _webrtc.IsDataChannelOpenAsync(peerId);
-            if (channelOpen)
+            if (!_syncQueues.TryGetValue(peerId, out var queue) || queue.Count == 0)
             {
-                var reuseLabel = DescribeQueueItem(nextItem);
-                SyncDebugLog.Info($"Reusing open channel for {peerId}: {reuseLabel}");
-                await SendActiveItemOnOpenChannelAsync(peerId, nextItem);
+                // Keep the DataChannel up so the next local save does not need a new ICE handshake.
+                _deferredRemoteOffers.Remove(peerId);
                 return;
             }
 
-            StartHandshakeTimeout(peerId, nextItem);
-            var channelLabel = nextItem.IsManifestExchange
-                ? "app-sync-manifest"
-                : ChannelLabelFor(nextItem.Kind);
-            var label = nextItem.IsManifestExchange
-                ? "manifest"
-                : DescribeQueueItem(nextItem);
-            SyncDebugLog.Info($"Starting WebRTC sync for {peerId}: {label}");
-            await StartWebRtcDataChannelAsync(peerId, channelLabel);
+            var nextItem = queue.Dequeue();
+            _activeSyncByPeer[peerId] = nextItem;
+
+            try
+            {
+                var channelOpen = await _webrtc.IsDataChannelOpenAsync(peerId);
+                if (channelOpen)
+                {
+                    var reuseLabel = DescribeQueueItem(nextItem);
+                    SyncDebugLog.Info($"Reusing open channel for {peerId}: {reuseLabel}");
+                    await SendActiveItemOnOpenChannelAsync(peerId, nextItem);
+                    return;
+                }
+
+                StartHandshakeTimeout(peerId, nextItem);
+                var channelLabel = nextItem.IsManifestExchange
+                    ? "app-sync-manifest"
+                    : ChannelLabelFor(nextItem.Kind);
+                var label = nextItem.IsManifestExchange
+                    ? "manifest"
+                    : DescribeQueueItem(nextItem);
+                SyncDebugLog.Info($"Starting WebRTC sync for {peerId}: {label}");
+                await StartWebRtcDataChannelAsync(peerId, channelLabel);
+            }
+            catch (Exception ex)
+            {
+                SyncDebugLog.Info($"WebRTC sync start failed: {ex.Message}");
+                await FailActiveSyncAsync(peerId, ex.Message);
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            SyncDebugLog.Info($"WebRTC sync start failed: {ex.Message}");
-            await FailActiveSyncAsync(peerId, ex.Message);
+            // Typing that continued during the transfer: send the newest state exactly once.
+            if (completed.Kind == SyncItemKind.Note && !completed.IsDelete && !completed.IsManifestExchange)
+                SchedulePendingNotePump(completed.ItemId);
         }
     }
 
@@ -3029,10 +3155,21 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 if (payload?.Entries != null && !string.IsNullOrEmpty(payload.NoteId))
                 {
                     var result = await ApplyIncomingNoteAsync(payload, contentJson, peerId);
-                    var sent = SyncFingerprint.Compute(contentJson);
-                    var ack = new DataChannelMessage("note-sync-ack", noteId: payload.NoteId, requestRevision: sent, storedRevision: result.Fingerprint);
-                    await _webrtc.SendDataAsync(peerId, SerializeDataChannelMessage(ack));
-                    if (result.Fingerprint != sent) await SendNoteResultAsync(peerId, payload.NoteId, result);
+                    var sent = payload.Revision ?? SyncFingerprint.Compute(contentJson);
+
+                    if (result.Fingerprint == sent)
+                    {
+                        await SendNoteAckAsync(peerId, payload.NoteId, sent, sent);
+                    }
+                    else
+                    {
+                        // Confirm the sent revision was durably stored, then push our extra
+                        // content back once so both sides converge.
+                        if (result.Payload != null
+                            || result.Fingerprint.StartsWith("deleted:", StringComparison.Ordinal))
+                            await SendNoteAckAsync(peerId, payload.NoteId, sent, result.Fingerprint);
+                        await SendNoteResultAsync(peerId, payload.NoteId, result);
+                    }
                 }
             }
             else if (msg.type == "note-sync-ack" && msg.noteId != null)
@@ -3198,7 +3335,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 var deletePayload = DeleteSyncPayload.Deserialize(msg.content);
                 if (deletePayload != null)
                 {
-                    var result = await _noteStore.CommitAsync(deletePayload.Id, new(Remote: true, DeleteTicks: deletePayload.DeletedAtTicks));
+                    var result = await _noteStore.ApplyRemoteDeleteAsync(deletePayload.Id, deletePayload.DeletedAtTicks);
                     if (result.Changed) Raise(OnNotesChanged);
                     var sent = DeleteSyncPayload.AckValue(deletePayload.DeletedAtTicks);
                     var ack = new DataChannelMessage("note-delete-ack", noteId: deletePayload.Id, requestRevision: sent, storedRevision: result.Fingerprint);
@@ -3378,7 +3515,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             if (remote.IsDeleted)
             {
-                var result = await _noteStore.CommitAsync(remote.Id, new(Remote: true, DeleteTicks: remote.DeletedAtTicks));
+                var result = await _noteStore.ApplyRemoteDeleteAsync(remote.Id, remote.DeletedAtTicks!.Value);
                 if (result.Changed) appliedNoteDeletes++;
                 if (result.Payload != null && local != null) reverseNotes.Add(local);
                 else if (!result.Changed && local?.IsDeleted == true && local.DeletedAtTicks > remote.DeletedAtTicks)
@@ -3839,12 +3976,6 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         Raise(OnSyncAckReceived, convoId, peerId);
     }
 
-    private async Task HandleNoteSyncAckAsync(string noteId, string peerId)
-    {
-        await TryAdvanceOnMatchingAckAsync("note-sync-ack", noteId, peerId);
-        Raise(OnNoteSyncAckReceived, noteId, peerId);
-    }
-
     private Task HandleGenericItemAckAsync(string type, string itemId, string peerId) =>
         TryAdvanceOnMatchingAckAsync(type, itemId, peerId);
 
@@ -3857,7 +3988,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     private async Task<NoteCommit> ApplyIncomingNoteAsync(NoteSyncPayload payload, string json, string peer)
     {
         var result = await _noteStore.CommitAsync(payload.NoteId, new(payload.Title, payload.Entries,
-            payload.TitleChangedTicks, payload.IsPasswordProtected, payload.ProtectionChangedTicks, Remote: true));
+            payload.TitleChangedTicks, payload.IsPasswordProtected, payload.ProtectionChangedTicks,
+            Remote: true, LegacyPeer: payload.Protocol < NoteSyncPayload.CurrentProtocol));
         if (result.Changed)
         {
             Raise(OnNoteSyncPayloadReceived, payload.NoteId, json, peer);
@@ -3866,17 +3998,37 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         return result;
     }
 
+    private async Task SendNoteAckAsync(string peer, string noteId, string? request, string? stored)
+    {
+        var ack = new DataChannelMessage("note-sync-ack", noteId: noteId,
+            requestRevision: request, storedRevision: stored);
+        await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(ack));
+    }
+
     private Task SendNoteResultAsync(string peer, string id, NoteCommit result) => result.Payload is {} p
         ? EnqueueNoteSyncAsync(peer, id, p.Title, p.Entries)
         : EnqueueNoteDeleteAsync(peer, id, new DateTime(long.Parse(result.Fingerprint["deleted:".Length..]), DateTimeKind.Utc));
 
     private async Task HandleNoteAckAsync(DataChannelMessage ack, string peer, bool delete)
     {
-        if (!_activeSyncByPeer.TryGetValue(peer, out var item) || item.Kind != SyncItemKind.Note || item.IsDelete != delete || item.ItemId != ack.noteId) return;
-        if (ack.requestRevision != null && ack.requestRevision != item.ContentFingerprint) return;
-        // A legacy receipt can release the transport, but cannot certify a revision.
-        if (ack.requestRevision == item.ContentFingerprint && ack.storedRevision == item.ContentFingerprint)
+        if (!_activeSyncByPeer.TryGetValue(peer, out var item)
+            || item.Kind != SyncItemKind.Note
+            || item.IsDelete != delete
+            || !string.Equals(item.ItemId, ack.noteId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (ack.requestRevision is not null
+            && !string.Equals(ack.requestRevision, item.ContentFingerprint, StringComparison.Ordinal))
+        {
+            SyncDebugLog.Info($"Ignoring stale note ack for {ack.noteId} from {peer}");
+            return;
+        }
+
+        // A storedRevision means the receiver committed the payload, so our revision is safe
+        // to mark acknowledged even when the receiver also merged in its own entries.
+        if (ack.storedRevision is not null)
             await RecordSuccessfulSyncAsync(peer, item);
+
         await AdvanceSyncQueueAsync(peer);
         if (!delete) Raise(OnNoteSyncAckReceived, item.ItemId, peer);
     }
@@ -4189,26 +4341,6 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         catch (Exception ex)
         {
             SyncDebugLog.Info($"Failed to apply convo delete: {ex.Message}");
-        }
-    }
-
-    private async Task HandleIncomingNoteDeleteAsync(string json, string fromDeviceId)
-    {
-        try
-        {
-            var payload = DeleteSyncPayload.Deserialize(json);
-            if (payload == null || string.IsNullOrEmpty(payload.Id))
-                return;
-
-            if (await _noteStore.TryApplyRemoteDeleteAsync(payload.Id, payload.DeletedAtTicks))
-            {
-                Raise(OnNotesChanged);
-                SyncDebugLog.Info($"Applied remote note delete for {payload.Id} from {fromDeviceId}");
-            }
-        }
-        catch (Exception ex)
-        {
-            SyncDebugLog.Info($"Failed to apply note delete: {ex.Message}");
         }
     }
 

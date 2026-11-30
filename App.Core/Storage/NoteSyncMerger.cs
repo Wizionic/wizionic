@@ -2,6 +2,21 @@ using System.Text.Json;
 
 namespace App.Core.Storage;
 
+/// <summary>
+/// Merges two notebook versions by entry instead of overwriting the whole notebook.
+/// Entries are matched by <see cref="ChatMessage.ItemId"/>. The result is deterministic and
+/// idempotent: two devices in the same state always agree, so echoes stop instead of looping.
+/// Losing bodies are reported as <see cref="NoteConflict"/> values for the encrypted archive;
+/// they are never inserted as extra visible entries.
+/// </summary>
+/// <summary>A losing body kept out of the notebook, shown as "Earlier version" on its entry.</summary>
+public sealed record NoteConflict(string EntryId, ChatMessage Message, DateTime DetectedAt)
+{
+    public string VersionHash => SyncFingerprint.ForEntry(Message);
+}
+
+public sealed record MergeResult(List<ChatMessage> Entries, List<NoteConflict> Conflicts);
+
 public static class NoteSyncMerger
 {
     // Stable on old notebooks too: inspecting the same legacy body on two devices must
@@ -21,8 +36,7 @@ public static class NoteSyncMerger
         }).ToList();
     }
 
-    private static string Version(ChatMessage m) => SyncFingerprint.Compute(JsonSerializer.Serialize(
-        m with { NoteAncestors = null, NotePosition = null, NotePositionClock = null }, SyncJson.Options));
+    private static string Version(ChatMessage m) => SyncFingerprint.ForEntry(m);
 
     public static ChatMessage Edited(ChatMessage original, ChatMessage edit) => edit with
     {
@@ -35,51 +49,119 @@ public static class NoteSyncMerger
         return ids.Count == 0 ? null : ids;
     }
 
-    public static List<ChatMessage> MergeEntries(IReadOnlyList<ChatMessage> local, IReadOnlyList<ChatMessage> remote, bool partial = false)
+    public static List<ChatMessage> MergeEntries(IReadOnlyList<ChatMessage> local, IReadOnlyList<ChatMessage> remote) =>
+        Merge(local, remote).Entries;
+
+    /// <summary>
+    /// Convergent merge. The same pair of versions always produces the same notebook,
+    /// whichever side is "local", and merging an echo is a no-op. Divergent versions are
+    /// never turned into extra visible entries; the losing body is returned in
+    /// <see cref="MergeResult.Conflicts"/> for the encrypted archive instead.
+    /// </summary>
+    public static MergeResult Merge(
+        IReadOnlyList<ChatMessage>? localEntries,
+        IReadOnlyList<ChatMessage>? remoteEntries,
+        bool detectConflicts = true,
+        bool partial = false,
+        bool preferIncoming = false)
     {
+        var local = Normalize(localEntries ?? []);
+        var remote = Normalize(remoteEntries ?? []);
         var rows = new Dictionary<string, ChatMessage>(StringComparer.OrdinalIgnoreCase);
-        var positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var recovered = new List<ChatMessage>();
+        var positions = new Dictionary<string, (long Clock, int Index)>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new List<NoteConflict>();
+        var conflictIds = new HashSet<string>(StringComparer.Ordinal);
+
         void Add(ChatMessage m, int index)
         {
             var id = m.ItemId!;
-            positions[id] = Math.Min(positions.GetValueOrDefault(id, int.MaxValue), index);
+            var tuple = (m.NotePositionClock ?? 0, m.NotePosition ?? index);
+            positions[id] = positions.TryGetValue(id, out var known) && known.CompareTo(tuple) >= 0 ? known : tuple;
             if (!rows.TryGetValue(id, out var l)) { rows[id] = m; return; }
             if (l == m) return;
-            var lv = Version(l);
-            var rv = Version(m);
-            var localDescends = l.NoteAncestors?.Contains(rv) == true;
-            var remoteDescends = m.NoteAncestors?.Contains(lv) == true;
-            var tickOrder = EffectiveTime(l).CompareTo(EffectiveTime(m));
-            var winner = localDescends != remoteDescends ? (localDescends ? l : m)
-                : tickOrder != 0 ? (tickOrder > 0 ? l : m) : string.CompareOrdinal(lv, rv) >= 0 ? l : m;
-            var loser = ReferenceEquals(winner, l) ? m : l;
-            var losingVersion = ReferenceEquals(winner, l) ? rv : lv;
+
+            var lv = SyncFingerprint.ForEntry(l);
+            var rv = SyncFingerprint.ForEntry(m);
             var ancestry = Ancestors(l.NoteAncestors, m.NoteAncestors);
-            if (lv != rv && !localDescends && !remoteDescends)
+
+            ChatMessage winner;
+            if (SameVisibleContent(l, m))
             {
-                // Clocks order the display; they cannot prove that the winner ever saw the loser.
-                // Retain differing live content with a stable ID so retries don't make copies.
-                if (loser.DeletedAt == null && (winner.DeletedAt != null || !SameBody(winner, loser)))
-                    recovered.Add(loser with { ItemId = $"{id}-recovered-{losingVersion}", NoteAncestors = null });
-                ancestry = Ancestors(ancestry, [losingVersion]);
+                // Same text: keep one copy and just record both histories. Never a conflict.
+                winner = PickStable(l, m, lv, rv);
             }
-            var position = (l.NotePositionClock ?? 0, l.NotePosition ?? index).CompareTo(
-                (m.NotePositionClock ?? 0, m.NotePosition ?? index)) >= 0 ? l : m;
-            rows[id] = winner with { NoteAncestors = ancestry, NotePosition = position.NotePosition, NotePositionClock = position.NotePositionClock };
+            else if (l.NoteAncestors?.Contains(rv) == true)
+            {
+                winner = l;
+            }
+            else if (m.NoteAncestors?.Contains(lv) == true)
+            {
+                winner = m;
+            }
+            else
+            {
+                // A local save is the user's explicit intent: keep their text and archive the
+                // other version. Remote merges use the stable order instead.
+                winner = preferIncoming ? m : PickStable(l, m, lv, rv);
+                var loser = ReferenceEquals(winner, l) ? m : l;
+                if (detectConflicts && loser.DeletedAt is null && !string.IsNullOrEmpty(loser.ItemId)
+                    && !loser.ItemId!.Contains("-recovered-", StringComparison.Ordinal)
+                    && conflictIds.Add(loser.ItemId! + ":" + (ReferenceEquals(winner, l) ? rv : lv)))
+                {
+                    conflicts.Add(new NoteConflict(id, loser, EffectiveTime(loser)));
+                }
+                // Remember both tips so a repeat merge sees a common history and stays quiet.
+                ancestry = Ancestors(ancestry, [lv, rv]);
+            }
+
+            var position = positions[id];
+            rows[id] = winner with
+            {
+                NoteAncestors = ancestry,
+                NotePosition = position.Index,
+                NotePositionClock = position.Clock
+            };
         }
-        for (int i = 0; i < local.Count; i++) Add(local[i], i);
-        for (int i = 0; i < remote.Count; i++) Add(remote[i], partial ? positions.GetValueOrDefault(remote[i].ItemId!, local.Count + i) : i);
-        foreach (var m in recovered) if (!rows.ContainsKey(m.ItemId!)) rows[m.ItemId!] = m;
-        return rows.Values.OrderBy(m => m.NotePosition ?? positions.GetValueOrDefault(m.ItemId!, int.MaxValue))
-            .ThenBy(m => m.ItemId, StringComparer.Ordinal).ToList();
+
+        for (var i = 0; i < local.Count; i++) Add(local[i], i);
+        for (var i = 0; i < remote.Count; i++) Add(remote[i], partial ? local.Count + i : i);
+
+        var entries = rows.Values
+            .OrderBy(m => m.NotePosition ?? positions.GetValueOrDefault(m.ItemId!).Index)
+            .ThenBy(m => m.ItemId, StringComparer.Ordinal)
+            .ToList();
+        return new MergeResult(entries, conflicts);
     }
 
-    private static bool SameBody(ChatMessage a, ChatMessage b) => JsonSerializer.Serialize(a with
+    /// <summary>Total order on two concurrent versions; independent of argument order.</summary>
+    private static ChatMessage PickStable(ChatMessage a, ChatMessage b, string ah, string bh)
     {
-        ModifiedAt = b.ModifiedAt, NoteAncestors = b.NoteAncestors, NotePosition = b.NotePosition,
-        NotePositionClock = b.NotePositionClock
-    }, SyncJson.Options) == JsonSerializer.Serialize(b, SyncJson.Options);
+        var cmp = EffectiveTime(a).CompareTo(EffectiveTime(b));
+        if (cmp != 0) return cmp > 0 ? a : b;
+        if (a.DeletedAt.HasValue != b.DeletedAt.HasValue) return a.DeletedAt.HasValue ? a : b;
+        cmp = string.CompareOrdinal(ah, bh);
+        if (cmp != 0) return cmp > 0 ? a : b;
+        return string.CompareOrdinal(a.ItemId ?? "", b.ItemId ?? "") >= 0 ? a : b;
+    }
 
-    public static DateTime EffectiveTime(ChatMessage m) => new[] { m.Timestamp, m.ModifiedAt, m.DeletedAt }.Max() ?? DateTime.UnixEpoch;
+    private static bool SameVisibleContent(ChatMessage a, ChatMessage b) =>
+        string.Equals(a.Content ?? "", b.Content ?? "", StringComparison.Ordinal)
+        && string.Equals(a.ContentFormat ?? "", b.ContentFormat ?? "", StringComparison.OrdinalIgnoreCase)
+        && a.DeletedAt.HasValue == b.DeletedAt.HasValue
+        && string.Equals(a.Role ?? "", b.Role ?? "", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(AttachmentsKey(a), AttachmentsKey(b), StringComparison.Ordinal)
+        && string.Equals(AudioKey(a), AudioKey(b), StringComparison.Ordinal);
+
+    private static string AttachmentsKey(ChatMessage m) => m.Attachments is { Count: > 0 }
+        ? string.Join(";", m.Attachments.Select(a =>
+            $"{a.Name}|{a.ContentType}|{a.Size}|{SyncFingerprint.Compute(a.DataBase64 ?? "")}"))
+        : "";
+
+    private static string AudioKey(ChatMessage m) => m.AudioClips is { Count: > 0 }
+        ? string.Join(";", m.AudioClips.Select(c => c.Id))
+        : "";
+
+    public static DateTime EffectiveTime(ChatMessage m) =>
+        new[] { m.Timestamp, m.ModifiedAt, m.DeletedAt }.Max() ?? DateTime.UnixEpoch;
 }
+
