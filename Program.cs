@@ -291,6 +291,14 @@ builder.Services.AddScoped<App.Shared.Services.LocalAiCatalogWarmup>();
 // Skills storage/runner live on WASM/MAUI clients. Host only needs no-ops for SSR DI.
 builder.Services.AddSingleton<App.Core.Skills.ISkillStore>(
     _ => App.Shared.Services.Skills.NullSkillStore.Instance);
+builder.Services.AddSingleton<App.Core.Skills.ISkillVersionStore>(
+    _ => App.Shared.Services.Skills.NullSkillVersionStore.Instance);
+builder.Services.AddSingleton<App.Core.Skills.ISkillEditPolicyStore>(
+    _ => App.Shared.Services.Skills.NullSkillEditPolicyStore.Instance);
+builder.Services.AddSingleton<App.Core.Skills.ISkillDraftStore>(
+    _ => App.Shared.Services.Skills.NullSkillDraftStore.Instance);
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunLogStore>(
     _ => App.Shared.Services.Skills.NullSkillRunLogStore.Instance);
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunner>(
@@ -298,8 +306,14 @@ builder.Services.AddSingleton<App.Core.Skills.ISkillRunner>(
 builder.Services.AddSingleton<App.Shared.Services.Agents.AgentFleetService>();
 builder.Services.AddSingleton<App.Core.Workflows.IWorkflowStore>(
     _ => App.Shared.Services.Workflows.NullWorkflowStore.Instance);
+builder.Services.AddSingleton<App.Core.Workflows.IWorkflowRunStateStore>(
+    _ => App.Shared.Services.Workflows.NullWorkflowRunStateStore.Instance);
 builder.Services.AddSingleton<App.Core.Workflows.IWorkflowOrchestrator>(
     _ => App.Shared.Services.Workflows.NullWorkflowOrchestrator.Instance);
+builder.Services.AddSingleton<App.Core.Workflows.IProjectSkillRunService>(
+    _ => App.Shared.Services.Projects.NullProjectSkillRunService.Instance);
+builder.Services.AddSingleton<App.Shared.Services.Projects.IProjectSearchService>(
+    _ => App.Shared.Services.Projects.NullProjectSearchService.Instance);
 
 builder.Services.AddAuthentication("AppAuth")
     .AddCookie("AppAuth", options =>

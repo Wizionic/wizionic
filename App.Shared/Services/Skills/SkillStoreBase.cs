@@ -69,6 +69,7 @@ public abstract class SkillStoreBase : ISkillStore
         record.Id = string.IsNullOrWhiteSpace(record.Id) ? name : record.Id;
         if (string.IsNullOrWhiteSpace(record.Markdown) && doc.Name.Length > 0)
             record.Markdown = SkillMarkdown.Serialize(doc);
+        record.EditPolicy = SkillEditPolicy.NormalizeLegacy(record.EditPolicy);
         record.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
         lock (_lock)
@@ -103,6 +104,7 @@ public abstract class SkillStoreBase : ISkillStore
             foreach (var r in records)
             {
                 if (r is null || string.IsNullOrWhiteSpace(r.Markdown)) continue;
+                r.EditPolicy = SkillEditPolicy.NormalizeLegacy(r.EditPolicy);
                 _skills.Add(r);
             }
         }

@@ -7133,6 +7133,37 @@ html[data-theme="slate"] {
 .cf-skill-run-history-item:hover {
   border-color: var(--color-border-strong, #cfd3dc);
 }
+.cf-skill-run-group {
+  overflow: hidden;
+  border: 1px solid var(--color-border, #e8e8ec);
+  border-radius: 10px;
+  background: var(--color-bg-surface, #fff);
+}
+.cf-skill-run-group > summary {
+  list-style: none;
+  border: 0;
+  border-radius: 0;
+}
+.cf-skill-run-group > summary::-webkit-details-marker {
+  display: none;
+}
+.cf-skill-run-group[open] > summary {
+  border-bottom: 1px solid var(--color-border, #e8e8ec);
+}
+.cf-skill-run-group-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0.5rem 1.1rem;
+}
+.cf-skill-run-group-steps .cf-skill-run-history-item {
+  border: 0;
+  background: transparent;
+  padding: 0.3rem 0.4rem;
+}
+.cf-skill-run-group-steps .cf-skill-run-history-item:hover {
+  background: var(--color-bg-muted, #f3f4f6);
+}
 .cf-skill-run-history-name {
   font-weight: 600;
   font-size: 0.9rem;
@@ -7164,6 +7195,20 @@ html[data-theme="slate"] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.65rem;
+}
+.cf-workflow-step {
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 10px;
+  padding: 0.55rem 0.65rem 0.6rem;
+  margin: 0.45rem 0;
+  background: var(--color-bg-surface, #fff);
+}
+.cf-workflow-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
 }
 .cf-skill-textarea,
 .cf-skill-raw {
@@ -7211,6 +7256,295 @@ html[data-theme="slate"] {
   cursor: pointer;
 }
 .cf-skill-form .cf-conn-label { margin-top: 0.45rem; }
+
+.cf-skill-status {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 0.42rem;
+  border-radius: 999px;
+  background: var(--color-bg-muted, #f3f4f6);
+  color: var(--color-text-muted, #6b7280);
+  text-transform: capitalize;
+}
+.cf-skill-status.is-live {
+  background: #dcfce7;
+  color: #166534;
+}
+.cf-skill-status.is-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+.cf-skill-status.is-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.cf-skill-status.is-running {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.workflow-run-panel {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  max-height: 45vh;
+  overflow: hidden;
+  margin: 0 0 0.9rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 14px;
+  background: var(--color-bg-surface, #fff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+}
+.workflow-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.65rem 1rem;
+  flex: none;
+}
+.workflow-run-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.1rem;
+  min-height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.workflow-run-icon-btn:hover,
+.workflow-run-icon-btn:focus-visible {
+  background: var(--color-bg-muted, #f3f4f6);
+}
+.workflow-run-detail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 0.25rem;
+}
+.workflow-run-result-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 0.55rem;
+}
+.workflow-run-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1;
+  min-width: 0;
+}
+.workflow-run-title strong {
+  font-size: 0.98rem;
+}
+.workflow-run-kind {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted, #6b7280);
+}
+.workflow-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-size: 0.76rem;
+  color: var(--color-text-muted, #6b7280);
+}
+.workflow-run-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+.workflow-run-progress {
+  height: 5px;
+  margin: 0.6rem 0 0.7rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-bg-muted, #f3f4f6);
+}
+.workflow-run-progress > div {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary, #6366f1);
+  transition: width 0.25s ease;
+}
+.workflow-run-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.workflow-run-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+}
+.workflow-run-step.is-running {
+  background: var(--color-bg-muted, #f8fafc);
+}
+.workflow-run-step > i {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.workflow-run-step.is-ok > i { color: #16a34a; }
+.workflow-run-step.is-failed > i { color: #dc2626; }
+.workflow-run-step.is-running > i { color: #d97706; }
+.workflow-run-step.is-queued > i { color: var(--color-text-muted, #6b7280); }
+.workflow-run-step.is-running > i.bi-arrow-repeat {
+  display: inline-block;
+  animation: workflow-run-spin 1s linear infinite;
+}
+@keyframes workflow-run-spin {
+  to { transform: rotate(360deg); }
+}
+.workflow-run-step-body {
+  flex: 1;
+  min-width: 0;
+}
+.workflow-run-step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+.workflow-run-step-title code {
+  font-size: 0.78rem;
+}
+.workflow-run-step-text {
+  max-height: 4.5rem;
+  overflow: auto;
+  margin-top: 0.1rem;
+  font-size: 0.76rem;
+  color: var(--color-text-muted, #6b7280);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.workflow-run-current {
+  margin-top: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--color-border, #e5e7eb);
+}
+.workflow-run-partial {
+  max-height: 6rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted, #6b7280);
+  white-space: pre-wrap;
+}
+.workflow-run-log {
+  margin-top: 0.45rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--color-text-muted, #6b7280);
+  white-space: pre-wrap;
+}
+.workflow-run-log summary {
+  cursor: pointer;
+}
+.workflow-run-result {
+  margin-top: 0.55rem;
+  font-size: 0.82rem;
+}
+.workflow-run-result summary {
+  cursor: pointer;
+  color: var(--color-text-muted, #6b7280);
+}
+.workflow-run-result div {
+  max-height: 8rem;
+  overflow: auto;
+  margin-top: 0.3rem;
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .workflow-run-panel { max-height: 50vh; }
+  .workflow-run-actions { width: 100%; justify-content: flex-end; }
+}
+.cf-skill-policy-select {
+  max-width: 9.5rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  padding: 1px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border, #e5e7eb);
+  background: var(--color-bg-surface, #fff);
+  color: var(--color-text-muted, #6b7280);
+  cursor: pointer;
+}
+.cf-skill-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 15rem;
+  overflow: auto;
+  padding-right: 0.2rem;
+}
+.cf-skill-version {
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  background: var(--color-bg-surface, #fff);
+}
+.cf-skill-version.is-selected {
+  border-color: var(--color-primary, #6366f1);
+  box-shadow: 0 0 0 1px var(--color-primary, #6366f1) inset;
+}
+.cf-skill-version-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cf-skill-version-meta {
+  font-size: 0.76rem;
+  color: var(--color-text-muted, #6b7280);
+}
+.cf-skill-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+.cf-skill-version-evidence {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--color-text-muted, #6b7280);
+}
+.cf-skill-version-evidence summary {
+  cursor: pointer;
+}
+.cf-skill-version-evidence div {
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cf-skill-diff {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  background: var(--color-bg-muted, #f8fafc);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.cf-skill-diff-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cf-skill-diff-line.is-add { background: rgba(34, 197, 94, 0.18); }
+.cf-skill-diff-line.is-del { background: rgba(239, 68, 68, 0.18); }
+.cf-skill-diff-line.is-hunk { color: #4f46e5; font-weight: 600; }
 
 .cf-conn-subsection {
   font-size: 0.95rem;

@@ -21,7 +21,7 @@ public sealed class AiRequestRouter
 
     private static readonly HashSet<string> KnownModules = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Native", "Cloud", "Lemonade", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent"
+        "Native", "Cloud", "Lemonade", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent", "Skills"
     };
 
     private readonly ChatModelCatalogService _catalog;
@@ -329,7 +329,9 @@ public sealed class AiRequestRouter
                 sb.Append("Native: ").Append(string.Join(", ", caps)).Append(". ");
         }
         if (Has("BrowserAgent"))
-            sb.Append("BrowserAgent: control embedded browser only.");
+            sb.Append("BrowserAgent: control embedded browser only. ");
+        if (Has("Skills"))
+            sb.Append("Skills: create a new skill from the user's request (create_skill). Use only when the user explicitly asks to create, make, save, or turn a workflow into a skill.");
 
         return sb.ToString().TrimEnd();
     }
@@ -359,6 +361,8 @@ public sealed class AiRequestRouter
         }
         if (Has("Native"))
             sb.AppendLine("Example utility: {\"modules\":[\"Native\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"weather or current facts\"}");
+        if (Has("Skills"))
+            sb.AppendLine("Example skill authoring: {\"modules\":[\"Skills\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"create a new skill from the workflow\"}");
         sb.AppendLine();
         sb.AppendLine("User message:");
         sb.AppendLine(message.Length > 1500 ? message[..1500] : message);

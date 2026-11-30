@@ -4,6 +4,8 @@ using App.Core.Auth;
 using App.Core.Skills;
 using App.Core.Storage;
 using App.Core.Sync;
+using App.Core.Workflows;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace App.Shared.Services.Agents;
 
@@ -39,6 +41,9 @@ public sealed class AgentFleetService : IDisposable
     private ISyncPreferencesStore? _prefs;
     private ISkillStore? _skills;
     private ISkillRunLogStore? _logs;
+    private IWorkflowStore? _workflows;
+    private IWorkflowRunStateStore? _runStates;
+    private IServiceScopeFactory? _scopeFactory;
     private Action? _onSyncChanged;
     private Action<string, string>? _onFrame;
     private Action? _onSkillsChanged;
@@ -85,7 +90,10 @@ public sealed class AgentFleetService : IDisposable
         IAuthService? auth,
         ISyncPreferencesStore? prefs,
         ISkillStore? skills,
-        ISkillRunLogStore? logs)
+        ISkillRunLogStore? logs,
+        IWorkflowStore? workflows,
+        IWorkflowRunStateStore? runStates,
+        IServiceScopeFactory? scopeFactory)
     {
         if (sync is NullSyncService)
             return;
@@ -99,6 +107,9 @@ public sealed class AgentFleetService : IDisposable
             _prefs = prefs ?? _prefs;
             _skills = skills ?? _skills;
             _logs = logs ?? _logs;
+            _workflows = workflows ?? _workflows;
+            _runStates = runStates ?? _runStates;
+            _scopeFactory = scopeFactory ?? _scopeFactory;
             return;
         }
 
@@ -110,6 +121,9 @@ public sealed class AgentFleetService : IDisposable
         _prefs = prefs;
         _skills = skills;
         _logs = logs;
+        _workflows = workflows;
+        _runStates = runStates;
+        _scopeFactory = scopeFactory;
         IsAttached = true;
 
         _onSyncChanged = OnSyncChanged;
@@ -148,7 +162,18 @@ public sealed class AgentFleetService : IDisposable
         Changed?.Invoke();
     }
 
-    public async Task<string?> StartSkillAsync(string deviceId, string skillId, string? userMessage)
+    public Task<string?> StartSkillAsync(string deviceId, string skillId, string? userMessage) =>
+        StartAsync(deviceId, "skill", skillId, null, userMessage);
+
+    public Task<string?> StartWorkflowAsync(string deviceId, string workflowId, string? userMessage) =>
+        StartAsync(deviceId, "workflow", null, workflowId, userMessage);
+
+    private async Task<string?> StartAsync(
+        string deviceId,
+        string targetType,
+        string? skillId,
+        string? workflowId,
+        string? userMessage)
     {
         LastError = null;
         if (!IsOrchestrator)
@@ -157,9 +182,13 @@ public sealed class AgentFleetService : IDisposable
             Changed?.Invoke();
             return null;
         }
-        if (_sync is null || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(skillId))
+
+        var targetId = string.Equals(targetType, "workflow", StringComparison.OrdinalIgnoreCase)
+            ? workflowId
+            : skillId;
+        if (_sync is null || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(targetId))
         {
-            LastError = "Pick a device and a skill.";
+            LastError = "Pick a device and a target.";
             Changed?.Invoke();
             return null;
         }
@@ -176,10 +205,18 @@ public sealed class AgentFleetService : IDisposable
             return null;
         }
 
+        var isWorkflow = string.Equals(targetType, "workflow", StringComparison.OrdinalIgnoreCase);
         var peer = _sync.Devices.FirstOrDefault(d =>
             string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
-        var skill = peer?.Skills?.FirstOrDefault(s =>
-            string.Equals(s.Id, skillId, StringComparison.OrdinalIgnoreCase));
+        var skill = isWorkflow
+            ? null
+            : peer?.Skills?.FirstOrDefault(s =>
+                string.Equals(s.Id, skillId, StringComparison.OrdinalIgnoreCase));
+        var workflow = isWorkflow
+            ? peer?.Workflows?.FirstOrDefault(w =>
+                string.Equals(w.Id, workflowId, StringComparison.OrdinalIgnoreCase))
+            : null;
+
         var taskId = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow;
         var receipt = new AgentTaskReceipt
@@ -187,8 +224,15 @@ public sealed class AgentFleetService : IDisposable
             TaskId = taskId,
             WorkerDeviceId = deviceId,
             WorkerName = string.IsNullOrWhiteSpace(peer?.Name) ? deviceId : peer!.Name,
-            SkillId = skillId,
-            SkillName = string.IsNullOrWhiteSpace(skill?.Name) ? skillId : skill!.Name,
+            TargetType = isWorkflow ? "workflow" : "skill",
+            SkillId = isWorkflow ? "" : skillId ?? "",
+            SkillName = isWorkflow
+                ? ""
+                : string.IsNullOrWhiteSpace(skill?.Name) ? skillId ?? "" : skill!.Name,
+            WorkflowId = isWorkflow ? workflowId : null,
+            WorkflowName = isWorkflow
+                ? string.IsNullOrWhiteSpace(workflow?.Name) ? workflowId ?? "" : workflow!.Name
+                : null,
             UserMessage = string.IsNullOrWhiteSpace(userMessage) ? null : userMessage.Trim(),
             StartedAtUtc = now,
             LastEventUtc = now,
@@ -204,8 +248,11 @@ public sealed class AgentFleetService : IDisposable
 
         var sent = await SendFrameAsync(deviceId, taskId, A2AMethod.Send, new A2ASendBody
         {
-            SkillId = skillId,
+            TargetType = receipt.TargetType,
+            SkillId = receipt.SkillId,
             SkillName = receipt.SkillName,
+            WorkflowId = receipt.WorkflowId,
+            WorkflowName = receipt.WorkflowName,
             UserMessage = receipt.UserMessage
         });
         if (!sent)
@@ -386,7 +433,17 @@ public sealed class AgentFleetService : IDisposable
         AgentCardPublishResult result;
         try
         {
-            result = await _sync.PublishAgentCardAsync(BuildCards(), _wantOrchestrator, releaseOrchestrator: !_wantOrchestrator);
+            if (_workflows is not null)
+            {
+                try { await _workflows.LoadAsync(); }
+                catch { /* publish what is loaded */ }
+            }
+
+            result = await _sync.PublishAgentCardAsync(
+                BuildCards(),
+                _wantOrchestrator,
+                releaseOrchestrator: !_wantOrchestrator,
+                workflows: BuildWorkflowCards());
         }
         catch
         {
@@ -449,6 +506,50 @@ public sealed class AgentFleetService : IDisposable
                 Description = Trim(OneLine(description), 180)
             });
         }
+        return list;
+    }
+
+    private List<AgentWorkflowCard> BuildWorkflowCards()
+    {
+        var list = new List<AgentWorkflowCard>();
+        if (_workflows is null)
+            return list;
+
+        foreach (var record in _workflows.List())
+        {
+            if (list.Count >= 20 || !record.Enabled || string.IsNullOrWhiteSpace(record.Id))
+                continue;
+
+            var name = string.IsNullOrWhiteSpace(record.Name) ? record.Id : record.Name;
+            var description = "";
+            var stepCount = 0;
+            var trigger = "manual";
+            try
+            {
+                var doc = WorkflowMarkdown.Parse(record.Yaml ?? "");
+                if (!string.IsNullOrWhiteSpace(doc.Name))
+                    name = doc.Name;
+                description = doc.Steps.Count > 0
+                    ? string.Join(" → ", doc.Steps.Select(s => s.SkillId))
+                    : doc.ExecuteSkill.Id;
+                stepCount = doc.Steps.Count > 0 ? doc.Steps.Count : 1;
+                trigger = string.IsNullOrWhiteSpace(doc.Trigger.Type) ? "manual" : doc.Trigger.Type;
+            }
+            catch
+            {
+                /* publish the stored name anyway */
+            }
+
+            list.Add(new AgentWorkflowCard
+            {
+                Id = Trim(record.Id, 64),
+                Name = Trim(name, 80),
+                Description = Trim(OneLine(description), 180),
+                StepCount = stepCount,
+                TriggerType = Trim(trigger, 24)
+            });
+        }
+
         return list;
     }
 
@@ -521,8 +622,23 @@ public sealed class AgentFleetService : IDisposable
     private void StartWorker(string orchestratorId, string taskId, string json)
     {
         var body = JsonSerializer.Deserialize<A2ASendBody>(json, A2AJson.Options);
-        if (body is null || string.IsNullOrWhiteSpace(body.SkillId) || _runner is null)
+        if (body is null)
             return;
+
+        var isWorkflow = string.Equals(body.TargetType, "workflow", StringComparison.OrdinalIgnoreCase);
+        if (isWorkflow)
+        {
+            if (string.IsNullOrWhiteSpace(body.WorkflowId) ||
+                _workflows is null || _runStates is null || _scopeFactory is null)
+            {
+                return;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(body.SkillId) || _runner is null)
+        {
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         lock (_gate)
         {
@@ -544,10 +660,37 @@ public sealed class AgentFleetService : IDisposable
         try
         {
             await SendStatusAsync(orchestratorId, taskId, A2ATaskState.Submitted, null, null, null);
+
+            if (string.Equals(body.TargetType, "workflow", StringComparison.OrdinalIgnoreCase))
+            {
+                var workflowResult = await RunWorkflowWorkerAsync(
+                    orchestratorId, taskId, body, sentSteps, cts.Token, id => logId = id);
+
+                var workflowState = cts.IsCancellationRequested ||
+                                    string.Equals(workflowResult.Error, "Canceled", StringComparison.OrdinalIgnoreCase)
+                    ? A2ATaskState.Canceled
+                    : workflowResult.Success
+                        ? A2ATaskState.Completed
+                        : workflowResult.Partial
+                            ? A2ATaskState.Partial
+                            : A2ATaskState.Failed;
+
+                await SendStatusAsync(
+                    orchestratorId,
+                    taskId,
+                    workflowState,
+                    Trim(workflowResult.Steps.LastOrDefault(s =>
+                        !string.IsNullOrWhiteSpace(s.Text))?.Text, 8000),
+                    workflowResult.Error,
+                    logId: null);
+                return;
+            }
+
             var result = await _runner!.RunAsync(new SkillRunRequest
             {
                 SkillId = body.SkillId,
                 UserMessageOverride = body.UserMessage,
+                RequestedMessage = body.UserMessage ?? "",
                 Source = SkillRunSource.A2A,
                 TaskId = taskId,
                 TriggerDetail = "a2a",
@@ -597,6 +740,124 @@ public sealed class AgentFleetService : IDisposable
             lock (_gate)
                 _workerRuns.Remove(taskId);
             cts.Dispose();
+        }
+    }
+
+    private async Task<WorkflowRunResult> RunWorkflowWorkerAsync(
+        string orchestratorId,
+        string taskId,
+        A2ASendBody body,
+        HashSet<string> sentSteps,
+        CancellationToken ct,
+        Action<string> onLogId)
+    {
+        if (_workflows is null || _runStates is null || _scopeFactory is null ||
+            string.IsNullOrWhiteSpace(body.WorkflowId))
+        {
+            return new WorkflowRunResult
+            {
+                Success = false,
+                Error = "Workflows are not available on this device."
+            };
+        }
+
+        await _workflows.LoadAsync(ct);
+        var record = _workflows.Get(body.WorkflowId);
+        if (record is null)
+        {
+            return new WorkflowRunResult
+            {
+                Success = false,
+                Error = $"Workflow '{body.WorkflowId}' was not found on this device."
+            };
+        }
+
+        // Do not let Find() return the previous completed run for this workflow.
+        foreach (var old in _runStates.Runs
+                     .Where(r => r.Kind == WorkflowRunKind.Workflow &&
+                                 r.WorkflowId.Equals(body.WorkflowId, StringComparison.OrdinalIgnoreCase) &&
+                                 r.IsTerminal)
+                     .ToList())
+        {
+            _runStates.Dismiss(old.RunId);
+        }
+
+        void OnRunState()
+        {
+            var run = _runStates.Runs
+                .Where(r => r.Kind == WorkflowRunKind.Workflow &&
+                            r.WorkflowId.Equals(body.WorkflowId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.StartedAtUtc)
+                .FirstOrDefault();
+            if (run is null)
+                return;
+
+            foreach (var step in run.Steps)
+            {
+                var key = $"{run.RunId}:{step.Index}:{step.State}";
+                lock (sentSteps)
+                {
+                    if (!sentSteps.Add(key))
+                        continue;
+                }
+
+                var status = step.State == WorkflowRunState.Failed
+                    ? SkillStepStatus.Failed
+                    : step.State == WorkflowRunState.Running
+                        ? SkillStepStatus.Running
+                        : SkillStepStatus.Succeeded;
+
+                _ = SendStepAsync(orchestratorId, taskId, new SkillStep
+                {
+                    StepId = $"wf-{run.RunId}-{step.Index}",
+                    Kind = SkillStepKind.ToolCall,
+                    ToolName = $"Step {step.Index + 1}",
+                    ArgsSummary = step.SkillId,
+                    Status = status,
+                    Text = $"Step {step.Index + 1}/{run.StepCount}: {step.SkillId} — {step.State}",
+                    StartedAtUtc = run.StartedAtUtc,
+                    EndedAtUtc = step.State is WorkflowRunState.Succeeded or WorkflowRunState.Failed
+                        ? DateTimeOffset.UtcNow
+                        : null
+                });
+            }
+
+            foreach (var step in run.CurrentSteps)
+            {
+                if (string.IsNullOrEmpty(step.StepId))
+                    continue;
+                lock (sentSteps)
+                {
+                    if (!sentSteps.Add(step.StepId))
+                        continue;
+                }
+                _ = SendStepAsync(orchestratorId, taskId, step);
+            }
+        }
+
+        _runStates.Changed += OnRunState;
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var orchestrator = scope.ServiceProvider.GetService(typeof(IWorkflowOrchestrator))
+                as IWorkflowOrchestrator;
+            if (orchestrator is null)
+            {
+                return new WorkflowRunResult
+                {
+                    Success = false,
+                    Error = "Workflow runner is unavailable."
+                };
+            }
+
+            var result = await orchestrator.RunAsync(body.WorkflowId, ct);
+            if (!string.IsNullOrWhiteSpace(result.SkillRunLogId))
+                onLogId(result.SkillRunLogId);
+            return result;
+        }
+        finally
+        {
+            _runStates.Changed -= OnRunState;
         }
     }
 
@@ -865,7 +1126,8 @@ public sealed class AgentFleetService : IDisposable
     }
 
     private static bool IsTerminal(string? state) =>
-        state is A2ATaskState.Completed or A2ATaskState.Failed or A2ATaskState.Canceled;
+        state is A2ATaskState.Completed or A2ATaskState.Partial
+            or A2ATaskState.Failed or A2ATaskState.Canceled;
 
     private static string OneLine(string? value)
     {

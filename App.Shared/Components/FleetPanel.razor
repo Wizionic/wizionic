@@ -41,16 +41,21 @@
                 {
                     <span class="text-muted"> · Orchestrator</span>
                 }
-                <div>
-                    @if (device.Skills is null || device.Skills.Count == 0)
+                <div class="cf-fleet-targets">
+                    @if ((device.Skills is null || device.Skills.Count == 0) &&
+                         (device.Workflows is null || device.Workflows.Count == 0))
                     {
-                        <span class="text-muted">No skills published</span>
+                        <span class="text-muted">No skills or workflows published</span>
                     }
                     else
                     {
-                        @foreach (var skill in device.Skills)
+                        @foreach (var skill in device.Skills ?? new List<AgentSkillCard>())
                         {
-                            <span class="cf-fleet-skill" title="@skill.Description">@skill.Name</span>
+                            <span class="cf-fleet-skill" title="@skill.Description"><i class="bi bi-lightning-charge" aria-hidden="true"></i> @skill.Name</span>
+                        }
+                        @foreach (var workflow in device.Workflows ?? new List<AgentWorkflowCard>())
+                        {
+                            <span class="cf-fleet-skill" title="@workflow.Description"><i class="bi bi-diagram-3" aria-hidden="true"></i> @workflow.Name <span class="text-muted">(@workflow.StepCount)</span></span>
                         }
                     }
                 </div>
@@ -68,25 +73,39 @@
                     <option value="@device.DeviceId">@device.Name</option>
                 }
             </select>
-            <label class="cf-conn-label">Skill</label>
-            <select class="cf-dialog-input" @bind="skillId">
-                @if (SelectedSkills().Count == 0)
+            <label class="cf-conn-label">Target</label>
+            <select class="cf-dialog-input" @bind="target">
+                @if (SelectedSkills().Count == 0 && SelectedWorkflows().Count == 0)
                 {
-                    <option value="">No skills</option>
+                    <option value="">No skills or workflows</option>
                 }
                 else
                 {
-                    @foreach (var skill in SelectedSkills())
+                    @if (SelectedSkills().Count > 0)
                     {
-                        <option value="@skill.Id">@skill.Name</option>
+                        <optgroup label="Skills">
+                            @foreach (var skill in SelectedSkills())
+                            {
+                                <option value="@($"skill:{skill.Id}")">@skill.Name</option>
+                            }
+                        </optgroup>
+                    }
+                    @if (SelectedWorkflows().Count > 0)
+                    {
+                        <optgroup label="Workflows">
+                            @foreach (var workflow in SelectedWorkflows())
+                            {
+                                <option value="@($"workflow:{workflow.Id}")">@workflow.Name (@workflow.StepCount steps)</option>
+                            }
+                        </optgroup>
                     }
                 }
             </select>
             <label class="cf-conn-label">Message</label>
             <textarea class="cf-dialog-input cf-skill-textarea" rows="2" @bind="message"
-                      placeholder="Execute this skill now…"></textarea>
-            <button type="button" class="btn btn-primary btn-sm" @onclick="RunAsync" disabled="@string.IsNullOrEmpty(skillId)">
-                Run skill
+                      placeholder="Execute this target now…"></textarea>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="RunAsync" disabled="@(!HasTarget)">
+                <i class="bi bi-play-fill"></i> Run
             </button>
         </div>
     }
@@ -100,7 +119,10 @@
                 <button type="button"
                         class="cf-skill-run-history-item @(OpenReceipt()?.TaskId == receipt.TaskId ? "is-active" : "")"
                         @onclick="() => selectedReceiptId = receipt.TaskId">
-                    <span class="cf-skill-run-history-name">@receipt.SkillName</span>
+                    <span class="cf-skill-run-history-name">
+                        @receipt.DisplayName
+                        <span class="cf-skill-source-badge">@(string.Equals(receipt.TargetType, "workflow", StringComparison.OrdinalIgnoreCase) ? "Workflow" : "Skill")</span>
+                    </span>
                     <span class="cf-skill-run-history-meta">@receipt.WorkerName · @ReceiptLabel(receipt)</span>
                 </button>
             }
@@ -109,7 +131,7 @@
         {
             <div class="cf-fleet-receipt">
                 <div class="cf-skill-live-log-head">
-                    <span>@open.SkillName · @open.WorkerName</span>
+                    <span>@open.DisplayName · @open.WorkerName</span>
                     <span>@ReceiptLabel(open)</span>
                 </div>
                 @if (!string.IsNullOrEmpty(open.Error))
@@ -144,7 +166,7 @@
 
 @code {
     private string deviceId = "";
-    private string skillId = "";
+    private string target = "";
     private string message = "";
     private string? selectedReceiptId;
 
@@ -155,7 +177,7 @@
         if (first is not null)
         {
             deviceId = first.DeviceId;
-            skillId = first.Skills?.FirstOrDefault()?.Id ?? "";
+            target = FirstTarget(first);
         }
     }
 
@@ -165,7 +187,13 @@
         if (peers.Count > 0 && (string.IsNullOrEmpty(deviceId) || peers.All(p => p.DeviceId != deviceId)))
         {
             deviceId = peers[0].DeviceId;
-            skillId = peers[0].Skills?.FirstOrDefault()?.Id ?? "";
+            target = FirstTarget(peers[0]);
+        }
+        else if (peers.Count > 0)
+        {
+            var peer = peers.First(p => p.DeviceId == deviceId);
+            if (!TargetExists(peer, target))
+                target = FirstTarget(peer);
         }
         StateHasChanged();
     });
@@ -173,13 +201,48 @@
     private void OnDevice(ChangeEventArgs e)
     {
         deviceId = e.Value?.ToString() ?? "";
-        skillId = SelectedSkills().FirstOrDefault()?.Id ?? "";
+        var peer = Fleet.OnlinePeers().FirstOrDefault(d => d.DeviceId == deviceId);
+        target = peer is null ? "" : FirstTarget(peer);
+    }
+
+    private bool HasTarget =>
+        !string.IsNullOrWhiteSpace(target) &&
+        Fleet.OnlinePeers().FirstOrDefault(d => d.DeviceId == deviceId) is { } peer &&
+        TargetExists(peer, target);
+
+    private static string FirstTarget(SyncDeviceInfo peer)
+    {
+        var skill = peer.Skills?.FirstOrDefault();
+        if (skill is not null)
+            return $"skill:{skill.Id}";
+        var workflow = peer.Workflows?.FirstOrDefault();
+        return workflow is not null ? $"workflow:{workflow.Id}" : "";
+    }
+
+    private static bool TargetExists(SyncDeviceInfo peer, string value)
+    {
+        var parts = value.Split(':', 2);
+        if (parts.Length != 2)
+            return false;
+        var id = parts[1];
+        return parts[0] switch
+        {
+            "skill" => peer.Skills?.Any(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase)) == true,
+            "workflow" => peer.Workflows?.Any(w => string.Equals(w.Id, id, StringComparison.OrdinalIgnoreCase)) == true,
+            _ => false
+        };
     }
 
     private List<AgentSkillCard> SelectedSkills()
     {
         var peer = Fleet.OnlinePeers().FirstOrDefault(d => d.DeviceId == deviceId);
         return peer?.Skills ?? new List<AgentSkillCard>();
+    }
+
+    private List<AgentWorkflowCard> SelectedWorkflows()
+    {
+        var peer = Fleet.OnlinePeers().FirstOrDefault(d => d.DeviceId == deviceId);
+        return peer?.Workflows ?? new List<AgentWorkflowCard>();
     }
 
     private AgentTaskReceipt? OpenReceipt()
@@ -196,7 +259,13 @@
 
     private async Task RunAsync()
     {
-        var id = await Fleet.StartSkillAsync(deviceId, skillId, message);
+        var parts = target.Split(':', 2);
+        if (parts.Length != 2)
+            return;
+
+        var id = parts[0] == "workflow"
+            ? await Fleet.StartWorkflowAsync(deviceId, parts[1], message)
+            : await Fleet.StartSkillAsync(deviceId, parts[1], message);
         if (!string.IsNullOrEmpty(id))
             selectedReceiptId = id;
     }
@@ -227,6 +296,7 @@
             A2ATaskState.Submitted => "Sending",
             A2ATaskState.Working => "Running",
             A2ATaskState.Completed => "Done",
+            A2ATaskState.Partial => "Partial",
             A2ATaskState.Canceled => "Canceled",
             A2ATaskState.Failed => "Failed",
             _ => receipt.State

@@ -9,13 +9,13 @@ Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a 
 
 ## Chats
 
-Each project can hold several chats. Under the project in the left list, the **Chats** row has **＋** for a new chat and a chat icon to **add an existing chat** from your general list. Chats appear as sub-items; selecting one opens it with the project's files and instructions. An added chat keeps its history and sync identity; use its **✕** to return it to the general list without deleting it.
+Each project can hold several chats. Under the project in the left list, the **Chats** row has **＋** for a new chat and a chat icon to **add an existing chat** from your general list. Chats appear as sub-items; selecting one opens it with the project's files and instructions. An added chat keeps its history and sync identity; use its **✕** to return it to the general list without deleting it. The **trash** icon deletes the chat on every synced device and removes it from the project.
 
 ## Files and answers
 
 Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), or images (32 MB per file). Select a filename to preview it beside chat. PDF controls change pages and zoom; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis.
 
-Text is indexed automatically on this device, including up to two million characters per file. HTML and Word are indexed by their visible text. Scanned PDFs without a text layer are preview-only. Search works without an embedding model; configuring a local Help embedding model also enables semantic project search. Source buttons under an answer open the passages supplied to the model, at their original pages. Deleting a file removes it from future retrieval. Existing answers can still contain quotations.
+Text is indexed automatically on this device, including up to two million characters per file. HTML and Word are indexed by their visible text. Scanned PDFs without a text layer are preview-only. Use the **Search** tab to search files, linked notes, and chats; keyword search works without an embedding model, and configuring a local Help embedding model also enables semantic project search. Source buttons under an answer open the passages supplied to the model, at their original pages. Deleting a file removes it from future retrieval. Existing answers can still contain quotations.
 
 ## Linking notes
 
@@ -23,10 +23,18 @@ In **Files**, select the note icon to link an existing notebook or a single entr
 
 ## Creating outputs
 
-Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Project chat saves generated files automatically. Ordinary chat can still save PDFs to the unfiled library.
+Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Project chat saves generated attachments automatically; ordinary text results stay in the chat. Ordinary chat can still save PDFs to the unfiled library.
+
+## Skills
+
+Open **Skills** to link the skills this project uses. Linked skills appear as cards with their last run; use **Run** on a card or pick one from the run list. The project's files and instructions are included as context. Text results appear in the project chat; attachments are saved under **Files**. A **Recent runs** list offers a rerun button that restores the previous message, even if the skill is no longer linked. Unlinking a skill removes it from the project only.
+
+## Search
+
+Open **Search** to look through indexed files, linked notes, and project chats at once. Search is project-scoped and runs locally on this device. Results are grouped with snippets; selecting a file opens its preview at the matching page, a note opens its preview, and a chat opens that conversation. Search runs when you press Enter or **Search**. Scanned files without a text layer and locked notebooks are not searchable until indexed or unlocked.
 
 ## Workflows and devices
 
-Link a device workflow from the **Workflows** tab. Its definition travels with the project. **Run now** saves its output and transcript in the project; the referenced skill and a suitable model must be available on the executing device. Scheduled runs stay on the device where the workflow was configured.
+Link a device workflow from the **Workflows** tab. Its definition travels with the project. **Run now** saves its transcript in the project; the referenced skill and a suitable model must be available on the executing device. Text results stay in the chat — use **Save result** on the run panel to write a Markdown summary under **Files**. **Recent workflow runs** below the workflow grid groups steps by run and keeps history after you dismiss the live panel. Scheduled runs stay on the device where the workflow was configured.
 
 Project data is stored under your account in IndexedDB (web) or SQLite (desktop), with file contents and search indexes encrypted. Enable **chat history auto-sync** and select your devices in Sync, or sync chat history manually. Both peers must be online for transfer; completed file parts are retained between connections. Each device builds its own search index. Relevant excerpts are included when you send a project question to your selected chat model, including cloud models.

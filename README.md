@@ -48,6 +48,7 @@ Windows 10 and 11. The Store app is signed and updates itself.
 - **🔄 Peer to Peer (P2P) Sync:** Wizionic isn't just an isolated app—it's designed to connect all of your devices. Sync chats, notes, calendar, bookmarks, settings across all your devices via encrypted **WebRTC**. No cloud storage required to keep your data backed up and private.  
 - 🍋 **AMD Lemonade integration** — Image generation & editing, speech-to-text, text-to-speech, and Omni multimodal collections are first-class. The setup wizard can install Lemonade for you.
 - **🛠️Tools + Skills + Workflows + Agents** — Built-in tools (web search, browser, notes, gallery, calendar, Lemonade modalities, Home Assistant), MCP servers, OAuth connectors, Agent Skills (`SKILL.md`), and scheduled Workflows. All your workflows are displayed on the Calendar. **Agents** lets one signed-in device run a skill on another device and watch each step come back. The worker keeps the log. 
+- **🗂️ Projects** — Group chats, files, notes, linked skills, and workflows in one workspace. Project-scoped search covers files, linked notes, and chats; the capped run panel and grouped recent runs keep long executions readable.
 - **📱Mobile as PWA:** Install the Wizionic web client as a Progressive Web App (PWA) on Android/iOS. Your mobile device can sync data and even use one of your more powerful devices for chat using WebRTC.
 
 ---
@@ -150,6 +151,7 @@ This project is currently maintained by @daniellgoodwin .
 - **Stack:** .NET 10, Blazor Hybrid, MAUI (Windows/Linux), SQLite, SignalR, WebRTC.
 - **Security:** AES-256-GCM encryption for all local data. Magic-link auth + 2FA (Twilio).
 - **Sync:** WebRTC DataChannels for P2P data sync; SignalR for presence/signaling only.
+- **Projects:** Local encrypted project store with linked chats, notes, and skills; device-local search; shared run panel and grouped run history.
 - **Agents:** One device (the orchestrator) runs a skill on another signed-in device. Skill names ride presence. The run itself is an encrypted [A2A](https://a2a-protocol.org/latest/specification/) frame on SignalR. The worker keeps the log.
 - **Linux Support:** First-class support via GirCore (GTK4/Adwaita) and WebKitGTK.
 

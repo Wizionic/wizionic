@@ -60,6 +60,13 @@ public sealed class SkillRecord
     public string Markdown { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// <see cref="SkillEditPolicy"/>: off or ask. Empty/unknown is treated as ask
+    /// for records created before self-improvement existed.
+    /// </summary>
+    public string EditPolicy { get; set; } = SkillEditPolicy.Off;
+    /// <summary>Revision number of the live <see cref="SkillVersion"/> (0 until first baseline).</summary>
+    public int LiveRevision { get; set; }
 }
 
 public sealed class SkillValidationResult

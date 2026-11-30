@@ -362,7 +362,7 @@
         <div class="cal-modal" @onclick:stopPropagation>
             <h3>Edit workflow schedule</h3>
             <p class="cal-empty-hint" style="margin-top:0;">
-                Runs skill <code>@(_wfSkillId ?? "…")</code>
+                Runs <code>@(_wfSkillId ?? "…")</code>
                 @if (!string.IsNullOrEmpty(_wfWorkflowId))
                 {
                     <text> · workflow <code>@_wfWorkflowId</code></text>
@@ -1259,7 +1259,7 @@
                 if (rec is not null)
                 {
                     var doc = App.Core.Workflows.WorkflowMarkdown.Parse(rec.Yaml);
-                    _wfSkillId = doc.ExecuteSkill.Id;
+                    _wfSkillId = App.Core.Workflows.WorkflowMarkdown.StepSummary(doc);
                     if (!string.IsNullOrWhiteSpace(doc.Name))
                         _wfTitle = doc.Name;
                     else if (!string.IsNullOrWhiteSpace(doc.Calendar.Title))

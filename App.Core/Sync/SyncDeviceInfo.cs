@@ -18,4 +18,6 @@ public record SyncDeviceInfo(
     /// <summary>True when this device holds the account's orchestrator lease.</summary>
     bool IsOrchestrator = false,
     /// <summary>A2A protocol version this device speaks, when it has published a card.</summary>
-    string? AgentProtocol = null);
+    string? AgentProtocol = null,
+    /// <summary>Workflows this device is offering. Null when the peer has not published a card.</summary>
+    List<AgentWorkflowCard>? Workflows = null);

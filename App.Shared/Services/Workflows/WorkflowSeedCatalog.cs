@@ -57,6 +57,39 @@ public static class WorkflowSeedCatalog
                     Project = true,
                     Title = "Weekday morning plan"
                 }
+            }),
+            Make(new WorkflowDocument
+            {
+                Id = "morning-routine",
+                Name = "Morning routine",
+                Enabled = false,
+                Trigger = new WorkflowTrigger { Type = "manual" },
+                Orchestrator = new WorkflowOrchestration
+                {
+                    Strategy = "fallback_chain",
+                    PreferredModel = model,
+                    FallbackModel = model
+                },
+                Steps =
+                [
+                    new WorkflowStep
+                    {
+                        SkillId = "weekly-planning-block",
+                        UserMessage = "Plan the day."
+                    },
+                    new WorkflowStep
+                    {
+                        SkillId = "positive-inspiration-image",
+                        UserMessage = "Create an uplifting image for the plan.",
+                        UsePreviousResult = true
+                    }
+                ],
+                Calendar = new WorkflowCalendarProjection
+                {
+                    Project = false,
+                    Title = "Morning routine",
+                    Color = "#2563eb"
+                }
             })
         };
     }

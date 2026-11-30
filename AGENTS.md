@@ -28,9 +28,9 @@ Full write-up: [`ARCHITECTURE.md`](ARCHITECTURE.md) (repo root; not a public sit
 
 | Path | Role |
 |------|------|
-| `App.Core/` | Interfaces + DTOs (IConversationStore, ICryptoService, ISyncService, etc.) |
-| `App.Shared/Components/` | Razor pages: Login, Chat, Notes, Sync, LocalAI, CloudProviders, Settings, Tools |
-| `App.Shared/Services/` | ChatCompletionService, ChatModelCatalogService, McpToolSource, QuillInterop |
+| `App.Core/` | Interfaces + DTOs (IConversationStore, ICryptoService, ISyncService, ProjectStore, SkillRunLog, WorkflowRunProgress) |
+| `App.Shared/Components/` | Razor pages: Login, Chat, Notes, Sync, LocalAI, CloudProviders, Settings, Tools, Projects |
+| `App.Shared/Services/` | ChatCompletionService, ChatModelCatalogService, McpToolSource, QuillInterop, Projects/*, Skills/*, Workflows/* |
 | `App.Client/` | WASM impls: WasmConversationStore (IndexedDB), WasmCryptoService (WebCrypto) |
 | `App.Maui/` | MAUI impls: SqliteConversationStore, MauiCryptoService, MauiSyncService, SqliteKeyStore |
 | `Apis/` | WasmApiEndpoints.cs (auth/keys/tools), AiProxyEndpoints.cs (cloud model proxy) |
@@ -44,7 +44,28 @@ Full write-up: [`ARCHITECTURE.md`](ARCHITECTURE.md) (repo root; not a public sit
 
 ## UI
 
-Keep settings and setup **short**. Labels and a one-line lead are enough; procedures go in Help (`docs/user/` and the copy in `App.Shared/wwwroot/help/`). Wire a `HelpGlyph` on new headings (and on fields that need steps, like Home Assistant’s long-lived token). Do not duplicate help articles as Razor paragraphs. See **UI copy** in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Keep settings and setup **short**. Labels and a one-line lead are enough; procedures go in Help (`docs/user/` and the copy in `App.Shared/wwwroot/help/`). Wire a `HelpGlyph` on new headings (and on fields that need steps, like Home Assistant's long-lived token). Do not duplicate help articles as Razor paragraphs. See **UI copy** in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+- **Use existing styles.** Prefer theme tokens and shared classes in `App.Shared/wwwroot/css/app.css` (`project-*`, `cf-*`, `workflow-run-*`) over one-off styles.
+- **Hover, but never hover-only.** Reveal three-dot/icon buttons on hover for precise pointers, and keep them visible/tappable on touch: `@media (hover: hover) and (pointer: fine)` + `@media (any-pointer: coarse)`. Never make an action depend on hover.
+- **Scroll, don't overlay.** Do not use `position: sticky/fixed` for run or progress panels. Cap them (`max-height: min(45vh, 32rem); overflow: auto`), scroll the detail body, and keep tab/page content `flex: 1; min-height: 0; overflow: auto`.
+- **Disclose long output.** Use `<details>` or expand/collapse for run steps, logs, and results instead of pushing the page.
+- **Accessible controls.** Icon buttons need `title` + `aria-label`; toggles need `aria-expanded`; progress/status needs `role="status"` or `aria-live`; keep visible focus states.
+- **Mobile-safe.** Keep tap targets ≥ ~2rem, wrap toolbars, and check narrow widths and safe areas.
+- **Reuse patterns.** Use the shared `WorkflowRunPanel` and project tab layout; don't duplicate run UI.
+- **Destructive actions.** Confirm, keep sync-aware, and clean up links (project chats, linked skills/notes/workflows).
+
+## Documentation
+
+When you add or change user-visible behavior, update the docs in the same change:
+
+- `docs/user/<topic>.md` **and** `App.Shared/wwwroot/help/<topic>.md` — keep both copies identical.
+- `App.Shared/wwwroot/help/catalog.json` (+ `docs/user/catalog.json`) — when adding a new help topic or anchor.
+- `README.md` — feature list and architecture highlights.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — design, routing, contracts, or UI conventions.
+- `CHANGELOG.md` — under `[Unreleased]` (`Added` / `Changed` / `Fixed`).
+
+Do not leave documentation for the next agent.
 
 ## Constraints & gotchas
 
@@ -52,6 +73,7 @@ Keep settings and setup **short**. Labels and a one-line lead are enough; proced
 - Framework: .NET 10 · Blazor Web App (Auto render mode) · SQLite via EF Core · SignalR · Microsoft.Extensions.AI
 - Cookie auth uses 10-year sliding expiration with Data Protection keys in SQLite (survives restarts). Sessions are server-side and revocable; the per-user encryption key is never rotated.
 - Content encryption: metadata (titles/dates) stored cleartext for fast sidebar listing; message/note bodies encrypted before any persistence.
+- Project records use `proj:` ids (`f|w|n|c|s`); update the `ProjectStore.ApplyAsync` regex when adding a record type. Project content is client-side encrypted; never add server storage.
 - Add migrations after every model change in Core entities or DbContext.
 
 # Testing & Verification Rules

@@ -45,6 +45,7 @@ public sealed class ChatCompletionService : IChatCompletionService
     private readonly IBrowserAgentService _browserAgent;
     private readonly ISmartHomeService _smartHome;
     private readonly IToolConversationContext _toolConvo;
+    private readonly ISkillEditPolicyStore _policies;
     private readonly IConversationMediaBuffer _mediaBuffer;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -67,6 +68,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         IBrowserAgentService browserAgent,
         ISmartHomeService smartHome,
         IToolConversationContext toolConvo,
+        ISkillEditPolicyStore policies,
         IConversationMediaBuffer mediaBuffer,
         IServiceProvider services,
         IServiceScopeFactory scopeFactory)
@@ -82,6 +84,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         _browserAgent = browserAgent;
         _smartHome = smartHome ?? throw new ArgumentNullException(nameof(smartHome));
         _toolConvo = toolConvo ?? throw new ArgumentNullException(nameof(toolConvo));
+        _policies = policies ?? throw new ArgumentNullException(nameof(policies));
         _mediaBuffer = mediaBuffer ?? throw new ArgumentNullException(nameof(mediaBuffer));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
@@ -130,9 +133,15 @@ public sealed class ChatCompletionService : IChatCompletionService
         int contextLimit = contextSize > 0 ? contextSize : 8192;
 
         IDisposable? inspectTurn = ChatHttpInspector.Enabled ? ChatHttpInspector.BeginTurn() : null;
+        App.Shared.Services.Skills.SkillExecutionContext? previousSkillCtx = null;
+        var chatSkillCtxSet = false;
         try
         {
             _toolConvo.ConversationId = string.IsNullOrWhiteSpace(conversationId) ? "_default" : conversationId;
+            _toolConvo.ModelId = modelId;
+            _toolConvo.Source = App.Shared.Services.Skills.SkillExecutionContext.Current?.Source
+                ?? App.Core.Skills.SkillRunSource.Chat;
+            _toolConvo.RunLogId = App.Shared.Services.Skills.SkillExecutionContext.Current?.RunLogId;
 
             var (effectiveMessages, visionProxyTrace) = await ApplyVisionProxyAsync(
                 modelId, messages, currentUser, supportsVision, ct);
@@ -252,6 +261,49 @@ public sealed class ChatCompletionService : IChatCompletionService
                             {
                                 var doc = App.Core.Skills.SkillMarkdown.Parse(rec.Markdown);
                                 var res = App.Core.Skills.SkillToolResolver.Resolve(doc.AllowedTools);
+                                try { await _policies.LoadAsync(ct); }
+                                catch { /* policy is optional; defaults to off */ }
+                                var editPolicy = _policies.Contains(rec.Id)
+                                    ? _policies.Get(rec.Id)
+                                    : App.Core.Skills.SkillEditPolicy.NormalizeLegacy(rec.EditPolicy);
+                                if (!_policies.Contains(rec.Id))
+                                {
+                                    try { await _policies.SetAsync(rec.Id, editPolicy, ct); }
+                                    catch { /* migration is best-effort */ }
+                                }
+                                var selfImprove = !string.Equals(
+                                        editPolicy, App.Core.Skills.SkillEditPolicy.Off, StringComparison.OrdinalIgnoreCase)
+                                    && activeModules.Any(m =>
+                                        m.ModuleName.Equals("Skills", StringComparison.OrdinalIgnoreCase));
+
+                                if (selfImprove && !route.Modules.Contains("Skills", StringComparer.OrdinalIgnoreCase))
+                                {
+                                    route = route with { Modules = route.Modules.Concat(["Skills"]).ToList() };
+                                    _currentRoute = route;
+                                }
+                                else if (!selfImprove && route.Modules.Contains("Skills", StringComparer.OrdinalIgnoreCase))
+                                {
+                                    // Policy is authoritative even if allowed-tools lists the authoring tool.
+                                    route = route with
+                                    {
+                                        Modules = route.Modules
+                                            .Where(m => !m.Equals("Skills", StringComparison.OrdinalIgnoreCase))
+                                            .ToList()
+                                    };
+                                    _currentRoute = route;
+                                }
+                                // Recompute after policy may add or remove the authoring module.
+                                _currentTools = _toolProvider.GetToolsForModules(route.Modules, includeMcp: route.IncludeMcp);
+                                var skillToolFns = _currentTools.OfType<AIFunction>().ToList();
+                                var factEnabled = skillToolFns.Any(f =>
+                                    f.Name.Equals(
+                                        App.Shared.Services.Skills.SkillImprovementPrompts.ToolName,
+                                        StringComparison.OrdinalIgnoreCase));
+                                var createEnabled = skillToolFns.Any(f =>
+                                    f.Name.Equals(
+                                        App.Shared.Services.Skills.SkillAuthoringPrompts.CreateToolName,
+                                        StringComparison.OrdinalIgnoreCase));
+
                                 var prior = "";
                                 if (_services.GetService(typeof(ISkillRunLogStore)) is ISkillRunLogStore priorLogs)
                                 {
@@ -263,13 +315,48 @@ public sealed class ChatCompletionService : IChatCompletionService
                                     catch { /* history is optional */ }
                                 }
                                 var skillSys = BuildChatSkillSystemPrompt(doc, res, modelId, prior);
+                                if (factEnabled)
+                                    skillSys += "\n\n" + App.Shared.Services.Skills.SkillImprovementPrompts.Build(
+                                        editPolicy, createEnabled);
                                 AppendSystemInstruction(chatHistory, skillSys);
+
+                                previousSkillCtx = App.Shared.Services.Skills.SkillExecutionContext.Current;
+                                App.Shared.Services.Skills.SkillExecutionContext.Current =
+                                    new App.Shared.Services.Skills.SkillExecutionContext
+                                    {
+                                        SkillId = rec.Id,
+                                        SkillName = doc.Name,
+                                        EditPolicy = editPolicy,
+                                        Source = App.Core.Skills.SkillRunSource.Chat,
+                                        OwnsLog = false,
+                                        Modules = route.Modules,
+                                        IncludeMcp = route.IncludeMcp,
+                                        ModelId = modelId
+                                    };
+                                chatSkillCtxSet = true;
+                                _toolConvo.Source = App.Core.Skills.SkillRunSource.Chat;
+                                _toolConvo.RunLogId = null;
+
                                 _trace.Record($"🎯 Skill instructions injected: {doc.Name} · model {modelId}");
-                                _trace.Record($"🔧 Skill modules: [{string.Join(", ", res.Modules)}] mcp={res.IncludeMcp}");
+                                _trace.Record($"🔧 Skill modules: [{string.Join(", ", route.Modules)}] mcp={route.IncludeMcp}");
+                                _trace.Record(factEnabled
+                                    ? $"📝 Self-improvement: {App.Core.Skills.SkillEditPolicy.Label(editPolicy)}"
+                                    : "📝 Self-improvement: off");
                             }
                             catch { /* ignore parse */ }
                         }
                     }
+                }
+
+                // The authoring tool is only meaningful while a skill run is active.
+                if (App.Shared.Services.Skills.SkillExecutionContext.Current is null && _currentTools.Count > 0)
+                {
+                    _currentTools = _currentTools
+                        .Where(t => !(t is AIFunction f &&
+                                      f.Name.Equals(
+                                          App.Shared.Services.Skills.SkillImprovementPrompts.ToolName,
+                                          StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
                 }
 
                 if (_currentTools.Count == 0 && !string.IsNullOrWhiteSpace(route.SkillId))
@@ -304,6 +391,16 @@ public sealed class ChatCompletionService : IChatCompletionService
                 _trace.Record(toolNames.Count > 0
                     ? $"🔧 Tools ({toolNames.Count}): {string.Join(", ", toolNames)}"
                     : "🔧 Tools: none");
+
+                if (toolNames.Any(n =>
+                        n.Equals(
+                            App.Shared.Services.Skills.SkillAuthoringPrompts.CreateToolName,
+                            StringComparison.OrdinalIgnoreCase)))
+                {
+                    AppendSystemInstruction(
+                        chatHistory,
+                        App.Shared.Services.Skills.SkillAuthoringPrompts.BuildCreate());
+                }
 
                 if (!drafting && (!projectTurn || homeIntent == ProjectHomeIntent.Access.Write)
                     && IsModuleActive("HomeAssistant")
@@ -745,6 +842,8 @@ public sealed class ChatCompletionService : IChatCompletionService
         }
         finally
         {
+            if (chatSkillCtxSet)
+                App.Shared.Services.Skills.SkillExecutionContext.Current = previousSkillCtx;
             inspectTurn?.Dispose();
         }
     }
@@ -1333,8 +1432,8 @@ public sealed class ChatCompletionService : IChatCompletionService
     {
         var skillId = _currentRoute?.SkillId;
         if (string.IsNullOrWhiteSpace(skillId)) return;
-        // Avoid double-log when SkillRunner already owns the ambient skill context.
-        if (App.Shared.Services.Skills.SkillExecutionContext.Current is not null) return;
+        // Avoid double-log when SkillRunner already owns the run log.
+        if (App.Shared.Services.Skills.SkillExecutionContext.Current?.OwnsLog == true) return;
 
         try
         {

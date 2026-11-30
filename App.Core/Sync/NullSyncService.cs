@@ -62,7 +62,8 @@ public sealed class NullSyncService : ISyncService
     public Task<AgentCardPublishResult> PublishAgentCardAsync(
         IReadOnlyList<AgentSkillCard> skills,
         bool claimOrchestrator,
-        bool releaseOrchestrator) =>
+        bool releaseOrchestrator,
+        IReadOnlyList<AgentWorkflowCard>? workflows = null) =>
         Task.FromResult(new AgentCardPublishResult(Ok: true, Denied: false));
 
     public Task<bool> SendA2AAsync(string targetDeviceId, string envelopeJson) => Task.FromResult(false);

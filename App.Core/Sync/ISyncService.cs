@@ -69,7 +69,8 @@ public interface ISyncService : INotesSyncBridge, IGallerySyncBridge, ICalendarS
     Task<AgentCardPublishResult> PublishAgentCardAsync(
         IReadOnlyList<AgentSkillCard> skills,
         bool claimOrchestrator,
-        bool releaseOrchestrator);
+        bool releaseOrchestrator,
+        IReadOnlyList<AgentWorkflowCard>? workflows = null);
 
     /// <summary>
     /// Route one A2A envelope to a device. The payload is already encrypted; this method does not read it.

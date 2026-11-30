@@ -34,6 +34,10 @@ public static class SkillToolResolver
         ["ha"] = "HomeAssistant",
         ["browser"] = "BrowserAgent",
         ["browseragent"] = "BrowserAgent",
+        ["skills"] = "Skills",
+        ["skill-edit"] = "Skills",
+        ["record_skill_fact"] = "Skills",
+        ["create_skill"] = "Skills",
 
         // Gallery functions
         ["list_gallery_albums"] = "Gallery",
@@ -119,7 +123,7 @@ public static class SkillToolResolver
 
             // Pascal/camel module names as-is
             if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Native" or "Pdf"
-                or "HomeAssistant" or "BrowserAgent")
+                or "HomeAssistant" or "BrowserAgent" or "Skills")
             {
                 modules.Add(token);
                 continue;
@@ -168,6 +172,8 @@ public static class SkillToolResolver
         ("generate_pdf", "generate_pdf", "Pdf"),
         ("save_pdf_to_library", "save_pdf_to_library", "Pdf"),
         ("list_library_documents", "list_library_documents", "Pdf"),
+        ("record_skill_fact", "record_skill_fact (propose skill facts)", "Skills"),
+        ("create_skill", "create_skill (draft a new skill)", "Skills"),
         ("HomeAssistant", "Home Assistant (all)", "Home Assistant"),
         ("ListEntities", "ListEntities", "Home Assistant"),
         ("ControlLight", "ControlLight", "Home Assistant"),

@@ -40,7 +40,8 @@ public class DevicePresenceService
         bool IsNativeApp = false,
         List<AgentSkillCard>? Skills = null,
         bool IsOrchestrator = false,
-        string? AgentProtocol = null);
+        string? AgentProtocol = null,
+        List<AgentWorkflowCard>? Workflows = null);
 
     private class DeviceEntry
     {
@@ -51,6 +52,7 @@ public class DevicePresenceService
         public bool SupportsBrowserSync { get; set; }
         public bool IsNativeApp { get; set; }
         public List<AgentSkillCard> Skills { get; set; } = new();
+        public List<AgentWorkflowCard> Workflows { get; set; } = new();
         public bool IsOrchestrator { get; set; }
         public string? AgentProtocol { get; set; }
         public HashSet<string> ConnectionIds { get; } = new(StringComparer.Ordinal);
@@ -136,6 +138,7 @@ public class DevicePresenceService
         string? email,
         string deviceId,
         IReadOnlyList<AgentSkillCard>? skills,
+        IReadOnlyList<AgentWorkflowCard>? workflows,
         bool claimOrchestrator,
         bool releaseOrchestrator)
     {
@@ -152,6 +155,8 @@ public class DevicePresenceService
 
             if (skills is not null)
                 entry.Skills = CapSkills(skills);
+            if (workflows is not null)
+                entry.Workflows = CapWorkflows(workflows);
 
             entry.AgentProtocol = A2AChannel.ProtocolVersion;
             entry.LastActiveUtc = DateTime.UtcNow;
@@ -278,7 +283,8 @@ public class DevicePresenceService
                 IsNativeApp: entry.IsNativeApp,
                 Skills: entry.Skills.Count == 0 ? null : entry.Skills.Select(CloneCard).ToList(),
                 IsOrchestrator: isOnline && entry.IsOrchestrator,
-                AgentProtocol: entry.AgentProtocol
+                AgentProtocol: entry.AgentProtocol,
+                Workflows: entry.Workflows.Count == 0 ? null : entry.Workflows.Select(CloneWorkflowCard).ToList()
             ));
         }
 
@@ -318,6 +324,36 @@ public class DevicePresenceService
         Id = skill.Id,
         Name = skill.Name,
         Description = skill.Description
+    };
+
+    private static List<AgentWorkflowCard> CapWorkflows(IReadOnlyList<AgentWorkflowCard> workflows)
+    {
+        var list = new List<AgentWorkflowCard>();
+        foreach (var workflow in workflows)
+        {
+            if (list.Count >= 20)
+                break;
+            if (string.IsNullOrWhiteSpace(workflow.Id) && string.IsNullOrWhiteSpace(workflow.Name))
+                continue;
+            list.Add(new AgentWorkflowCard
+            {
+                Id = Trim(workflow.Id, 64),
+                Name = Trim(workflow.Name, 80),
+                Description = Trim(workflow.Description, 180),
+                StepCount = Math.Max(0, workflow.StepCount),
+                TriggerType = Trim(workflow.TriggerType, 24)
+            });
+        }
+        return list;
+    }
+
+    private static AgentWorkflowCard CloneWorkflowCard(AgentWorkflowCard workflow) => new()
+    {
+        Id = workflow.Id,
+        Name = workflow.Name,
+        Description = workflow.Description,
+        StepCount = workflow.StepCount,
+        TriggerType = workflow.TriggerType
     };
 
     private static string Trim(string? value, int max)

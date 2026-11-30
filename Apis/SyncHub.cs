@@ -166,9 +166,10 @@ public class SyncHub : Hub
     /// claim or release the single orchestrator lease. Returns false when the claim is refused.
     /// The hub stores the card for presence. It does not read skill bodies.
     /// </summary>
-    public async Task<bool> UpdateAgentCard(
+    public async Task<bool> UpdateAgentCardWithWorkflows(
         string deviceId,
         string skillsJson,
+        string workflowsJson,
         bool claimOrchestrator,
         bool releaseOrchestrator)
     {
@@ -190,11 +191,35 @@ public class SyncHub : Hub
             }
         }
 
+        List<AgentWorkflowCard>? workflows = null;
+        if (!string.IsNullOrWhiteSpace(workflowsJson))
+        {
+            try
+            {
+                workflows = JsonSerializer.Deserialize<List<AgentWorkflowCard>>(workflowsJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+            }
+            catch
+            {
+                workflows = null;
+            }
+        }
+
         var (list, accepted) = _presence.UpdateAgentCard(
-            userId, email, deviceId, skills, claimOrchestrator, releaseOrchestrator);
+            userId, email, deviceId, skills, workflows, claimOrchestrator, releaseOrchestrator);
         await Clients.Group(GetUserGroup()).SendAsync("DevicesUpdated", list);
         return accepted;
     }
+
+    /// <summary>Older clients publish only skills.</summary>
+    public Task<bool> UpdateAgentCard(
+        string deviceId,
+        string skillsJson,
+        bool claimOrchestrator,
+        bool releaseOrchestrator) =>
+        UpdateAgentCardWithWorkflows(deviceId, skillsJson, "", claimOrchestrator, releaseOrchestrator);
 
     /// <summary>
     /// User renamed the device from the Sync page. Update server-side record and broadcast.

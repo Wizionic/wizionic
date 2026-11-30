@@ -1,4 +1,6 @@
+@using App.Core.Skills
 @using App.Core.Workflows
+@using App.Shared.Services.Projects
 @implements IAsyncDisposable
 @inject ProjectStore Store
 @inject ProjectRetrieval Retrieval
@@ -6,6 +8,11 @@
 @inject IConversationStore Conversations
 @inject IWorkflowStore Workflows
 @inject IWorkflowOrchestrator Orchestrator
+@inject IWorkflowRunStateStore RunStates
+@inject ISkillStore SkillStore
+@inject ISkillRunLogStore SkillLogs
+@inject IProjectSkillRunService ProjectSkillRun
+@inject App.Shared.Services.Projects.IProjectSearchService ProjectSearch
 @inject ISyncService Sync
 @inject IAuthService Auth
 @inject INoteStore Notes
@@ -43,12 +50,13 @@
             <div class="conversation-item workspace-child-row @(chat == c.Id && tab == "Chat" ? "active" : null)">
               <div class="row-top">
                 <button type="button" class="title workspace-row-label" @onclick="() => OpenChat(c.Id)"><span>@c.Title</span></button>
-                @if (!ProjectStore.IsChat(c.Id))
-                {
-                  <div class="menu row-actions contextual-actions">
+                <div class="menu row-actions contextual-actions">
+                  @if (!ProjectStore.IsChat(c.Id))
+                  {
                     <button type="button" class="menu-button" title="Remove from project" aria-label="Remove @c.Title from project" @onclick="() => UnlinkChat(c.Id)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-                  </div>
-                }
+                  }
+                  <button type="button" class="menu-button" title="Delete chat" aria-label="Delete @c.Title" @onclick="() => DeleteChat(c.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                </div>
               </div>
             </div>
           }
@@ -68,10 +76,55 @@
   <div class="projects-body">
   <div class="workspace">
  @if(project!=null && info!=null){
-    <header><div class="project-title"><h4><button title="Edit project details" @onclick="OpenEdit">@info.Name</button></h4>@if(!string.IsNullOrWhiteSpace(info.Description)){<small>@info.Description</small>}</div></header>
-    <nav>@foreach(var t in tabs){<button class="@(tab==t?"selected":null)" @onclick="()=>tab=t">@t</button>}</nav>
-    @if(tab=="Chat"){<div class="chat-toolbar"><label class="draft-mode">Draft <select aria-label="Draft format" value="@draftFormat" @onchange='e=>{draftFormat=e.Value?.ToString()??"";if(draftFormat.Length>0)ClosePreview();}'><option value="">Off</option><option value="pdf">PDF</option><option value="md">Markdown</option><option value="txt">TXT</option><option value="html">HTML</option></select></label><span class="toolbar-spacer"></span><button class="icon" title="Add existing chat" aria-label="Add existing chat" @onclick="ToggleChatPicker"><i class="bi bi-chat-left-dots"></i></button><button class="icon" title="New chat" aria-label="New chat" @onclick="NewChat">＋</button></div>
-    @if(showChatPicker){<div class="note-picker chat-picker">@foreach(var ac in availableChats){<button class="chat-row" @onclick="()=>AddExistingChat(ac.Id)">@ac.Title</button>}@if(availableChats.Count==0){<small>No other chats to add.</small>}</div>}}
+    <header class="project-header">
+      <div class="project-title">
+        <span class="project-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
+        <div class="project-title-text">
+          <h4><button type="button" title="Edit project details" @onclick="OpenEdit">@info.Name</button></h4>
+          @if(!string.IsNullOrWhiteSpace(info.Description)){<small>@info.Description</small>}
+        </div>
+        <button type="button" class="project-icon-btn" title="Edit project details" aria-label="Edit project details" @onclick="OpenEdit"><i class="bi bi-pencil"></i></button>
+      </div>
+      <div class="project-header-actions">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="NewChat"><i class="bi bi-plus-lg"></i> New chat</button>
+      </div>
+    </header>
+
+    <nav class="project-tabs" role="tablist" aria-label="Project sections">
+      @foreach(var t in tabs){
+        <button type="button" role="tab" aria-selected="@(tab==t)" class="project-tab @(tab==t?"is-active":"")" @onclick="()=>tab=t">
+          <i class="bi @TabIcon(t)" aria-hidden="true"></i>
+          <span>@t</span>
+          @if(t=="Files" && (files.Count+noteLinks.Count)>0){<span class="project-tab-count">@(files.Count+noteLinks.Count)</span>}
+          @if(t=="Skills" && skillLinks.Count>0){<span class="project-tab-count">@skillLinks.Count</span>}
+          @if(t=="Workflows" && workflowLinks.Count>0){<span class="project-tab-count">@workflowLinks.Count</span>}
+        </button>
+      }
+    </nav>
+    @if (ActiveProjectRun is not null)
+    {
+        <WorkflowRunPanel Run="ActiveProjectRun"
+                          OnCancel="CancelProjectRun"
+                          OnClose="DismissProjectRun"
+                          OnSaveResult="SaveRunResult"
+                          OnOpenProjectChat="OpenProjectChat" />
+    }
+    @if(tab=="Chat"){
+      <div class="project-toolbar">
+        <label class="project-draft">Draft
+          <select aria-label="Draft format" value="@draftFormat" @onchange='e=>{draftFormat=e.Value?.ToString()??"";if(draftFormat.Length>0)ClosePreview();}'>
+            <option value="">Off</option><option value="pdf">PDF</option><option value="md">Markdown</option><option value="txt">TXT</option><option value="html">HTML</option>
+          </select>
+        </label>
+        <span class="project-toolbar-spacer"></span>
+        <button type="button" class="project-icon-btn" title="Add existing chat" aria-label="Add existing chat" @onclick="ToggleChatPicker"><i class="bi bi-chat-left-dots"></i></button>
+        <button type="button" class="project-icon-btn" title="New chat" aria-label="New chat" @onclick="NewChat"><i class="bi bi-plus-lg"></i></button>
+      </div>
+      @if(showChatPicker){<div class="project-picker">
+        @foreach(var ac in availableChats){<button type="button" class="project-picker-row" @onclick="()=>AddExistingChat(ac.Id)">@ac.Title</button>}
+        @if(availableChats.Count==0){<small>No other chats to add.</small>}
+      </div>}
+    }
     <div class="conversation" hidden="@(tab!="Chat")">
     @if(chat!=null){
         <ErrorBoundary @key="chat">
@@ -86,38 +139,289 @@
     }
     </div>
     @if(tab=="Files"){
-       <section class="controls">
-       <div class="file-actions"><label class="file-picker icon" title="Upload files">＋<InputFile multiple accept="@FileTypes" aria-label="Upload files" OnChange="Upload" /></label>
-       <button class="icon" title="Link a note" aria-label="Link a note" @onclick='()=>{showNotePicker=!showNotePicker;notePickNote="";notePickEntry="";}'><i class="bi bi-journal-plus"></i></button></div>
-       @if(showNotePicker){<div class="note-picker">
+       <section class="project-section">
+       <div class="project-toolbar">
+         <label class="project-icon-btn file-picker" title="Upload files" aria-label="Upload files">
+           <i class="bi bi-upload" aria-hidden="true"></i>
+           <InputFile multiple accept="@FileTypes" aria-label="Upload files" OnChange="Upload" />
+         </label>
+         <button type="button" class="project-icon-btn" title="Link a note" aria-label="Link a note" @onclick='()=>{showNotePicker=!showNotePicker;notePickNote="";notePickEntry="";}'><i class="bi bi-journal-plus"></i></button>
+         <span class="project-toolbar-spacer"></span>
+         <span class="project-muted">@files.Count file@(files.Count==1?"":"s") · @noteLinks.Count note@(noteLinks.Count==1?"":"s")</span>
+       </div>
+       @if(showNotePicker){<div class="project-picker project-picker-inline">
            <select aria-label="Notebook" value="@notePickNote" @onchange="SelectNotePick"><option value="">Choose notebook…</option>@foreach(var n in noteIndex){<option value="@n.Id">@n.Title</option>}</select>
            <select aria-label="Entry" value="@notePickEntry" @onchange='e=>notePickEntry=e.Value?.ToString()??""'><option value="">Whole notebook</option>@foreach(var en in noteEntries){<option value="@en.ItemId">@NoteEntryLabel(en)</option>}</select>
-           <button class="icon" title="Link" aria-label="Link note" disabled="@(notePickNote.Length==0)" @onclick="LinkNote"><i class="bi bi-check2"></i></button>
+           <button type="button" class="project-icon-btn" title="Link note" aria-label="Link note" disabled="@(notePickNote.Length==0)" @onclick="LinkNote"><i class="bi bi-check2"></i></button>
        </div>}
-       @foreach(var f in files){<article><button class="filename" @onclick="()=>View(f)">@f.Name</button><small>@ChatAttachmentClassifier.FormatSize(f.Size) · @Status(f)</small>
-       @if(rename==f.Id){<input aria-label="New filename" maxlength="240" @bind="renameText"/><button class="icon" title="Save filename" aria-label="Save filename" @onclick="()=>Rename(f)"><i class="bi bi-check2"></i></button>}
-       else {<button class="icon" title="Rename file" aria-label="Rename @f.Name" @onclick="()=>{rename=f.Id;renameText=f.Name;}"><i class="bi bi-pencil"></i></button>}
-       @if(f.Mime.StartsWith("image/")){<button class="icon" title="Attach to chat" aria-label="Attach to chat" @onclick="()=>Attach(f)"><i class="bi bi-paperclip"></i></button>}
-       <button class="icon" title="Delete file" aria-label="Delete @f.Name" @onclick="()=>Delete(f)"><i class="bi bi-trash"></i></button></article>}
-       @foreach(var nl in noteLinks){<article><button class="filename" @onclick="()=>ViewNote(nl.Link)"><i class="bi bi-journal-text"></i> @nl.Link.Title</button><small>@NoteStatus(nl.Link)</small>
-       <button class="icon" title="Unlink note" aria-label="Unlink @nl.Link.Title" @onclick="()=>UnlinkNote(nl.Row)"><i class="bi bi-trash"></i></button></article>}
-       @if(files.Count==0 && noteLinks.Count==0){<p>No files in this project yet.</p>}
-       </section>}
-    @if(tab=="Instructions"){<section class="controls instructions"><textarea aria-label="Project instructions" maxlength="8000" @bind="instructions" @bind:event="oninput"></textarea><button class="icon" disabled="@(instructions==info.Instructions)" title="Save instructions" aria-label="Save instructions" @onclick="SaveInstructions"><i class="bi bi-floppy"></i></button></section>}
-    @if(tab=="Workflows"){<section class="controls"><label>Link a workflow from this device <select @bind="workflow"><option value="">Choose workflow</option>@foreach(var w in Workflows.List()){<option value="@w.Id">@w.Name</option>}</select></label> <button disabled="@(workflow.Length==0)" @onclick="Link">Link</button>
-    @foreach(var w in rows.Where(r=>r.Id.StartsWith(project+":w:") && !ProjectStore.Deleted(r))){<article><strong>@w.Name</strong><button disabled="@running" @onclick="()=>RunWorkflow(w)">Run now</button><button @onclick="()=>ViewWorkflow(w)">View definition</button><button @onclick="()=>Unlink(w)">Unlink</button></article>}
-    <a href="/tools?tab=workflows">Manage device workflows</a></section>}
+       @if(files.Count==0 && noteLinks.Count==0){
+         <div class="project-empty"><i class="bi bi-folder2" aria-hidden="true"></i><p>No files in this project yet.</p></div>
+       } else {
+         <div class="project-list">
+           @foreach(var f in files){
+             <article class="project-row">
+               <span class="project-row-icon"><i class="bi @FileIcon(f.Mime)" aria-hidden="true"></i></span>
+               <button type="button" class="project-row-title" @onclick="()=>View(f)">@f.Name</button>
+               <span class="project-row-meta">@ChatAttachmentClassifier.FormatSize(f.Size) · @Status(f)</span>
+               <div class="project-row-actions">
+                 @if(rename==f.Id){
+                   <input class="project-inline-input" aria-label="New filename" maxlength="240" @bind="renameText"/>
+                   <button type="button" class="project-icon-btn" title="Save filename" aria-label="Save filename" @onclick="()=>Rename(f)"><i class="bi bi-check2"></i></button>
+                 } else {
+                   <button type="button" class="project-icon-btn" title="Rename file" aria-label="Rename @f.Name" @onclick="()=>{rename=f.Id;renameText=f.Name;}"><i class="bi bi-pencil"></i></button>
+                 }
+                 @if(f.Mime.StartsWith("image/")){<button type="button" class="project-icon-btn" title="Attach to chat" aria-label="Attach to chat" @onclick="()=>Attach(f)"><i class="bi bi-paperclip"></i></button>}
+                 <button type="button" class="project-icon-btn danger" title="Delete file" aria-label="Delete @f.Name" @onclick="()=>Delete(f)"><i class="bi bi-trash"></i></button>
+               </div>
+             </article>
+           }
+           @foreach(var nl in noteLinks){
+             <article class="project-row">
+               <span class="project-row-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
+               <button type="button" class="project-row-title" @onclick="()=>ViewNote(nl.Link)">@nl.Link.Title</button>
+               <span class="project-row-meta">@NoteStatus(nl.Link)</span>
+               <div class="project-row-actions">
+                 <button type="button" class="project-icon-btn danger" title="Unlink note" aria-label="Unlink @nl.Link.Title" @onclick="()=>UnlinkNote(nl.Row)"><i class="bi bi-link-45deg"></i></button>
+               </div>
+             </article>
+           }
+         </div>
+       }
+       </section>
+    }
+    @if(tab=="Instructions"){
+      <section class="project-section">
+        <div class="project-section-head">
+          <div><h3>Project instructions</h3><p class="project-muted">Guidance the assistant should follow for this project.</p></div>
+          <button type="button" class="btn btn-primary btn-sm" disabled="@(instructions==info.Instructions)" @onclick="SaveInstructions"><i class="bi bi-check2"></i> Save</button>
+        </div>
+        <textarea class="project-textarea" aria-label="Project instructions" maxlength="8000" @bind="instructions" @bind:event="oninput"></textarea>
+      </section>
+    }
+
+    @if(tab=="Skills"){
+      <section class="project-section">
+        <div class="project-section-head">
+          <div><h3>Run a skill</h3><p class="project-muted">Linked skills use this project's context. Text stays in the chat; attachments save to Files.</p></div>
+        </div>
+
+        <div class="project-toolbar">
+          <label class="project-label">Link a skill
+            <select class="project-select" @bind="projectSkillLinkId">
+              <option value="">Choose a skill…</option>
+              @foreach(var s in LinkableSkillOptions){<option value="@s">@s</option>}
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary btn-sm"
+                  disabled="@(string.IsNullOrWhiteSpace(projectSkillLinkId) || projectSkillRunning)"
+                  @onclick="LinkSkill">
+            <i class="bi bi-link-45deg"></i> Link skill
+          </button>
+        </div>
+
+        @if(LinkedSkills.Count==0){
+          <div class="project-empty"><i class="bi bi-lightning-charge" aria-hidden="true"></i><p>No skills linked yet. Link one above to shorten the run list.</p></div>
+        } else {
+          <div class="project-toolbar">
+            <select class="project-select" aria-label="Linked skill" @bind="projectSkillId">
+              @foreach(var link in LinkedSkills){
+                <option value="@link.SkillId" disabled="@(!SkillAvailable(link.SkillId))">@link.Name@(SkillAvailable(link.SkillId) ? "" : " (not on this device)")</option>
+              }
+            </select>
+            <input class="project-input" @bind="projectSkillMessage" placeholder="Optional run message" />
+            <button type="button" class="btn btn-primary btn-sm"
+                    @onclick="RunProjectSkill"
+                    disabled="@(projectSkillRunning || string.IsNullOrWhiteSpace(projectSkillId) || !SkillAvailable(projectSkillId))">
+              <i class="bi bi-play-fill"></i> Run skill
+            </button>
+          </div>
+
+          <div class="project-list">
+            @foreach(var link in LinkedSkills){
+              var last = LastRunForSkill(link.SkillId);
+              <article class="project-card">
+                <span class="project-row-icon"><i class="bi bi-lightning-charge" aria-hidden="true"></i></span>
+                <div class="project-card-body">
+                  <strong>@link.Name</strong>
+                  <span class="project-muted">
+                    @(last is null
+                      ? "Not run in this project yet"
+                      : $"{last.ModelId} · {last.StartedAtUtc.ToLocalTime():g} · {(last.Success ? "OK" : "Failed")}")
+                  </span>
+                </div>
+                <div class="project-row-actions">
+                  <button type="button" class="btn btn-primary btn-sm"
+                          disabled="@(projectSkillRunning || !SkillAvailable(link.SkillId))"
+                          @onclick="() => RunLinkedSkill(link)">
+                    <i class="bi bi-play-fill"></i> Run
+                  </button>
+                  <button type="button" class="project-icon-btn danger" title="Unlink skill" aria-label="Unlink @link.Name" @onclick="() => UnlinkSkill(link)"><i class="bi bi-link-45deg"></i></button>
+                </div>
+              </article>
+            }
+          </div>
+        }
+
+        @if(projectSkillRuns.Count>0){
+          <div class="project-section-head" style="margin-top:1rem;">
+            <div><h3>Recent runs</h3></div>
+          </div>
+          <div class="project-list">
+            @foreach(var log in projectSkillRuns.Take(8)){
+              <article class="project-row">
+                <span class="project-row-icon"><i class="bi bi-lightning-charge" aria-hidden="true"></i></span>
+                <div class="project-row-body">
+                  <strong>@log.SkillName</strong>
+                  <span class="project-muted">@log.ModelId · @log.StartedAtUtc.ToLocalTime().ToString("g")</span>
+                </div>
+                <span class="cf-skill-status @(log.Success ? "is-live" : "is-failed")">@(log.Success ? "OK" : "Failed")</span>
+                <button type="button" class="project-icon-btn" title="Run again" aria-label="Run @log.SkillName again" @onclick="() => RerunProjectSkill(log)"><i class="bi bi-arrow-clockwise"></i></button>
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
+    @if(tab=="Workflows"){
+      <section class="project-section">
+        <div class="project-section-head">
+          <div><h3>Linked workflows</h3><p class="project-muted">Run a workflow here; outputs are saved to Files and Chat.</p></div>
+          <a class="btn btn-outline-secondary btn-sm" href="/tools?tab=workflows"><i class="bi bi-gear"></i> Manage workflows</a>
+        </div>
+        <div class="project-toolbar">
+          <label class="project-label">Link a workflow
+            <select class="project-select" @bind="workflow">
+              <option value="">Choose workflow</option>
+              @foreach(var w in Workflows.List()){<option value="@w.Id">@w.Name</option>}
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" disabled="@(workflow.Length==0)" @onclick="Link"><i class="bi bi-link-45deg"></i> Link workflow</button>
+        </div>
+        @if(!rows.Any(r=>r.Id.StartsWith(project+":w:") && !ProjectStore.Deleted(r))){
+          <div class="project-empty"><i class="bi bi-diagram-3" aria-hidden="true"></i><p>No workflows linked yet.</p></div>
+        } else {
+          <div class="project-list">
+            @foreach(var w in rows.Where(r=>r.Id.StartsWith(project+":w:") && !ProjectStore.Deleted(r))){
+              var link = workflowLinks.GetValueOrDefault(w.Id);
+              var doc = link?.Yaml is { } yaml ? SafeParse(yaml) : null;
+              <article class="project-card">
+                <span class="project-row-icon"><i class="bi bi-diagram-3" aria-hidden="true"></i></span>
+                <div class="project-card-body">
+                  <strong>@w.Name</strong>
+                  <span class="project-muted">@WorkflowStepSummary(doc) · @TriggerLabel(doc)</span>
+                  @if(doc?.Calendar.Project == true){<span class="cf-skill-status is-live">Calendar</span>}
+                </div>
+                <div class="project-row-actions">
+                  <button type="button" class="btn btn-primary btn-sm" disabled="@running" @onclick="()=>RunWorkflow(w)"><i class="bi bi-play-fill"></i> Run</button>
+                  <button type="button" class="project-icon-btn" title="View definition" aria-label="View definition" @onclick="()=>ViewWorkflow(w)"><i class="bi bi-code-slash"></i></button>
+                  <button type="button" class="project-icon-btn danger" title="Unlink workflow" aria-label="Unlink workflow" @onclick="()=>Unlink(w)"><i class="bi bi-link-45deg"></i></button>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
+    @if(tab=="Search"){
+      <section class="project-section">
+        <div class="project-section-head">
+          <div><h3>Search this project</h3><p class="project-muted">Searches indexed files, linked notes, and project chats.</p></div>
+        </div>
+
+        <form class="project-toolbar" @onsubmit="RunSearch" @onsubmit:preventDefault>
+          <input class="project-input" aria-label="Search project"
+                 placeholder="Search files, notes, and chats…"
+                 @bind="searchQuery" @bind:event="oninput" />
+          <button type="submit" class="btn btn-primary btn-sm"
+                  disabled="@(searchRunning || string.IsNullOrWhiteSpace(searchQuery))">
+            <i class="bi bi-search"></i> Search
+          </button>
+        </form>
+
+        @if(searchRunning){
+          <div class="project-empty"><i class="bi bi-hourglass-split" aria-hidden="true"></i><p>Searching…</p></div>
+        } else if(searchResult is not null){
+          @if((searchResult.Files.Count + searchResult.Notes.Count + searchResult.Chats.Count)==0){
+            <div class="project-empty"><i class="bi bi-search" aria-hidden="true"></i><p>No results for “@searchQuery”.</p></div>
+            @if(files.Any(f=>Status(f).Contains("Indexing", StringComparison.OrdinalIgnoreCase))){
+              <p class="project-muted" style="text-align:center;margin-top:-0.5rem;">Some files are still being indexed on this device. Try again shortly.</p>
+            }
+          } else {
+            @if(searchResult.Files.Count>0){
+              <div class="project-section-head" style="margin-top:0.5rem;"><div><h3>Files <span class="project-muted">@searchResult.Files.Count</span></h3></div></div>
+              <div class="project-list">
+                @foreach(var hit in searchResult.Files){
+                  var file = files.FirstOrDefault(f=>f.Id==hit.FileId);
+                  <article class="project-row">
+                    <span class="project-row-icon"><i class="bi @(file is null ? "bi-file-earmark" : FileIcon(file.Mime))" aria-hidden="true"></i></span>
+                    <div class="project-row-body">
+                      <button type="button" class="project-row-title" @onclick="()=>OpenFileHit(hit)">@hit.Name <span class="project-muted">p. @hit.Page</span></button>
+                      <span class="project-search-snippet">@hit.Snippet</span>
+                    </div>
+                  </article>
+                }
+              </div>
+            }
+            @if(searchResult.Notes.Count>0){
+              <div class="project-section-head" style="margin-top:0.5rem;"><div><h3>Notes <span class="project-muted">@searchResult.Notes.Count</span></h3></div></div>
+              <div class="project-list">
+                @foreach(var hit in searchResult.Notes){
+                  <article class="project-row">
+                    <span class="project-row-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
+                    <div class="project-row-body">
+                      <button type="button" class="project-row-title" @onclick="()=>OpenNoteHit(hit)">@hit.Title</button>
+                      <span class="project-search-snippet">@hit.Snippet</span>
+                    </div>
+                  </article>
+                }
+              </div>
+            }
+            @if(searchResult.Chats.Count>0){
+              <div class="project-section-head" style="margin-top:0.5rem;"><div><h3>Chats <span class="project-muted">@searchResult.Chats.Count</span></h3></div></div>
+              <div class="project-list">
+                @foreach(var hit in searchResult.Chats){
+                  <article class="project-row">
+                    <span class="project-row-icon"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
+                    <div class="project-row-body">
+                      <button type="button" class="project-row-title" @onclick="()=>OpenChatHit(hit)">@hit.Title <span class="project-muted">@hit.Role</span></button>
+                      <span class="project-search-snippet">@hit.Snippet</span>
+                    </div>
+                  </article>
+                }
+              </div>
+            }
+          }
+        } else {
+          <div class="project-empty"><i class="bi bi-search" aria-hidden="true"></i><p>Enter a query to search this project's files, notes, and chats.</p></div>
+        }
+      </section>
+    }
  }else{
-    <header><h4>Unfiled documents</h4></header><section class="controls">
-    @if(unfiled.Count==0){<p>Create a project to start a chat or add files.</p>}
-    @foreach(var d in unfiled){<article><button class="filename" @onclick="()=>ViewLegacy(d)">@d.Name</button><select aria-label="Move to project" value="" @onchange="e=>Move(d,e.Value?.ToString())"><option value="">Move to project…</option>@foreach(var p in rows.Where(r=>ProjectStore.IsProject(r.Id)&&!ProjectStore.Deleted(r))){<option value="@p.Id">@p.Name</option>}</select><button @onclick="()=>RemoveLegacy(d)">Delete</button></article>}
+    <header class="project-header">
+      <div class="project-title">
+        <span class="project-icon"><i class="bi bi-inbox" aria-hidden="true"></i></span>
+        <div class="project-title-text"><h4>Unfiled documents</h4></div>
+      </div>
+    </header>
+    <section class="project-section">
+      @if(unfiled.Count==0){<div class="project-empty"><i class="bi bi-inbox" aria-hidden="true"></i><p>Create a project to start a chat or add files.</p></div>}
+      else {<div class="project-list">
+        @foreach(var d in unfiled){
+          <article class="project-row">
+            <span class="project-row-icon"><i class="bi bi-file-earmark" aria-hidden="true"></i></span>
+            <button type="button" class="project-row-title" @onclick="()=>ViewLegacy(d)">@d.Name</button>
+            <select class="project-select" aria-label="Move to project" value="" @onchange="e=>Move(d,e.Value?.ToString())"><option value="">Move to project…</option>@foreach(var p in rows.Where(r=>ProjectStore.IsProject(r.Id)&&!ProjectStore.Deleted(r))){<option value="@p.Id">@p.Name</option>}</select>
+            <button type="button" class="project-icon-btn danger" title="Delete" aria-label="Delete @d.Name" @onclick="()=>RemoveLegacy(d)"><i class="bi bi-trash"></i></button>
+          </article>
+        }
+      </div>}
     </section>
  }
- @if(!string.IsNullOrEmpty(status)){<footer role="status">@status <button @onclick="()=>status=null" aria-label="Dismiss">✕</button></footer>}
+ @if(!string.IsNullOrEmpty(status)){<footer class="project-status" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i><span>@status</span><button type="button" class="project-icon-btn" @onclick="()=>status=null" aria-label="Dismiss"><i class="bi bi-x-lg"></i></button></footer>}
  </div>
  @if(preview!=null || draft!=null){<div class="preview">
    @if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" OnClose="ClosePreview"/>}
-   else{<header><strong>Document draft</strong><button @onclick="ClosePreview">Close</button></header><pre>@draft</pre>}
+   else{<header><strong>Document draft</strong><button type="button" class="project-icon-btn" @onclick="ClosePreview" aria-label="Close"><i class="bi bi-x-lg"></i></button></header><pre>@draft</pre>}
  </div>}
   </div>
  </main>
@@ -125,21 +429,48 @@
 @* WebKit rejects the attribute @oncancel:preventDefault writes (Invalid qualified name). *@
 <dialog @ref="dialog" class="project-dialog" aria-label="Project details">
     <form @onsubmit="SubmitDetails" @onsubmit:preventDefault>
-        <button type="button" class="icon dialog-close" aria-label="Close" title="Close" disabled="@submitting" @onclick="CancelDialog">✕</button>
+        <button type="button" class="icon dialog-close" aria-label="Close" title="Close" disabled="@submitting" @onclick="CancelDialog"><i class="bi bi-x-lg"></i></button>
         <i class="bi bi-folder dialog-folder" aria-hidden="true"></i>
         <input autofocus required maxlength="120" aria-label="Project name" placeholder="Untitled project" @bind="newName" @bind:event="oninput" />
         <textarea maxlength="2000" aria-label="Project description" placeholder="What's this project about?" @bind="description"></textarea>
-        @if(editId==null){<label class="file-picker dialog-files">＋ Add files<InputFile @key="pickerKey" multiple accept="@FileTypes" aria-label="Add project files" disabled="@submitting" OnChange="PickFiles" /></label>
+        @if(editId==null){<label class="file-picker dialog-files"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add files<InputFile @key="pickerKey" multiple accept="@FileTypes" aria-label="Add project files" disabled="@submitting" OnChange="PickFiles" /></label>
         @foreach(var file in pending){<small>@file.Name</small>}}
         @if(dialogError!=null){<small role="alert">@dialogError</small>}
-        <button class="submit-project" disabled="@(submitting || string.IsNullOrWhiteSpace(newName))">@(editId==null?"Create":"Save")</button>
+        <button class="submit-project" disabled="@(submitting || string.IsNullOrWhiteSpace(newName))"><i class="bi bi-check2" aria-hidden="true"></i> @(editId==null?"Create project":"Save")</button>
     </form>
 </dialog>
 
 @code {
     record Preview(string Name,string Mime,byte[] Bytes,int Page=1,string? Id=null,string? OpenHref=null);
-    readonly string[] tabs=["Chat","Files","Instructions","Workflows"];
+    readonly string[] tabs=["Chat","Files","Skills","Workflows","Search","Instructions"];
     List<LibraryDocument> rows=[],unfiled=[]; List<ProjectFile> files=[]; List<LocalConvo> chats=[];
+    List<string> skillOptions=[];
+    List<SkillRunLog> projectSkillRuns=[];
+    Dictionary<string, ProjectWorkflow> workflowLinks=new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string, ProjectSkillLink> skillLinks=new(StringComparer.OrdinalIgnoreCase);
+    string projectSkillId="", projectSkillLinkId="", projectSkillMessage="";
+    bool projectSkillRunning;
+    string searchQuery="";
+    ProjectSearchResult? searchResult;
+    bool searchRunning;
+
+    private List<ProjectSkillLink> LinkedSkills =>
+        skillLinks.Values.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private IEnumerable<string> LinkableSkillOptions =>
+        skillOptions.Where(name =>
+        {
+            var record = SkillStore.Get(name);
+            return record is not null &&
+                   !skillLinks.Values.Any(l =>
+                       string.Equals(l.SkillId, record.Id, StringComparison.OrdinalIgnoreCase));
+        });
+
+    private bool SkillAvailable(string skillId) => SkillStore.Get(skillId) is not null;
+
+    private SkillRunLog? LastRunForSkill(string skillId) =>
+        projectSkillRuns.FirstOrDefault(l =>
+            string.Equals(l.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
     ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow="";
     Preview? preview; ChatPage? chatView;
     string draftFormat="";
@@ -156,6 +487,8 @@
         Sync.OnProjectsChanged+=Changed;
         Sync.OnConversationsChanged+=ChatsChanged;
         SidebarState.OnChanged+=SidebarChanged;
+        RunStates.Changed+=RunStatesChanged;
+        SkillLogs.Changed+=RunLogsChanged;
         await LoadWorkspace();
     }
     void SidebarChanged()=>_=InvokeAsync(StateHasChanged);
@@ -170,6 +503,9 @@
         try
         {
             await Workflows.LoadAsync();
+            await SkillStore.LoadAsync();
+            await SkillLogs.LoadAsync();
+            skillOptions = SkillStore.List().Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             await Refresh();
             if(owner==loadedWorkspace)await Select(rows.FirstOrDefault(d=>ProjectStore.IsProject(d.Id)&&!ProjectStore.Deleted(d))?.Id);
         }
@@ -181,6 +517,16 @@
     async Task Refresh(){var owner=loadedWorkspace;if(owner==null)return;var storedRows=await Store.IndexAsync();var storedUnfiled=await Library.LoadIndexAsync();if(owner!=loadedWorkspace)return;rows=storedRows;unfiled=storedUnfiled;var id=project;if(id==null)return;
         var next=new List<ProjectFile>();foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":f:") && r.Id.Count(c=>c==':')==3 && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectFile>(d.Id) is {} f && f.Id==d.Id)next.Add(f);} if(id!=project)return;files=next;
         var links=new List<(LibraryDocument,ProjectNoteLink)>();foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":n:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectNoteLink>(d.Id) is {} l)links.Add((d,l));} if(id!=project)return;noteLinks=links;
+        var wfLinks=new Dictionary<string,ProjectWorkflow>(StringComparer.OrdinalIgnoreCase);
+        foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":w:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectWorkflow>(d.Id) is {} wl)wfLinks[d.Id]=wl;}
+        if(id!=project)return;workflowLinks=wfLinks;
+        var skLinks=new Dictionary<string,ProjectSkillLink>(StringComparer.OrdinalIgnoreCase);
+        foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":s:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectSkillLink>(d.Id) is {} sl)skLinks[d.Id]=sl;}
+        if(id!=project)return;skillLinks=skLinks;
+        if(string.IsNullOrWhiteSpace(projectSkillId) ||
+           !skillLinks.Values.Any(l=>string.Equals(l.SkillId,projectSkillId,StringComparison.OrdinalIgnoreCase)))
+            projectSkillId=LinkedSkills.FirstOrDefault()?.SkillId??"";
+        projectSkillRuns=SkillLogs.ListRecent(50).Where(l=>string.Equals(l.ProjectId,id,StringComparison.OrdinalIgnoreCase)).ToList();
         try{noteIndex=await Notes.LoadIndexAsync();}catch{noteIndex=[];}
         if(preview?.Id is {} shown && !files.Any(f=>f.Id==shown) && !noteLinks.Any(n=>n.Row.Id==shown))ClosePreview();
         foreach(var f in files)if(Complete(f) && !searchStatus.ContainsKey(f.Id) && indexing.Add(f.Id))_=Index(f);
@@ -191,7 +537,7 @@
     async Task RefreshChats(){var id=project;if(id==null){chats=[];return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;chats=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).ToList();}
     async Task Select(string? id)
     {
-        project=id;chat=null;files=[];noteLinks=[];info=null;ClosePreview();tab="Chat";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;
+        project=id;chat=null;files=[];noteLinks=[];info=null;ClosePreview();tab="Chat";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -211,6 +557,19 @@
     async Task ToggleChatPicker(){showChatPicker=!showChatPicker;if(!showChatPicker)return;var all=await Conversations.LoadIndexAsync();var linked=await Store.AllLinkedChatIdsAsync();availableChats=all.Where(c=>!ProjectStore.IsChat(c.Id)&&!linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).Take(30).ToList();}
     Task AddExistingChat(string chatId)=>Guard(async()=>{if(project==null)return;if((await Store.LinkedChatIdsAsync(project)).Contains(chatId)){status="That chat is already in this project.";return;}var linkId=project+":c:"+Guid.NewGuid().ToString("N");await Store.SaveAsync(linkId,"Linked chat",new ProjectChatLink(chatId));Sync.ScheduleProjectSync();showChatPicker=false;await RefreshChats();OpenChat(chatId);});
     Task UnlinkChat(string chatId)=>Guard(async()=>{if(project==null)return;foreach(var row in (await Store.IndexAsync()).Where(r=>r.Id.StartsWith(project+":c:")&&!ProjectStore.Deleted(r))){var l=await Store.ReadAsync<ProjectChatLink>(row.Id);if(l?.ChatId==chatId){await Store.DeleteAsync(row.Id);break;}}Sync.ScheduleProjectSync();await RefreshChats();if(chat==chatId)NewChat();});
+    Task DeleteChat(string chatId)=>Guard(async()=>{
+        var title=chats.FirstOrDefault(c=>c.Id==chatId)?.Title??"this chat";
+        if(!await JS.InvokeAsync<bool>("confirm",$"Delete {title} on all synced devices?"))return;
+        var when=await Conversations.DeleteConversationAsync(chatId);
+        Sync.ScheduleAutoSyncConvoDeleteAfterLocalDelete(chatId,when);
+        foreach(var row in (await Store.IndexAsync()).Where(r=>r.Id.Contains(":c:")&&!ProjectStore.Deleted(r))){
+            var link=await Store.ReadAsync<ProjectChatLink>(row.Id);
+            if(link?.ChatId==chatId)await Store.DeleteAsync(row.Id);
+        }
+        Sync.ScheduleProjectSync();
+        await RefreshChats();
+        if(chat==chatId)NewChat();
+    });
     const string FileTypes=".pdf,.txt,.md,.html,.htm,.docx,.png,.jpg,.jpeg,.webp,.gif";
     ElementReference dialog;
     IJSObjectReference? dialogModule;
@@ -294,9 +653,265 @@
     Task RemoveLegacy(LibraryDocument d)=>Guard(async()=>{if(await JS.InvokeAsync<bool>("confirm",$"Delete {d.Name}?")){await Library.DeleteAsync(d.Id);ClosePreview();await Refresh();}});
     Task Move(LibraryDocument d,string? id)=>Guard(async()=>{if(id==null||!rows.Any(r=>r.Id==id&&ProjectStore.IsProject(id)))return;var b=await Library.LoadBytesAsync(d.Id)??throw new IOException("Missing file bytes.");await Store.AddFileAsync(id,d.Name,d.ContentType,b,d.ConversationId,key:d.Id.PadLeft(32,'0'));await Library.DeleteAsync(d.Id);Sync.ScheduleProjectSync();await Select(id);tab="Files";});
     bool running;
-    Task RunWorkflow(LibraryDocument row)=>Guard(async()=>{running=true;try{var result=await Orchestrator.RunProjectAsync(row.Id,lifetime.Token);status=result.Success?"Workflow output saved to Files.":result.Error;await RefreshChats();await Refresh();}finally{running=false;}});
+    WorkflowRunProgress? ActiveProjectRun =>
+        project is null
+            ? null
+            : RunStates.Runs
+                .Where(r => string.Equals(r.ProjectId, project, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.State == WorkflowRunState.Running)
+                .ThenByDescending(r => r.StartedAtUtc)
+                .FirstOrDefault();
+
+    void RunStatesChanged() => _ = InvokeAsync(StateHasChanged);
+    void RunLogsChanged() => _ = InvokeAsync(() =>
+    {
+        if (project is not null)
+            projectSkillRuns = SkillLogs.ListRecent(50)
+                .Where(l => string.Equals(l.ProjectId, project, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        StateHasChanged();
+    });
+
+    private static string TabIcon(string tab) => tab switch
+    {
+        "Chat" => "bi-chat-dots",
+        "Files" => "bi-folder2",
+        "Skills" => "bi-lightning-charge",
+        "Workflows" => "bi-diagram-3",
+        "Search" => "bi-search",
+        "Instructions" => "bi-sliders",
+        _ => "bi-dot"
+    };
+
+    private static string FileIcon(string mime) => mime switch
+    {
+        "application/pdf" => "bi-file-earmark-pdf",
+        "text/markdown" or "text/plain" or "text/html" => "bi-file-earmark-text",
+        _ when mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-image",
+        _ => "bi-file-earmark"
+    };
+
+    private static WorkflowDocument? SafeParse(string yaml)
+    {
+        try { return WorkflowMarkdown.Parse(yaml); }
+        catch { return null; }
+    }
+
+    private static string WorkflowStepSummary(WorkflowDocument? doc) =>
+        doc is null ? "?" : WorkflowMarkdown.StepSummary(doc);
+
+    private static string TriggerLabel(WorkflowDocument? doc)
+    {
+        if (doc is null)
+            return "manual";
+        var type = string.IsNullOrWhiteSpace(doc.Trigger.Type) ? "manual" : doc.Trigger.Type;
+        return string.IsNullOrWhiteSpace(doc.Trigger.Expression) ? type : $"{type} · {doc.Trigger.Expression}";
+    }
+
+    Task RunProjectSkill() => RunProjectSkillById(projectSkillId, projectSkillMessage);
+
+    void RunLinkedSkill(ProjectSkillLink link)
+    {
+        projectSkillId = link.SkillId;
+        _ = RunProjectSkill();
+    }
+
+    void RerunProjectSkill(SkillRunLog log)
+    {
+        projectSkillId = log.SkillId;
+        projectSkillMessage = log.UserMessage ?? "";
+        _ = RunProjectSkillById(log.SkillId, log.UserMessage);
+    }
+
+    Task RunProjectSkillById(string skillId, string? message) => Guard(async () =>
+    {
+        if (project is null || info is null || string.IsNullOrWhiteSpace(skillId))
+            return;
+
+        projectSkillRunning = true;
+        try
+        {
+            var result = await ProjectSkillRun.RunAsync(
+                project, info.Name, skillId, message, lifetime.Token);
+            status = result.Success ? "Skill finished — see the project chat." : result.Error;
+            await RefreshChats();
+            await Refresh();
+        }
+        finally
+        {
+            projectSkillRunning = false;
+        }
+    });
+
+    Task LinkSkill() => Guard(async () =>
+    {
+        if (project is null || string.IsNullOrWhiteSpace(projectSkillLinkId))
+            return;
+
+        var skill = SkillStore.Get(projectSkillLinkId);
+        if (skill is null)
+        {
+            status = "That skill was not found.";
+            return;
+        }
+        if (skillLinks.Values.Any(l =>
+                string.Equals(l.SkillId, skill.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            status = "That skill is already linked.";
+            return;
+        }
+
+        var linkId = project + ":s:" + Guid.NewGuid().ToString("N");
+        await Store.SaveAsync(linkId, skill.Name, new ProjectSkillLink(skill.Id, skill.Name));
+        Sync.ScheduleProjectSync();
+        projectSkillLinkId = "";
+        await Refresh();
+        status = $"Linked {skill.Name}.";
+    });
+
+    Task UnlinkSkill(ProjectSkillLink link) => Guard(async () =>
+    {
+        if (project is null)
+            return;
+
+        foreach (var row in (await Store.IndexAsync())
+                     .Where(r => r.Id.StartsWith(project + ":s:") && !ProjectStore.Deleted(r)))
+        {
+            var existing = await Store.ReadAsync<ProjectSkillLink>(row.Id);
+            if (existing is not null &&
+                string.Equals(existing.SkillId, link.SkillId, StringComparison.OrdinalIgnoreCase))
+            {
+                await Store.DeleteAsync(row.Id);
+                break;
+            }
+        }
+
+        Sync.ScheduleProjectSync();
+        if (string.Equals(projectSkillId, link.SkillId, StringComparison.OrdinalIgnoreCase))
+            projectSkillId = "";
+        await Refresh();
+        status = $"Unlinked {link.Name}.";
+    });
+
+    async Task CancelProjectRun()
+    {
+        var run = ActiveProjectRun;
+        if (run is not null)
+            await RunStates.CancelAsync(run.RunId);
+    }
+
+    void DismissProjectRun()
+    {
+        var run = ActiveProjectRun;
+        if (run is not null)
+            RunStates.Dismiss(run.RunId);
+    }
+
+    void OpenProjectChat(string? conversationId)
+    {
+        if (!string.IsNullOrWhiteSpace(conversationId))
+            OpenChat(conversationId);
+    }
+
+    async Task SaveRunResult()
+    {
+        var run = ActiveProjectRun;
+        if (project is null || run is null)
+            return;
+
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"# {run.WorkflowName}");
+            sb.AppendLine();
+            sb.AppendLine($"{run.KindLabel} run · {run.StartedAtUtc.ToLocalTime():g} · {run.DurationSeconds:0.0}s");
+            if (!string.IsNullOrWhiteSpace(info?.Name))
+                sb.AppendLine($"Project: {info.Name}");
+            if (!string.IsNullOrWhiteSpace(run.ModelId))
+                sb.AppendLine($"Model: {run.ModelId}");
+            sb.AppendLine();
+            foreach (var step in run.Steps)
+            {
+                var text = step.Error ?? step.Text;
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+                sb.AppendLine($"## Step {step.Index + 1} — {step.SkillId}");
+                sb.AppendLine();
+                sb.AppendLine(text);
+                sb.AppendLine();
+            }
+            if (run.Steps.All(s => string.IsNullOrWhiteSpace(s.Error ?? s.Text)) &&
+                !string.IsNullOrWhiteSpace(run.ResultText))
+            {
+                sb.AppendLine(run.ResultText);
+            }
+
+            var slug = System.Text.RegularExpressions.Regex
+                .Replace(run.WorkflowName, @"[^\p{L}\p{N} _-]+", "")
+                .Trim()
+                .Replace(' ', '-');
+            if (slug.Length == 0)
+                slug = "run";
+            var name = $"{slug}-{DateTime.Now:yyyyMMdd-HHmm}.md";
+            var file = await Store.AddFileAsync(
+                project,
+                name,
+                "text/markdown",
+                System.Text.Encoding.UTF8.GetBytes(sb.ToString()),
+                run.ConversationId);
+            Sync.ScheduleProjectSync();
+            await Refresh();
+            status = $"Saved {file.Name} to Files.";
+        }
+        catch (Exception ex)
+        {
+            status = ex.Message;
+        }
+    }
+
+    Task RunSearch() => Guard(async () =>
+    {
+        if (project is null || string.IsNullOrWhiteSpace(searchQuery))
+            return;
+
+        searchRunning = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            searchResult = await ProjectSearch.SearchAsync(project, searchQuery.Trim(), lifetime.Token);
+        }
+        finally
+        {
+            searchRunning = false;
+        }
+    });
+
+    Task OpenFileHit(ProjectFileHit hit)
+    {
+        var file = files.FirstOrDefault(f => f.Id == hit.FileId);
+        return file is null
+            ? Task.CompletedTask
+            : View(file, hit.Page);
+    }
+
+    Task OpenNoteHit(ProjectNoteHit hit)
+    {
+        var link = noteLinks
+            .Select(n => n.Link)
+            .FirstOrDefault(l => l.NoteId == hit.NoteId && l.EntryId == hit.EntryId)
+            ?? noteLinks.Select(n => n.Link).FirstOrDefault(l => l.NoteId == hit.NoteId);
+        return link is null ? Task.CompletedTask : ViewNote(link);
+    }
+
+    void OpenChatHit(ProjectChatHit hit)
+    {
+        if (!string.IsNullOrWhiteSpace(hit.ChatId))
+            OpenChat(hit.ChatId);
+    }
+
+    Task RunWorkflow(LibraryDocument row)=>Guard(async()=>{running=true;try{var result=await Orchestrator.RunProjectAsync(row.Id,lifetime.Token);status=result.Success?"Workflow finished — see the project chat.":result.Error;await RefreshChats();await Refresh();}finally{running=false;}});
     Task Link()=>Guard(async()=>{if(project==null||Workflows.Get(workflow) is not {} w)return;await Sync.InitializeAsync();if(Sync.MyDeviceId==null)throw new InvalidOperationException("Set up this sync device before linking a workflow.");foreach(var row in rows.Where(r=>r.Id.Contains(":w:")&&!ProjectStore.Deleted(r))){var link=await Store.ReadAsync<ProjectWorkflow>(row.Id);if(link?.Id==w.Id&&link.DeviceId==Sync.MyDeviceId)throw new InvalidOperationException("This device workflow already belongs to a project.");}await Store.SaveAsync(project+":w:"+Guid.NewGuid().ToString("N"),w.Name,new ProjectWorkflow(w.Id,w.Name,w.Yaml,Sync.MyDeviceId));Sync.ScheduleProjectSync();await Refresh();});
     Task ViewWorkflow(LibraryDocument d)=>Guard(async()=>{if(await Store.ReadAsync<ProjectWorkflow>(d.Id) is {} w)preview=new(w.Name,"text/plain",System.Text.Encoding.UTF8.GetBytes(w.Yaml));});
     Task Unlink(LibraryDocument d)=>Guard(async()=>{await Store.DeleteAsync(d.Id);Sync.ScheduleProjectSync();await Refresh();});
-    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;if(dialogModule!=null)await dialogModule.DisposeAsync();}
+    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;RunStates.Changed-=RunStatesChanged;SkillLogs.Changed-=RunLogsChanged;if(dialogModule!=null)await dialogModule.DisposeAsync();}
 }

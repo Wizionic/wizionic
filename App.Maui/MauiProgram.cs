@@ -318,11 +318,19 @@ public static class MauiProgram
 		services.AddScoped<App.Shared.Services.ProjectRetrieval>();
 		services.AddScoped<App.Core.Help.IHelpAskService, App.Shared.Services.Help.HelpAskService>();
 		services.AddSingleton<App.Core.Skills.ISkillStore, App.Shared.Services.Skills.PreferencesSkillStore>();
+		services.AddSingleton<App.Core.Skills.ISkillVersionStore, App.Shared.Services.Skills.PreferencesSkillVersionStore>();
+		services.AddSingleton<App.Core.Skills.ISkillEditPolicyStore, App.Shared.Services.Skills.PreferencesSkillEditPolicyStore>();
+		services.AddSingleton<App.Core.Skills.ISkillDraftStore, App.Shared.Services.Skills.PreferencesSkillDraftStore>();
+		services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
+		services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
 		services.AddSingleton<App.Core.Skills.ISkillRunLogStore, App.Shared.Services.Skills.SkillRunLogStore>();
 		services.AddSingleton<App.Core.Skills.ISkillRunner, App.Shared.Services.Skills.SkillRunner>();
 		services.AddSingleton<App.Shared.Services.Agents.AgentFleetService>();
 		services.AddSingleton<App.Core.Workflows.IWorkflowStore, App.Shared.Services.Workflows.PreferencesWorkflowStore>();
+		services.AddSingleton<App.Core.Workflows.IWorkflowRunStateStore, App.Shared.Services.Workflows.WorkflowRunStateStore>();
 		services.AddSingleton<App.Core.Workflows.IWorkflowOrchestrator, App.Shared.Services.Workflows.WorkflowOrchestrator>();
+		services.AddScoped<App.Core.Workflows.IProjectSkillRunService, App.Shared.Services.Projects.ProjectSkillRunService>();
+		services.AddScoped<App.Shared.Services.Projects.IProjectSearchService, App.Shared.Services.Projects.ProjectSearchService>();
 		services.AddSingleton<WorkflowDueHost>();
 		services.AddSingleton<SettingsSyncStore>();
 		services.AddSingleton<ISettingsSyncStore>(sp => sp.GetRequiredService<SettingsSyncStore>());
@@ -420,6 +428,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Shared.Services.Tools.CalendarToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.NotesToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.PdfToolModule>();
+		services.AddSingleton<App.Shared.Services.Tools.SkillAuthoringToolModule>();
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<NativeToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<HomeAssistantToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<BrowserAgentToolModule>());
@@ -429,6 +438,7 @@ public static class MauiProgram
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.NotesToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.PdfToolModule>());
+		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.SkillAuthoringToolModule>());
 		services.AddSingleton<IToolProvider, CompositeToolProvider>();
 		services.AddSingleton<ChatModelCatalogService>();
 		services.AddSingleton<IChatModelCatalog>(sp => sp.GetRequiredService<ChatModelCatalogService>());

@@ -76,11 +76,19 @@ builder.Services.AddSingleton<INoteAudioStore>(_ => App.Shared.Services.NullNote
 builder.Services.AddSingleton<JsSyncPreferencesStore>();
 builder.Services.AddSingleton<ISyncPreferencesStore>(sp => sp.GetRequiredService<JsSyncPreferencesStore>());
 builder.Services.AddSingleton<App.Core.Skills.ISkillStore, App.Shared.Services.Skills.PreferencesSkillStore>();
+builder.Services.AddSingleton<App.Core.Skills.ISkillVersionStore, App.Shared.Services.Skills.PreferencesSkillVersionStore>();
+builder.Services.AddSingleton<App.Core.Skills.ISkillEditPolicyStore, App.Shared.Services.Skills.PreferencesSkillEditPolicyStore>();
+builder.Services.AddSingleton<App.Core.Skills.ISkillDraftStore, App.Shared.Services.Skills.PreferencesSkillDraftStore>();
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunLogStore, App.Shared.Services.Skills.SkillRunLogStore>();
 builder.Services.AddScoped<App.Core.Skills.ISkillRunner, App.Shared.Services.Skills.SkillRunner>();
 builder.Services.AddSingleton<App.Shared.Services.Agents.AgentFleetService>();
 builder.Services.AddSingleton<App.Core.Workflows.IWorkflowStore, App.Shared.Services.Workflows.PreferencesWorkflowStore>();
+builder.Services.AddSingleton<App.Core.Workflows.IWorkflowRunStateStore, App.Shared.Services.Workflows.WorkflowRunStateStore>();
 builder.Services.AddScoped<App.Core.Workflows.IWorkflowOrchestrator, App.Shared.Services.Workflows.WorkflowOrchestrator>();
+builder.Services.AddScoped<App.Core.Workflows.IProjectSkillRunService, App.Shared.Services.Projects.ProjectSkillRunService>();
+builder.Services.AddScoped<App.Shared.Services.Projects.IProjectSearchService, App.Shared.Services.Projects.ProjectSearchService>();
 builder.Services.AddSingleton<SettingsSyncStore>();
 builder.Services.AddSingleton<ISettingsSyncStore>(sp => sp.GetRequiredService<SettingsSyncStore>());
 builder.Services.AddSingleton<IIceServerSource, HttpIceServerSource>();
@@ -163,6 +171,7 @@ builder.Services.AddScoped<App.Shared.Services.Tools.GalleryToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.CalendarToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.NotesToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.PdfToolModule>();
+builder.Services.AddScoped<App.Shared.Services.Tools.SkillAuthoringToolModule>();
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<NativeToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CloudToolModule>());
@@ -170,6 +179,7 @@ builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.S
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.NotesToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.PdfToolModule>());
+builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.SkillAuthoringToolModule>());
 builder.Services.AddScoped<IToolProvider, CompositeToolProvider>();
 
 var host = builder.Build();

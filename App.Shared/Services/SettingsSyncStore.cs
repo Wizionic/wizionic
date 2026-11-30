@@ -342,7 +342,8 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (_skills is null) return null;
         await _skills.LoadAsync(ct);
         var list = _skills.List()
-            .Select(s => new SkillSyncDto(s.Id, s.Name, s.Markdown, s.Enabled, s.UpdatedAtUtc))
+            .Select(s => new SkillSyncDto(
+                s.Id, s.Name, s.Markdown, s.Enabled, s.UpdatedAtUtc, s.EditPolicy, s.LiveRevision))
             .ToList();
         return JsonSerializer.Serialize(list, JsonOpts);
     }
@@ -360,7 +361,9 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
                 Name = s.Name ?? "",
                 Markdown = s.Markdown!,
                 Enabled = s.Enabled,
-                UpdatedAtUtc = s.UpdatedAtUtc ?? DateTimeOffset.UtcNow
+                UpdatedAtUtc = s.UpdatedAtUtc ?? DateTimeOffset.UtcNow,
+                EditPolicy = SkillEditPolicy.NormalizeLegacy(s.EditPolicy),
+                LiveRevision = s.LiveRevision
             })
             .ToList();
         await _skills.ReplaceAllAsync(records, ct);
@@ -649,5 +652,7 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         string? Name,
         string? Markdown,
         bool Enabled,
-        DateTimeOffset? UpdatedAtUtc);
+        DateTimeOffset? UpdatedAtUtc,
+        string? EditPolicy = null,
+        int LiveRevision = 0);
 }

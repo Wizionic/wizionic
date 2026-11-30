@@ -1,0 +1,228 @@
+@using App.Core.Skills
+@using App.Core.Workflows
+
+@if (Run is not null)
+{
+    <section class="workflow-run-panel @(expanded ? "is-expanded" : "is-collapsed")" aria-live="polite">
+        <div class="workflow-run-head">
+            <div class="workflow-run-title">
+                <span class="workflow-run-kind">@Run.KindLabel</span>
+                <strong>@Run.WorkflowName</strong>
+                <span class="cf-skill-status @StatusClass">@StatusLabel</span>
+                @if (!string.IsNullOrWhiteSpace(Run.ProjectName))
+                {
+                    <span class="cf-tool-by">@Run.ProjectName</span>
+                }
+            </div>
+            <div class="workflow-run-meta">
+                @if (Run.StepCount > 0)
+                {
+                    <span>Step @(Math.Clamp(Run.CurrentIndex + 1, 1, Run.StepCount)) of @Run.StepCount</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Run.ModelId))
+                {
+                    <span>@Run.ModelId</span>
+                }
+                <span>@Run.DurationSeconds.ToString("0.0")s</span>
+            </div>
+            <div class="workflow-run-actions">
+                <button type="button" class="workflow-run-icon-btn" title="@(expanded ? "Hide details" : "Show details")"
+                        aria-label="@(expanded ? "Hide details" : "Show details")"
+                        aria-expanded="@expanded"
+                        @onclick="ToggleExpanded">
+                    <i class="bi @(expanded ? "bi-chevron-up" : "bi-chevron-down")" aria-hidden="true"></i>
+                </button>
+                @if (!Run.IsTerminal && OnCancel.HasDelegate)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OnCancel.InvokeAsync()">
+                        Cancel
+                    </button>
+                }
+                @if (Run.IsTerminal && OnClose.HasDelegate)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OnClose.InvokeAsync()">
+                        Dismiss
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="workflow-run-progress" role="progressbar"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+            <div style="width:@(Percent)%"></div>
+        </div>
+
+        @if (expanded)
+        {
+            <div class="workflow-run-detail">
+                <div class="workflow-run-steps">
+                    @foreach (var step in Run.Steps)
+                    {
+                        <div class="workflow-run-step @StepClass(step.State)">
+                            <i class="bi @StepIcon(step.State)" aria-hidden="true"></i>
+                            <div class="workflow-run-step-body">
+                                <div class="workflow-run-step-title">
+                                    <span>Step @(step.Index + 1)</span>
+                                    <code>@step.SkillId</code>
+                                    @if (step.DurationSeconds > 0)
+                                    {
+                                        <span class="text-muted">@step.DurationSeconds.ToString("0.0")s</span>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(step.Error))
+                                {
+                                    <div class="workflow-run-step-text cf-dialog-error">@step.Error</div>
+                                }
+                                else if (!string.IsNullOrWhiteSpace(step.Text))
+                                {
+                                    <div class="workflow-run-step-text">@Trim(step.Text)</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (Run.CurrentSteps.Count > 0)
+                {
+                    <div class="workflow-run-current">
+                        <SkillStepList Steps="Run.CurrentSteps" />
+                    </div>
+                }
+                else if (!Run.IsTerminal && Run.State == WorkflowRunState.Running)
+                {
+                    <p class="text-muted" style="font-size:0.8rem;margin:0.45rem 0 0;">Waiting for the first tool step…</p>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(Run.PartialText))
+                {
+                    <div class="workflow-run-partial">@Run.PartialText</div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(Run.LogLine))
+                {
+                    <details class="workflow-run-log">
+                        <summary>Live log</summary>
+                        <div>@Run.LogLine</div>
+                    </details>
+                }
+
+                @if (Run.IsTerminal)
+                {
+                    @if (!string.IsNullOrWhiteSpace(Run.Error))
+                    {
+                        <div class="cf-dialog-error" style="margin-top:0.55rem;">@Run.Error</div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(Run.ResultText))
+                    {
+                        <details class="workflow-run-result" open>
+                            <summary>Result</summary>
+                            <div>@Run.ResultText</div>
+                        </details>
+                    }
+                    <div class="workflow-run-result-actions">
+                        @if (OnSaveResult.HasDelegate &&
+                             (!string.IsNullOrWhiteSpace(Run.ResultText) ||
+                              Run.Steps.Any(s => !string.IsNullOrWhiteSpace(s.Text))))
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OnSaveResult.InvokeAsync()">
+                                <i class="bi bi-download" aria-hidden="true"></i> Save result
+                            </button>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(Run.ProjectId) &&
+                             !string.IsNullOrWhiteSpace(Run.ConversationId) &&
+                             OnOpenProjectChat.HasDelegate)
+                        {
+                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                    @onclick="() => OnOpenProjectChat.InvokeAsync(Run.ConversationId)">
+                                Open project chat
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public WorkflowRunProgress? Run { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaveResult { get; set; }
+    [Parameter] public EventCallback<string?> OnOpenProjectChat { get; set; }
+
+    private bool expanded = true;
+    private string? _lastState;
+
+    protected override void OnParametersSet()
+    {
+        if (Run is null)
+            return;
+
+        if (_lastState is null)
+        {
+            expanded = !Run.IsTerminal;
+        }
+        else if (!string.Equals(_lastState, Run.State, StringComparison.OrdinalIgnoreCase))
+        {
+            // Start expanded; collapse when the run finishes. The user can reopen it.
+            expanded = !Run.IsTerminal;
+        }
+
+        _lastState = Run.State;
+    }
+
+    private void ToggleExpanded() => expanded = !expanded;
+
+    private int Percent =>
+        Run is null
+            ? 0
+            : Run.IsTerminal
+                ? 100
+                : Run.StepCount == 0 || Run.CurrentIndex < 0
+                    ? 0
+                    : (int)Math.Clamp(((Run.CurrentIndex + 1) * 100.0) / Run.StepCount, 0, 100);
+
+    private string StatusLabel => Run?.State switch
+    {
+        WorkflowRunState.Succeeded => "Completed",
+        WorkflowRunState.Partial => "Partial",
+        WorkflowRunState.Failed => "Failed",
+        WorkflowRunState.Canceled => "Canceled",
+        WorkflowRunState.Running => "Running",
+        _ => "Queued"
+    };
+
+    private string StatusClass => Run?.State switch
+    {
+        WorkflowRunState.Succeeded => "is-live",
+        WorkflowRunState.Partial => "is-pending",
+        WorkflowRunState.Failed => "is-failed",
+        WorkflowRunState.Canceled => "",
+        WorkflowRunState.Running => "is-running",
+        _ => ""
+    };
+
+    private static string StepClass(string state) => state switch
+    {
+        WorkflowRunState.Succeeded => "is-ok",
+        WorkflowRunState.Failed => "is-failed",
+        WorkflowRunState.Running => "is-running",
+        WorkflowRunState.Skipped => "is-skipped",
+        WorkflowRunState.Canceled => "is-skipped",
+        _ => "is-queued"
+    };
+
+    private static string StepIcon(string state) => state switch
+    {
+        WorkflowRunState.Succeeded => "bi-check-circle-fill",
+        WorkflowRunState.Failed => "bi-x-circle-fill",
+        WorkflowRunState.Running => "bi-arrow-repeat",
+        WorkflowRunState.Skipped => "bi-dash-circle",
+        WorkflowRunState.Canceled => "bi-x-circle",
+        _ => "bi-circle"
+    };
+
+    private static string Trim(string value) =>
+        value.Length <= 320 ? value : value[..320] + "…";
+}
