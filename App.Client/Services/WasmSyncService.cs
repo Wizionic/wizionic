@@ -34,6 +34,7 @@ public class WasmSyncService : ISyncService, IWebRtcTransportCallbacks
     private readonly IAuthService _auth;
     private readonly IConversationStore _conversationStore;
     private readonly INoteStore _noteStore;
+    private readonly INoteImageBlobStore _noteImageBlobs;
     private readonly IGalleryStore _galleryStore;
     private readonly IStorageQuotaService _storageQuota;
     private readonly ChatModelCatalogService _modelCatalog;
@@ -150,6 +151,7 @@ public class WasmSyncService : ISyncService, IWebRtcTransportCallbacks
         IAuthService auth,
         IConversationStore conversationStore,
         INoteStore noteStore,
+        INoteImageBlobStore noteImageBlobs,
         IGalleryStore galleryStore,
         ICalendarStore calendarStore,
         ProjectStore projects,
@@ -165,6 +167,7 @@ public class WasmSyncService : ISyncService, IWebRtcTransportCallbacks
         _auth = auth;
         _conversationStore = conversationStore;
         _noteStore = noteStore;
+        _noteImageBlobs = noteImageBlobs;
         _galleryStore = galleryStore;
         _modelCatalog = modelCatalog;
         _keyStore = keyStore;
@@ -187,7 +190,8 @@ public class WasmSyncService : ISyncService, IWebRtcTransportCallbacks
             settingsStore: _settingsSync,
             galleryStore: _galleryStore,
             storageQuota: null,
-            calendarStore: calendarStore, projects: projects);
+            calendarStore: calendarStore, projects: projects,
+            noteImageBlobs: _noteImageBlobs);
         _coordinator.OnProjectsChanged += () => OnProjectsChanged?.Invoke();
 
         _coordinator.OnConversationsChanged += () => OnConversationsChanged?.Invoke();

@@ -913,7 +913,8 @@ public sealed class MauiSyncService : ISyncService, IWebRtcTransportCallbacks
             settingsStore: _settingsSync,
             galleryStore: sp.GetRequiredService<IGalleryStore>(),
             storageQuota: sp.GetService<IStorageQuotaService>(),
-            calendarStore: sp.GetRequiredService<ICalendarStore>(), projects: sp.GetRequiredService<ProjectStore>());
+            calendarStore: sp.GetRequiredService<ICalendarStore>(), projects: sp.GetRequiredService<ProjectStore>(),
+            noteImageBlobs: sp.GetRequiredService<INoteImageBlobStore>());
         _coordinator.OnProjectsChanged += () => RaiseOnUi(OnProjectsChanged);
 
         _coordinator.OnConversationsChanged += () => RaiseOnUi(OnConversationsChanged);

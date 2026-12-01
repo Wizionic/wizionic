@@ -14,6 +14,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     private readonly IWebRtcTransport _webrtc;
     private readonly IConversationStore _conversationStore;
     private readonly INoteStore _noteStore;
+    private readonly INoteImageBlobStore? _noteImageBlobs;
     private readonly IGalleryStore? _galleryStore;
     private readonly ICalendarStore? _calendarStore;
     private readonly IStorageQuotaService? _storageQuota;
@@ -38,7 +39,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         ISettingsSyncStore? settingsStore = null,
         IGalleryStore? galleryStore = null,
         IStorageQuotaService? storageQuota = null,
-        ICalendarStore? calendarStore = null, ProjectStore? projects = null)
+        ICalendarStore? calendarStore = null, ProjectStore? projects = null,
+        INoteImageBlobStore? noteImageBlobs = null)
     {
         _webrtc = webrtc;
         _conversationStore = conversationStore;
@@ -46,6 +48,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         _galleryStore = galleryStore;
         _calendarStore = calendarStore;
         _projects = projects;
+        _noteImageBlobs = noteImageBlobs;
         _storageQuota = storageQuota;
         _prefs = prefs;
         _sendSignalingAsync = sendSignalingAsync;
@@ -505,24 +508,31 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         var json = JsonSerializer.Serialize(payload with { Entries = outgoing, Inventory = inventory }, SyncJson.Options);
         var wire = NoteWire.Wrap(json, compress);
 
-        var (textBytes, attachmentBytes, images) = MeasureNoteEntries(outgoing);
+        var (textBytes, attachmentBytes, images, inlineImages, inlineBytes) = MeasureNoteEntries(outgoing);
         var rawBytes = System.Text.Encoding.UTF8.GetByteCount(json);
         var wireBytes = System.Text.Encoding.UTF8.GetByteCount(wire);
         SyncDebugLog.Info(
             $"note {ShortNoteId(payload.NoteId)} {(partial ? "delta" : "full")}: " +
             $"{outgoing.Count}/{payload.Entries.Count} entry(ies), {wireBytes:N0} B on wire" +
             (wireBytes < rawBytes ? $" (brotli from {rawBytes:N0} B)" : "") +
-            $"; text {textBytes:N0} B, images {images} / {attachmentBytes:N0} B");
+            $"; text {textBytes:N0} B, attachments {images} / {attachmentBytes:N0} B, " +
+            $"inline images {inlineImages} / {inlineBytes:N0} B");
         return wire;
     }
 
-    private static (long Text, long Attachments, int Images) MeasureNoteEntries(IEnumerable<ChatMessage> entries)
+    private static (long Text, long Attachments, int Images, int InlineImages, long InlineBytes) MeasureNoteEntries(
+        IEnumerable<ChatMessage> entries)
     {
-        long text = 0, attachments = 0;
+        long text = 0, attachments = 0, inlineBytes = 0;
         var images = 0;
+        var inlineImages = 0;
         foreach (var entry in entries)
         {
             text += System.Text.Encoding.UTF8.GetByteCount(entry.Content ?? "");
+            var inline = NoteImageBlobCodec.CountInline(entry.Content);
+            inlineImages += inline.Count;
+            inlineBytes += inline.Bytes;
+
             if (entry.Attachments is not { Count: > 0 }) continue;
             foreach (var attachment in entry.Attachments)
             {
@@ -531,7 +541,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                     images++;
             }
         }
-        return (text, attachments, images);
+        return (text, attachments, images, inlineImages, inlineBytes);
     }
 
     private Dictionary<string, string>? GetNoteBaseline(string noteId)
@@ -1025,6 +1035,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         SyncItemKind.Conversation => $"c:{itemId}",
         SyncItemKind.Project => $"project:{itemId}",
         SyncItemKind.Note => $"note-v3:{itemId}",
+        SyncItemKind.NoteBlob => $"nb:{itemId}",
         SyncItemKind.Album => $"g:{itemId}",
         SyncItemKind.AlbumImage => $"gi:{itemId}",
         SyncItemKind.Calendar => $"cal:{itemId}",
@@ -1048,6 +1059,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         SyncItemKind.BookmarkFolder => "folder",
         SyncItemKind.SidebarApp => "app",
         SyncItemKind.Settings => "settings",
+        SyncItemKind.NoteBlob => "note-blob",
         _ => "item"
     };
 
@@ -1063,6 +1075,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         SyncItemKind.BookmarkFolder => "app-folder-sync",
         SyncItemKind.SidebarApp => "wizionic-app-sync",
         SyncItemKind.Settings => "app-settings-sync",
+        SyncItemKind.NoteBlob => "app-note-blob-sync",
         _ => "app-sync"
     };
 
@@ -1093,6 +1106,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         SyncItemKind.BookmarkFolder => "folder-sync-data",
         SyncItemKind.SidebarApp => "app-sync-data",
         SyncItemKind.Settings => "settings-sync-data",
+        SyncItemKind.NoteBlob => "note-blob-sync-data",
         _ => "sync-data"
     };
 
@@ -2867,6 +2881,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             SyncItemKind.BookmarkFolder => "folder-sync-chunk",
             SyncItemKind.SidebarApp => "app-sync-chunk",
             SyncItemKind.Settings => "settings-sync-chunk",
+            SyncItemKind.NoteBlob => "note-blob-sync-chunk",
             _ => "sync-chunk"
         };
 
@@ -2892,7 +2907,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 chunkIndex: i,
                 chunkCount: chunkCount,
                 chunkData: slice,
-                itemId: kind is SyncItemKind.Project or SyncItemKind.Album or SyncItemKind.AlbumImage or SyncItemKind.Bookmark or SyncItemKind.BookmarkFolder or SyncItemKind.SidebarApp or SyncItemKind.Settings
+                itemId: kind is SyncItemKind.Project or SyncItemKind.Album or SyncItemKind.AlbumImage or SyncItemKind.Bookmark or SyncItemKind.BookmarkFolder or SyncItemKind.SidebarApp or SyncItemKind.Settings or SyncItemKind.NoteBlob
                     ? itemId
                     : null);
 
@@ -3386,6 +3401,47 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             else if (msg.type == "note-sync-ack" && msg.noteId != null)
             {
                 await HandleNoteAckAsync(msg, peerId, false);
+            }
+            else if ((msg.type == "note-blob-sync-data" || msg.type == "note-blob-sync-chunk")
+                     && (msg.content != null || msg.itemId != null))
+            {
+                var contentJson = msg.content;
+                if (msg.type == "note-blob-sync-chunk")
+                {
+                    if (msg.itemId == null
+                        || !TryAddChunk(peerId, msg.itemId, SyncItemKind.NoteBlob, msg.chunkIndex, msg.chunkCount, msg.chunkData, out contentJson))
+                        return;
+                }
+
+                if (contentJson == null || _noteImageBlobs is null)
+                    return;
+
+                NoteImageBlob? blob;
+                try
+                {
+                    blob = JsonSerializer.Deserialize<NoteImageBlob>(contentJson);
+                }
+                catch
+                {
+                    return;
+                }
+
+                if (blob is null || string.IsNullOrEmpty(blob.Hash) || string.IsNullOrEmpty(blob.DataBase64))
+                    return;
+
+                await _noteImageBlobs.PutAsync(blob);
+                var blobAck = new DataChannelMessage("note-blob-ack", itemId: blob.Hash);
+                await _webrtc.SendDataAsync(peerId, SerializeDataChannelMessage(blobAck));
+                Raise(OnNotesChanged);
+                SyncDebugLog.Info($"Stored note image {blob.Hash[..Math.Min(8, blob.Hash.Length)]} from {peerId} ({blob.Size:N0} B)");
+            }
+            else if (msg.type == "note-blob-ack" && msg.itemId != null)
+            {
+                await TryAdvanceOnMatchingAckAsync("note-blob-ack", msg.itemId, peerId);
+            }
+            else if (msg.type == "note-blob-request" && msg.content != null)
+            {
+                await HandleNoteBlobRequestAsync(peerId, msg.content);
             }
             else if ((msg.type == "album-sync-data" || msg.type == "album-sync-chunk")
                      && (msg.content != null || msg.itemId != null))
@@ -4228,6 +4284,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             Raise(OnNoteSyncPayloadReceived, payload.NoteId, json, peer);
             Raise(OnNotesChanged);
         }
+        await RequestMissingNoteBlobsAsync(peer, payload);
         return result;
     }
 
@@ -4237,6 +4294,72 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             requestRevision: request, storedRevision: stored);
         await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(ack));
     }
+
+    /// <summary>
+    /// After merging a note, ask the sender for any referenced image we do not hold yet.
+    /// Images travel once per device and only when missing.
+    /// </summary>
+    private async Task RequestMissingNoteBlobsAsync(string peer, NoteSyncPayload payload)
+    {
+        if (_noteImageBlobs is null)
+            return;
+
+        var missing = new List<string>();
+        foreach (var entry in payload.Entries)
+        {
+            foreach (var hash in NoteImageBlobCodec.ReferencedHashes(entry.Content))
+            {
+                if (!await _noteImageBlobs.HasAsync(hash))
+                    missing.Add(hash);
+            }
+        }
+
+        if (missing.Count == 0)
+            return;
+
+        var hashes = missing.Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
+        SyncDebugLog.Info($"Requesting {hashes.Count} note image(s) for {ShortNoteId(payload.NoteId)} from {peer}");
+        var request = new NoteBlobRequest(payload.NoteId, hashes);
+        var msg = new DataChannelMessage("note-blob-request", content: JsonSerializer.Serialize(request));
+        await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(msg));
+    }
+
+    private async Task HandleNoteBlobRequestAsync(string peer, string json)
+    {
+        if (_noteImageBlobs is null)
+            return;
+
+        NoteBlobRequest? request;
+        try
+        {
+            request = JsonSerializer.Deserialize<NoteBlobRequest>(json);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (request?.Hashes is not { Count: > 0 })
+            return;
+
+        foreach (var hash in request.Hashes.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var blob = await _noteImageBlobs.GetAsync(hash);
+            if (blob is null)
+                continue;
+
+            var item = new SyncQueueItem
+            {
+                Kind = SyncItemKind.NoteBlob,
+                ItemId = blob.Hash,
+                DataJson = JsonSerializer.Serialize(blob),
+                ContentFingerprint = blob.Hash
+            };
+            await EnqueueSyncAsync(peer, item);
+        }
+    }
+
+    private sealed record NoteBlobRequest(string NoteId, List<string> Hashes);
 
     /// <summary>
     /// After merging, send the sender only the entries they did not have. The sender's

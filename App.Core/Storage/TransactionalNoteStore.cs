@@ -23,8 +23,9 @@ public sealed record NoteHeader(string Key, string Id, string Namespace, string 
 public sealed record NoteSnapshot(NoteHeader? Meta, string? Content);
 public sealed record NotebookDraft(string Session, ChatMessage Original, string Html);
 
-public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService crypto) : INoteStore
+public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService crypto, INoteImageBlobStore? blobs) : INoteStore
 {
+    private readonly INoteImageBlobStore? _blobs = blobs;
     private const string Verified = "v3:";
     protected abstract Task<List<NoteHeader>> HeadersAsync(string ns, CancellationToken ct);
     protected abstract Task<NoteSnapshot> ReadAsync(string key, CancellationToken ct);
@@ -210,6 +211,8 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
         var ns = Namespace;
         var key = Key(ns, id);
         var incoming = mutation.Entries == null ? null : NoteSyncMerger.Normalize(mutation.Entries);
+        if (incoming is not null && incoming.Count > 0)
+            incoming = await ExtractInlineImagesAsync(incoming, ct);
         var now = DateTime.UtcNow;
         for (var attempt = 0; ; attempt++)
         {
@@ -285,6 +288,33 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
             return new(changed, fp, Payload(next, entries));
         }
     }
+    /// <summary>
+    /// Moves pasted screenshots out of the entry body into the blob store, leaving a short
+    /// hash reference. Runs before merging so the compact form is what gets compared and sent.
+    /// </summary>
+    private async Task<List<ChatMessage>> ExtractInlineImagesAsync(List<ChatMessage> entries, CancellationToken ct)
+    {
+        if (_blobs is null)
+            return entries;
+
+        List<ChatMessage>? rewritten = null;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var content = entry.Content;
+            if (string.IsNullOrEmpty(content) || content.IndexOf("data:image/", StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+
+            var compact = await NoteImageBlobCodec.ExtractAsync(content, _blobs, ct);
+            if (string.Equals(compact, content, StringComparison.Ordinal))
+                continue;
+
+            rewritten ??= entries.ToList();
+            rewritten[i] = entry with { Content = compact };
+        }
+        return rewritten ?? entries;
+    }
+
     private static string Bookkeeping(IEnumerable<ChatMessage> entries) =>
         string.Join(";", entries.Select(e =>
             $"{e.ItemId}|{e.NotePosition}|{e.NotePositionClock}|{(e.NoteAncestors is { Count: > 0 } a ? string.Join(",", a) : "")}"));

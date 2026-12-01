@@ -291,6 +291,8 @@ public static class MauiProgram
 		services.AddSingleton<SqliteHistoryDatabase>();
 		services.AddScoped<SqliteConversationStore>();
 		services.AddScoped<IConversationStore>(sp => sp.GetRequiredService<SqliteConversationStore>());
+		services.AddScoped<SqliteNoteImageBlobStore>();
+		services.AddScoped<INoteImageBlobStore>(sp => sp.GetRequiredService<SqliteNoteImageBlobStore>());
 		services.AddScoped<SqliteNoteStore>();
 		services.AddScoped<INoteStore>(sp => sp.GetRequiredService<SqliteNoteStore>());
 		services.AddScoped<SqliteGalleryStore>();

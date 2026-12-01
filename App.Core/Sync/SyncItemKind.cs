@@ -18,5 +18,7 @@ public enum SyncItemKind
     Calendar = 8,
     /// <summary>Single calendar event create/update/delete.</summary>
     CalendarEvent = 9,
-    Project = 10
+    Project = 10,
+    /// <summary>One note image, content-addressed by SHA-256; <see cref="SyncQueueItem.ItemId"/> is the hash.</summary>
+    NoteBlob = 11
 }

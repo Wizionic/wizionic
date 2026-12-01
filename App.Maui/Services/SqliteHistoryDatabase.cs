@@ -88,6 +88,13 @@ public sealed partial class SqliteHistoryDatabase
                 content TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS note_image_blobs (
+                hash TEXT PRIMARY KEY NOT NULL,
+                content_type TEXT NOT NULL,
+                data_base64 TEXT NOT NULL,
+                size INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE TABLE IF NOT EXISTS album_meta (
                 storage_key TEXT PRIMARY KEY NOT NULL,
                 id TEXT NOT NULL,
@@ -634,6 +641,36 @@ public sealed partial class SqliteHistoryDatabase
         var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM note_content WHERE storage_key = $key";
         cmd.Parameters.AddWithValue("$key", storageKey);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<App.Core.Storage.NoteImageBlob?> GetNoteImageBlobAsync(string hash, CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT content_type, data_base64, size FROM note_image_blobs WHERE hash = $hash";
+        cmd.Parameters.AddWithValue("$hash", hash);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            return null;
+        return new App.Core.Storage.NoteImageBlob(hash, reader.GetString(0), reader.GetString(1), reader.GetInt64(2));
+    }
+
+    public async Task PutNoteImageBlobAsync(App.Core.Storage.NoteImageBlob blob, CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO note_image_blobs (hash, content_type, data_base64, size)
+            VALUES ($hash, $type, $data, $size)
+            ON CONFLICT(hash) DO NOTHING;
+            """;
+        cmd.Parameters.AddWithValue("$hash", blob.Hash);
+        cmd.Parameters.AddWithValue("$type", blob.ContentType);
+        cmd.Parameters.AddWithValue("$data", blob.DataBase64);
+        cmd.Parameters.AddWithValue("$size", blob.Size);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

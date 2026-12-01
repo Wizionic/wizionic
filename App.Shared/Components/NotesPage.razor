@@ -11,6 +11,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject INoteStore NoteStore
+@inject INoteImageBlobStore NoteBlobs
 @inject IAuthService AuthService
 @inject INotesSyncBridge SyncBridge
 @inject ISidebarState SidebarState
@@ -308,14 +309,14 @@
                                         {
                                             <div class="ql-snow note-quill-display">
                                                 <div class="ql-editor">
-                                                    @((MarkupString)msg.Content)
+                                                    @((MarkupString)ResolveBlobs(msg.Content))
                                                 </div>
                                             </div>
                                         }
                                         else
                                         {
                                             <div class="chat-markdown note-entry-body">
-                                                @((MarkupString)NoteContentFormatter.ToDisplayHtml(msg.Content, msg.ContentFormat))
+                                                @((MarkupString)NoteContentFormatter.ToDisplayHtml(ResolveBlobs(msg.Content), msg.ContentFormat))
                                             </div>
                                         }
 
@@ -532,6 +533,7 @@
     private List<ChatMessage> _loadedEntries = [];
     private List<NotebookDraft> _recoveredDrafts = [];
     private Dictionary<string, List<NoteConflict>> _conflicts = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string> _blobDataUrls = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _archivedCopyScans = new(StringComparer.OrdinalIgnoreCase);
     private string? _earlierEntryId;
     private NoteConflict? _earlierVersion;
@@ -694,6 +696,11 @@
             if (meta == null) { Display([]); _displayedFingerprint = null; }
             else await LoadNote(id);
         }
+        else if (id != null && editingMessageIndex == null)
+        {
+            // Fingerprint unchanged (or still loading): pick up images that arrived by sync.
+            await LoadBlobsAsync(currentNoteMessages);
+        }
         StateHasChanged();
     }
 
@@ -839,6 +846,40 @@
         if (commit.Changed) SyncBridge.ScheduleAutoSyncNoteAfterLocalSave(id, commit.Payload!.Title);
         await NoteStore.ClearDraftAsync(id, draft.Session);
         if (id == activeNoteId && editingMessageIndex == null) await LoadNote(id);
+    }
+
+    /// <summary>Puts stored image data back into entry HTML for display and editing.</summary>
+    private string ResolveBlobs(string? html) => NoteImageBlobCodec.Inline(html, _blobDataUrls);
+
+    /// <summary>Loads the local data URLs for every image referenced by these entries.</summary>
+    private async Task LoadBlobsAsync(IEnumerable<ChatMessage> entries)
+    {
+        var hashes = entries
+            .SelectMany(e => NoteImageBlobCodec.ReferencedHashes(e.Content))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (hashes.Count == 0)
+        {
+            if (_blobDataUrls.Count > 0)
+                _blobDataUrls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return;
+        }
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hash in hashes)
+        {
+            if (_blobDataUrls.TryGetValue(hash, out var cached))
+            {
+                map[hash] = cached;
+                continue;
+            }
+
+            var blob = await NoteBlobs.GetAsync(hash);
+            if (blob is not null)
+                map[hash] = NoteImageBlobCodec.DataUrl(blob);
+        }
+        _blobDataUrls = map;
     }
 
     /// <summary>Last-modified is what matters; creation time is secondary.</summary>
@@ -1078,7 +1119,7 @@
         editingMessageIndex = index;
         _draftSession = Guid.NewGuid().ToString("N");
         _hasCheckpoint = false;
-        editingInitialHtml = NoteContentFormatter.ToEditorHtml(msg.Content, msg.ContentFormat);
+        editingInitialHtml = ResolveBlobs(NoteContentFormatter.ToEditorHtml(msg.Content, msg.ContentFormat));
         _editBaselineHtml = editingInitialHtml;
         _activeEditDraftHtml = editingInitialHtml;
         _editBaselineCaptured = false;
@@ -1327,6 +1368,7 @@
         currentNoteMessages = new List<ChatMessage> { firstEntry };
         await PersistLastNotebookIdAsync(id);
         var created = await NoteStore.CommitAsync(id, new(title, currentNoteMessages, DateTime.UtcNow.Ticks));
+        await LoadBlobsAsync(created.Payload!.Entries);
         Display(created.Payload!.Entries);
         _recoveredDrafts = [];
         notes = await NoteStore.LoadIndexAsync();
@@ -1492,6 +1534,8 @@
         var drafts = await NoteStore.LoadDraftsAsync(id);
         var conflicts = await NoteStore.LoadConflictsAsync(id);
         if (generation != _loadGeneration || id != activeNoteId || editingMessageIndex != null) return;
+        await LoadBlobsAsync(entries);
+        if (generation != _loadGeneration || id != activeNoteId || editingMessageIndex != null) return;
         Display(entries);
         _recoveredDrafts = drafts;
         _conflicts = conflicts
@@ -1652,6 +1696,7 @@
         if (id != activeNoteId) return;
         if (editingMessageIndex == null)
         {
+            await LoadBlobsAsync(commit.Payload!.Entries);
             Display(commit.Payload!.Entries);
         }
         else
@@ -1931,7 +1976,7 @@
                 sb.Append(" &middot; via " + EncodeHtml(entry.ModelUsed));
             sb.AppendLine("</div>");
 
-            var html = entry.Content;
+            var html = ResolveBlobs(entry.Content);
             var contentFormat = entry.ContentFormat;
             if (!string.IsNullOrWhiteSpace(html) && !NoteContentFormatter.IsHtml(contentFormat))
             {
@@ -1990,7 +2035,7 @@
                     sb.Append(" &middot; via " + EncodeHtml(entry.ModelUsed));
                 sb.AppendLine("</div>");
 
-                var html = entry.Content;
+                var html = ResolveBlobs(entry.Content);
                 var contentFormat = entry.ContentFormat;
                 if (!string.IsNullOrWhiteSpace(html) && !NoteContentFormatter.IsHtml(contentFormat))
                 {
