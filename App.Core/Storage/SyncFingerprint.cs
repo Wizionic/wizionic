@@ -93,6 +93,11 @@ public static class SyncFingerprint
         return Compute(sb.ToString());
     }
 
+    /// <summary>
+    /// Album meta fingerprint. Image references are deliberately excluded: the receiver
+    /// persists title/protection only, so hashing the image list made every album look
+    /// out of date forever. Membership and image bytes travel as their own manifest items.
+    /// </summary>
     public static string ForAlbumMeta(
         string albumId,
         string title,
@@ -100,7 +105,7 @@ public static class SyncFingerprint
         bool isPasswordProtected = false,
         long protectionChangedTicks = 0) =>
         Compute(GalleryAlbumMetaPayload.Serialize(
-            albumId, title, imageRefs, isPasswordProtected, protectionChangedTicks));
+            albumId, title, [], isPasswordProtected, protectionChangedTicks));
 
     public static string ForAlbumImage(string albumId, GalleryImage image)
     {
