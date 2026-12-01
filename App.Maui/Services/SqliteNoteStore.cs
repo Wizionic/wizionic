@@ -3,7 +3,9 @@ using App.Core.Storage;
 
 namespace App.Maui.Services;
 
-public sealed class SqliteNoteStore(IAuthService auth, ICryptoService crypto, SqliteHistoryDatabase db, INoteAudioStore audio) : TransactionalNoteStore(auth, crypto)
+public sealed class SqliteNoteStore(IAuthService auth, ICryptoService crypto, INoteImageBlobStore blobs,
+    SqliteHistoryDatabase db, INoteAudioStore audio)
+    : TransactionalNoteStore(auth, crypto, blobs)
 {
     internal static NoteHeader Header(SqliteHistoryDatabase.NoteMetaRow m) => new(m.StorageKey, m.Id, m.Namespace, m.Title, m.LastUpdated,
         m.SyncEnabled, m.ContentFingerprint, m.DeletedAt, m.IsPasswordProtected, m.SortOrder, m.ProtectionChangedTicks, m.TitleChangedTicks);

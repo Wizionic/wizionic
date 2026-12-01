@@ -4,7 +4,8 @@ using Microsoft.JSInterop;
 
 namespace App.Client.Services;
 
-public sealed class WasmNoteStore(IAuthService auth, ICryptoService crypto, IJSRuntime js) : TransactionalNoteStore(auth, crypto)
+public sealed class WasmNoteStore(IAuthService auth, ICryptoService crypto, INoteImageBlobStore blobs, IJSRuntime js)
+    : TransactionalNoteStore(auth, crypto, blobs)
 {
     protected override Task<List<NoteHeader>> HeadersAsync(string ns, CancellationToken ct) =>
         js.InvokeAsync<List<NoteHeader>>("idbGetNoteMetasByNamespace", ct, ns).AsTask();

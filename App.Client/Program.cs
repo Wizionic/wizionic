@@ -99,6 +99,8 @@ builder.Services.AddScoped<ISyncService>(sp => sp.GetRequiredService<WasmSyncSer
 builder.Services.AddScoped<INotesSyncBridge>(sp => sp.GetRequiredService<WasmSyncService>());
 builder.Services.AddScoped<WasmConversationStore>();
 builder.Services.AddScoped<IConversationStore>(sp => sp.GetRequiredService<WasmConversationStore>());
+builder.Services.AddScoped<WasmNoteImageBlobStore>();
+builder.Services.AddScoped<INoteImageBlobStore>(sp => sp.GetRequiredService<WasmNoteImageBlobStore>());
 builder.Services.AddScoped<WasmNoteStore>();
 builder.Services.AddScoped<INoteStore>(sp => sp.GetRequiredService<WasmNoteStore>());
 builder.Services.AddScoped<WasmGalleryStore>();

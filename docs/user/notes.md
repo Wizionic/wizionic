@@ -21,6 +21,7 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 - If two devices change the same entry independently, Notes keeps one version and stores the other as an **Earlier version** on that entry. Open it from the entry's date line to compare, restore, or dismiss it. Earlier versions stay out of search, out of the notebook body, and out of the sync payload.
 - The date line shows when an entry was last edited, with its creation time when the two differ.
 - Note paper and default text follow the app theme. Colors you apply in the editor stay as you set them.
+- Screenshots pasted into a note are stored once per device and synced by content, so editing the text around a picture no longer re-sends the picture. A device still on an older build may show a missing image until it is updated.
 - Drag to reorder when the UI allows it. Entry order stays on the device you set it on; only the text syncs.
 - Sign in if you want the same notebooks on another device via [sync](/help/sync).
 
