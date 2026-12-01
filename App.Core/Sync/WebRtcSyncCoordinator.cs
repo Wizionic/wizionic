@@ -999,7 +999,13 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             return true;
 
         if (local.IsDeleted)
-            return remote.LastUpdatedTicks > local.DeletedAtTicks!.Value;
+        {
+            // A tombstone can have a newer LastUpdated than DeletedAt (a later title or
+            // protection apply). Compare against both so an old peer copy is not pulled
+            // back only to be rejected as stale.
+            var floor = Math.Max(local.DeletedAtTicks!.Value, local.LastUpdatedTicks);
+            return remote.LastUpdatedTicks > floor;
+        }
 
         if (!string.IsNullOrEmpty(remote.ContentFingerprint) && string.IsNullOrEmpty(local.ContentFingerprint))
             return true;
