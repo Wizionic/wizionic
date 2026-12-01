@@ -262,7 +262,9 @@ public class WasmCalendarStore : ICalendarStore
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
                 : m.contentFingerprint ?? "";
 
-            if (!delTicks.HasValue && string.IsNullOrEmpty(fp) && backfillMissingFingerprints)
+            if (!delTicks.HasValue && backfillMissingFingerprints
+                && (string.IsNullOrEmpty(fp)
+                    || !fp.StartsWith(SyncFingerprint.CalendarFingerprintPrefix, StringComparison.Ordinal)))
             {
                 var last = DateTime.Parse(m.lastUpdated);
                 fp = SyncFingerprint.ForCalendar(m.id, m.name, m.color, m.isVisible ?? true, m.description, last.Ticks);

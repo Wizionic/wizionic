@@ -183,7 +183,9 @@ public class SqliteCalendarStore : ICalendarStore
             var fp = delTicks.HasValue
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
                 : m.ContentFingerprint ?? "";
-            if (!delTicks.HasValue && string.IsNullOrEmpty(fp) && backfillMissingFingerprints)
+            if (!delTicks.HasValue && backfillMissingFingerprints
+                && (string.IsNullOrEmpty(fp)
+                    || !fp.StartsWith(SyncFingerprint.CalendarFingerprintPrefix, StringComparison.Ordinal)))
             {
                 var last = DateTime.Parse(m.LastUpdated);
                 fp = SyncFingerprint.ForCalendar(m.Id, m.Name, m.Color, m.IsVisible, m.Description, last.Ticks);

@@ -1296,8 +1296,20 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (item.IsManifestExchange || string.IsNullOrEmpty(item.ContentFingerprint))
             return;
 
+        await RecordItemAcknowledgedAsync(peerId, item.Kind, item.ItemId, item.ContentFingerprint);
+    }
+
+    /// <summary>
+    /// Remember that a peer already holds this exact revision. Used both for acks we receive
+    /// and for payloads we applied, so a setting is not echoed straight back after applying it.
+    /// </summary>
+    private async Task RecordItemAcknowledgedAsync(string peerId, SyncItemKind kind, string itemId, string? fingerprint)
+    {
+        if (string.IsNullOrEmpty(fingerprint))
+            return;
+
         var state = await LoadPeerAckStateAsync(peerId);
-        state[GetAckItemKey(item.Kind, item.ItemId)] = item.ContentFingerprint;
+        state[GetAckItemKey(kind, itemId)] = fingerprint;
         await SavePeerAckStateAsync(peerId, state);
     }
 
@@ -4710,6 +4722,9 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             await _settingsStore.ApplyAsync(payload);
             Raise(OnSettingsChanged);
+            // The peer just handed us this exact revision; do not send it straight back.
+            await RecordItemAcknowledgedAsync(
+                fromDeviceId, SyncItemKind.Settings, payload.Category, SyncFingerprint.Compute(json));
             SyncDebugLog.Info(
                 $"Applied incoming settings sync for {payload.Category} from {fromDeviceId} " +
                 $"(remoteTicks={payload.UpdatedTicks})");
