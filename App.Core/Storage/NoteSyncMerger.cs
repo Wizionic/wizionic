@@ -62,21 +62,28 @@ public static class NoteSyncMerger
         IReadOnlyList<ChatMessage>? localEntries,
         IReadOnlyList<ChatMessage>? remoteEntries,
         bool detectConflicts = true,
-        bool partial = false,
         bool preferIncoming = false)
     {
         var local = Normalize(localEntries ?? []);
         var remote = Normalize(remoteEntries ?? []);
         var rows = new Dictionary<string, ChatMessage>(StringComparer.OrdinalIgnoreCase);
-        var positions = new Dictionary<string, (long Clock, int Index)>(StringComparer.OrdinalIgnoreCase);
         var conflicts = new List<NoteConflict>();
         var conflictIds = new HashSet<string>(StringComparer.Ordinal);
 
-        void Add(ChatMessage m, int index)
+        // Entry order is device-local by design: a remote merge never reorders the notebook.
+        // Local order is kept; entries we have never seen are appended in the incoming order.
+        var order = new List<string>(local.Count + remote.Count);
+        var ordered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in local)
+            if (!string.IsNullOrEmpty(entry.ItemId) && ordered.Add(entry.ItemId!))
+                order.Add(entry.ItemId!);
+        foreach (var entry in remote)
+            if (!string.IsNullOrEmpty(entry.ItemId) && ordered.Add(entry.ItemId!))
+                order.Add(entry.ItemId!);
+
+        void Add(ChatMessage m)
         {
             var id = m.ItemId!;
-            var tuple = (m.NotePositionClock ?? 0, m.NotePosition ?? index);
-            positions[id] = positions.TryGetValue(id, out var known) && known.CompareTo(tuple) >= 0 ? known : tuple;
             if (!rows.TryGetValue(id, out var l)) { rows[id] = m; return; }
             if (l == m) return;
 
@@ -114,21 +121,22 @@ public static class NoteSyncMerger
                 ancestry = Ancestors(ancestry, [lv, rv]);
             }
 
-            var position = positions[id];
+            // Positions are presentation state, not content: only a local save may change them.
+            var positionFrom = preferIncoming ? m : l;
             rows[id] = winner with
             {
                 NoteAncestors = ancestry,
-                NotePosition = position.Index,
-                NotePositionClock = position.Clock
+                NotePosition = positionFrom.NotePosition,
+                NotePositionClock = positionFrom.NotePositionClock
             };
         }
 
-        for (var i = 0; i < local.Count; i++) Add(local[i], i);
-        for (var i = 0; i < remote.Count; i++) Add(remote[i], partial ? local.Count + i : i);
+        foreach (var entry in local) Add(entry);
+        foreach (var entry in remote) Add(entry);
 
-        var entries = rows.Values
-            .OrderBy(m => m.NotePosition ?? positions.GetValueOrDefault(m.ItemId!).Index)
-            .ThenBy(m => m.ItemId, StringComparer.Ordinal)
+        var entries = order
+            .Where(rows.ContainsKey)
+            .Select(id => rows[id])
             .ToList();
         return new MergeResult(entries, conflicts);
     }
