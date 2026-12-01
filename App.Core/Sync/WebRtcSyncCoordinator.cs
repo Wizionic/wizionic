@@ -171,6 +171,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
     /// <summary>Note wire protocol that understands entry deltas. Peers below this get whole notes.</summary>
     private const int NoteDeltaProtocol = 4;
+    /// <summary>Note wire protocol that understands Brotli-compressed bodies. Advertised value.</summary>
+    private const int NoteCompressionProtocol = 5;
     /// <summary>Above these counts a note is sent whole: the hash lists stop being worth it.</summary>
     private const int MaxNoteHintEntries = 400;
     private const int MaxNoteDeltaEntries = 2000;
@@ -465,7 +467,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             return false;
         }
 
-        var dataJson = SerializeNoteMessage(payload, toSend, partial);
+        var dataJson = SerializeNoteMessage(payload, toSend, partial, PeerSupportsNoteCompression(targetDeviceId));
         var item = new SyncQueueItem
         {
             Kind = SyncItemKind.Note,
@@ -486,7 +488,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     private static string ShortNoteId(string noteId) =>
         noteId.Length <= 8 ? noteId : noteId[..8];
 
-    private static string SerializeNoteMessage(NoteSyncPayload payload, IReadOnlyList<ChatMessage> entries, bool partial)
+    private static string SerializeNoteMessage(NoteSyncPayload payload, IReadOnlyList<ChatMessage> entries, bool partial,
+        bool compress)
     {
         // Entry order is device-local: never push presentation positions to peers.
         var outgoing = entries
@@ -500,14 +503,17 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             : null;
 
         var json = JsonSerializer.Serialize(payload with { Entries = outgoing, Inventory = inventory }, SyncJson.Options);
+        var wire = NoteWire.Wrap(json, compress);
 
         var (textBytes, attachmentBytes, images) = MeasureNoteEntries(outgoing);
+        var rawBytes = System.Text.Encoding.UTF8.GetByteCount(json);
+        var wireBytes = System.Text.Encoding.UTF8.GetByteCount(wire);
         SyncDebugLog.Info(
             $"note {ShortNoteId(payload.NoteId)} {(partial ? "delta" : "full")}: " +
-            $"{outgoing.Count}/{payload.Entries.Count} entry(ies), " +
-            $"{System.Text.Encoding.UTF8.GetByteCount(json):N0} B " +
-            $"(text {textBytes:N0} B, images {images} / {attachmentBytes:N0} B)");
-        return json;
+            $"{outgoing.Count}/{payload.Entries.Count} entry(ies), {wireBytes:N0} B on wire" +
+            (wireBytes < rawBytes ? $" (brotli from {rawBytes:N0} B)" : "") +
+            $"; text {textBytes:N0} B, images {images} / {attachmentBytes:N0} B");
+        return wire;
     }
 
     private static (long Text, long Attachments, int Images) MeasureNoteEntries(IEnumerable<ChatMessage> entries)
@@ -581,6 +587,13 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     {
         lock (_noteDeltaLock)
             _peerNoteProtocol[peerId] = Math.Max(0, protocol);
+    }
+
+    /// <summary>Compress only for peers we have positively seen advertise compression support.</summary>
+    private bool PeerSupportsNoteCompression(string peerId)
+    {
+        lock (_noteDeltaLock)
+            return _peerNoteProtocol.TryGetValue(peerId, out var protocol) && protocol >= NoteCompressionProtocol;
     }
 
     public async Task EnqueueAlbumMetaSyncAsync(string targetDeviceId, string albumId, string title)
@@ -962,7 +975,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             SyncDebugLog.Info($"BuildLocalManifest calendars={calendars.Count} calendarEvents={calendarEvents.Count} (workflow excluded)");
         }
 
-        return new SyncManifestOffer(convos, notes, bookmarks, folders, apps, albums, albumImages, calendars, calendarEvents, includeNotes, NoteDeltaProtocol);
+        return new SyncManifestOffer(convos, notes, bookmarks, folders, apps, albums, albumImages, calendars, calendarEvents, includeNotes, NoteCompressionProtocol);
     }
 
     private static bool ManifestEntryNeedsSync(
@@ -3341,11 +3354,19 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 if (contentJson == null)
                     return;
 
-                var payload = NoteSyncPayload.Deserialize(contentJson);
+                // Note bodies may arrive Brotli-compressed; plain JSON passes through.
+                var noteJson = NoteWire.Unwrap(contentJson);
+                if (string.IsNullOrEmpty(noteJson))
+                {
+                    SyncDebugLog.Info($"Ignoring unreadable note payload from {peerId}");
+                    return;
+                }
+
+                var payload = NoteSyncPayload.Deserialize(noteJson);
                 if (payload?.Entries != null && !string.IsNullOrEmpty(payload.NoteId))
                 {
-                    var result = await ApplyIncomingNoteAsync(payload, contentJson, peerId);
-                    var sent = payload.Revision ?? SyncFingerprint.Compute(contentJson);
+                    var result = await ApplyIncomingNoteAsync(payload, noteJson, peerId);
+                    var sent = payload.Revision ?? SyncFingerprint.Compute(noteJson);
 
                     if (result.Fingerprint == sent)
                     {
@@ -4030,7 +4051,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             neededCalendarEvents,
             upToDateCalendarEvents,
             senderShouldDeleteCalendarEvents,
-            NoteDeltaProtocol,
+            NoteCompressionProtocol,
             noteHints);
         var responseJson = System.Text.Json.JsonSerializer.Serialize(response);
         await _webrtc.SendDataAsync(
@@ -4269,7 +4290,13 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         // A storedRevision means the receiver committed the payload, so our revision is safe
         // to mark acknowledged even when the receiver also merged in its own entries.
         if (ack.storedRevision is not null)
+        {
             await RecordSuccessfulSyncAsync(peer, item);
+            var same = string.Equals(ack.storedRevision, item.ContentFingerprint, StringComparison.Ordinal);
+            SyncDebugLog.Info(
+                $"note {ShortNoteId(item.ItemId)} acknowledged by {peer}: " +
+                (same ? "stored as sent" : "stored after merging local entries"));
+        }
 
         await AdvanceSyncQueueAsync(peer);
         if (!delete) Raise(OnNoteSyncAckReceived, item.ItemId, peer);
