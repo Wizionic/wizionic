@@ -184,11 +184,21 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     /// <summary>Above these counts a note is sent whole: the hash lists stop being worth it.</summary>
     private const int MaxNoteHintEntries = 400;
     private const int MaxNoteDeltaEntries = 2000;
+    /// <summary>Above this a conversation is sent whole: the hash list stops being worth it.</summary>
+    private const int MaxConvoHintMessages = 400;
+    private const int MaxConvoDeltaMessages = 400;
+    /// <summary>Total message hashes in one manifest response, so it still fits one data message.</summary>
+    private const int MaxConvoHintTotal = 500;
     /// <summary>Per-note record of what we last sent, so the next edit only sends its own entry.</summary>
     private readonly Dictionary<string, Dictionary<string, string>> _noteEntryBaseline = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _noteRevisionBaseline = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _peerNoteProtocol = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _noteDeltaLock = new();
+    /// <summary>Per-peer conversation inventory, keyed by "peerId|convoId".</summary>
+    private readonly Dictionary<string, Dictionary<string, string>> _convoEntryBaseline = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Full state of the latest queued conversation item, awaiting its ack.</summary>
+    private readonly Dictionary<string, (string Fingerprint, Dictionary<string, string> State)> _convoPendingState = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _convoDeltaLock = new();
 
     private async Task ExclusiveAsync(Func<Task> work)
     {
@@ -329,8 +339,11 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         List<DeleteSyncPayload>? SenderShouldDeleteCalendarEvents = null,
         int NoteProtocol = 0,
         /// <summary>Our own entry inventory for each note we asked for, so the owner can send only the difference.</summary>
-        List<NoteDeltaHint>? NoteHints = null);
+        List<NoteDeltaHint>? NoteHints = null,
+        /// <summary>Our own message inventory for each conversation we asked for (same shape, keyed by convo id).</summary>
+        List<NoteDeltaHint>? ConvoHints = null);
 
+    /// <summary>Item id plus a hash per entry/message. Used by note and conversation delta hints.</summary>
     private record NoteDeltaHint(string NoteId, string? Revision, List<NoteEntryRef> Entries);
 
     private const string SyncAckStateKey = "app-sync-ack-state";
@@ -378,7 +391,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         string convoId,
         List<ChatMessage> messages,
         string? title = null,
-        bool? titleIsCustom = null)
+        bool? titleIsCustom = null,
+        IReadOnlyList<NoteEntryRef>? receiverInventory = null)
     {
         if (string.IsNullOrEmpty(targetDeviceId))
             return;
@@ -396,14 +410,75 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         var meta = index.FirstOrDefault(c => c.Id == convoId);
         var isProtected = meta?.IsPasswordProtected == true;
         var proticks = meta?.ProtectionChangedTicks ?? 0;
-        var dataJson = ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom, isProtected, proticks);
+
+        // Send only the messages the receiver does not already hold. Its merge keeps any
+        // local messages absent from the payload, so a partial list is safe. Hash once:
+        // the same inventory becomes this peer's baseline afterwards.
+        var current = new Dictionary<string, string>(messages.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var message in messages)
+        {
+            if (!string.IsNullOrEmpty(message.ItemId))
+                current[message.ItemId!] = SyncFingerprint.ForEntry(message);
+        }
+
+        Dictionary<string, string>? known = null;
+        if (receiverInventory is { Count: > 0 })
+        {
+            known = new Dictionary<string, string>(receiverInventory.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in receiverInventory)
+                known[entry.Id] = entry.Hash;
+        }
+        else
+        {
+            // No manifest hint: fall back to what this peer is known to hold from our
+            // last push. First push after startup is full, then edits stay small.
+            known = GetConvoBaseline(targetDeviceId, convoId);
+        }
+
+        var outgoing = messages;
+        var delta = false;
+        if (known is { Count: > 0 })
+        {
+            var changed = messages
+                .Where(m =>
+                {
+                    var id = m.ItemId ?? "";
+                    return !current.TryGetValue(id, out var hash)
+                        || !known.TryGetValue(id, out var have)
+                        || hash != have;
+                })
+                .ToList();
+
+            if (changed.Count <= MaxConvoDeltaMessages)
+            {
+                outgoing = changed;
+                delta = true;
+            }
+        }
+
+        var dataJson = ConvoSyncPayload.Serialize(convoId, title, outgoing, titleIsCustom, isProtected, proticks, delta);
         var item = new SyncQueueItem
         {
             Kind = SyncItemKind.Conversation,
             ItemId = convoId,
             DataJson = dataJson,
+            // Fingerprint of the full conversation, so acks and manifests stay comparable.
             ContentFingerprint = SyncFingerprint.ForConversation(convoId, title, messages, isProtected, proticks)
         };
+
+        if (delta)
+        {
+            SyncDebugLog.Info(
+                $"convo {ShortItemId(convoId)} delta: {outgoing.Count}/{messages.Count} message(s), " +
+                $"{System.Text.Encoding.UTF8.GetByteCount(dataJson):N0} B");
+        }
+
+        // Stage the state this item represents before it can be sent, so the ack can always
+        // commit it. A newer delta may replace it first; then it carries every unacked change.
+        RememberConvoState(targetDeviceId, convoId, item.ContentFingerprint, current);
+
+        // The manifest already determined the peer lacks this version, so a queued older
+        // copy must not suppress it. The in-flight same-fingerprint guard still applies.
         await EnqueueSyncAsync(targetDeviceId, item);
     }
 
@@ -600,6 +675,74 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             _noteEntryBaseline.Remove(noteId);
             _noteRevisionBaseline.Remove(noteId);
         }
+    }
+
+    private static string ConvoBaselineKey(string peerId, string convoId) => peerId + "|" + convoId;
+
+    private Dictionary<string, string>? GetConvoBaseline(string peerId, string convoId)
+    {
+        lock (_convoDeltaLock)
+            return _convoEntryBaseline.TryGetValue(ConvoBaselineKey(peerId, convoId), out var map) ? map : null;
+    }
+
+    /// <summary>
+    /// Stage the full state a queued conversation item will give the peer. It becomes the
+    /// delta baseline only when that exact item is acknowledged, so a newer item that
+    /// replaces it still carries every change the peer has not confirmed.
+    /// </summary>
+    private void RememberConvoState(string peerId, string convoId, string fingerprint, Dictionary<string, string> state)
+    {
+        lock (_convoDeltaLock)
+            _convoPendingState[ConvoBaselineKey(peerId, convoId)] =
+                (fingerprint, new Dictionary<string, string>(state, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private void CommitConvoBaseline(string peerId, string convoId, string? fingerprint)
+    {
+        if (string.IsNullOrEmpty(fingerprint))
+            return;
+        lock (_convoDeltaLock)
+        {
+            var key = ConvoBaselineKey(peerId, convoId);
+            if (!_convoPendingState.TryGetValue(key, out var pending)
+                || !string.Equals(pending.Fingerprint, fingerprint, StringComparison.Ordinal))
+                return;
+
+            // Add anything the peer did not already hold, but never overwrite an entry that
+            // arrived from the peer while this item was on the wire: its version may be newer.
+            if (_convoEntryBaseline.TryGetValue(key, out var existing))
+            {
+                foreach (var entry in pending.State)
+                    existing.TryAdd(entry.Key, entry.Value);
+            }
+            else
+            {
+                _convoEntryBaseline[key] = pending.State;
+            }
+            _convoPendingState.Remove(key);
+        }
+    }
+
+    /// <summary>Remember messages an incoming payload carried, so we never echo them back.</summary>
+    private void MergeConvoBaseline(string peerId, string convoId, IEnumerable<ChatMessage> messages)
+    {
+        lock (_convoDeltaLock)
+        {
+            var key = ConvoBaselineKey(peerId, convoId);
+            if (!_convoEntryBaseline.TryGetValue(key, out var map))
+                _convoEntryBaseline[key] = map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var message in messages)
+            {
+                if (!string.IsNullOrEmpty(message.ItemId))
+                    map[message.ItemId!] = SyncFingerprint.ForEntry(message);
+            }
+        }
+    }
+
+    private void InvalidateConvoBaseline(string peerId, string convoId)
+    {
+        lock (_convoDeltaLock)
+            _convoEntryBaseline.Remove(ConvoBaselineKey(peerId, convoId));
     }
 
     private int PeerNoteProtocol(string peerId)
@@ -1311,6 +1454,9 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (item.IsManifestExchange || string.IsNullOrEmpty(item.ContentFingerprint))
             return;
 
+        if (item.Kind == SyncItemKind.Conversation && !item.IsDelete)
+            CommitConvoBaseline(peerId, item.ItemId, item.ContentFingerprint);
+
         await RecordItemAcknowledgedAsync(peerId, item.Kind, item.ItemId, item.ContentFingerprint);
     }
 
@@ -1466,25 +1612,10 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         {
             var messages = await _conversationStore.LoadConversationAsync(convoId);
             var (title, titleIsCustom) = await _conversationStore.GetMetaTitleInfoAsync(convoId);
-            var index = await _conversationStore.LoadIndexAsync();
-            var convoMeta = index.FirstOrDefault(c => c.Id == convoId);
-            var isProtected = convoMeta?.IsPasswordProtected == true;
-            var proticks = convoMeta?.ProtectionChangedTicks ?? 0;
-            var dataJson = ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom, isProtected, proticks);
-            var fingerprint = SyncFingerprint.ForConversation(convoId, title, messages, isProtected, proticks);
-
-            var item = new SyncQueueItem
-            {
-                Kind = SyncItemKind.Conversation,
-                ItemId = convoId,
-                DataJson = dataJson,
-                ContentFingerprint = fingerprint
-            };
-            if (!IsAlreadyQueuedOrActive(peerId, item))
-            {
-                await EnqueueSyncAsync(peerId, item, allowDuplicate: true);
-                queued++;
-            }
+            var hint = response.ConvoHints?.FirstOrDefault(h =>
+                string.Equals(h.NoteId, convoId, StringComparison.OrdinalIgnoreCase));
+            await EnqueueConvoSyncAsync(peerId, convoId, messages, title, titleIsCustom, hint?.Entries);
+            queued++;
         }
 
         foreach (var noteId in response.NeededNotes.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -1930,6 +2061,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             // when this peer backs off or reconnects, so other peers are not starved.
             if (failedItem.Kind == SyncItemKind.Note && !failedItem.IsDelete)
                 InvalidateNoteBaseline(failedItem.ItemId);
+            if (failedItem.Kind == SyncItemKind.Conversation && !failedItem.IsDelete)
+                InvalidateConvoBaseline(peerId, failedItem.ItemId);
             ApplyPeerBackoff(peerId);
         }
 
@@ -3355,9 +3488,17 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 if (block == null) { await AdvanceSyncQueueAsync(peerId); return; }
                 json = JsonSerializer.Serialize(block);
             }
+            var rawBytes = System.Text.Encoding.UTF8.GetByteCount(json);
+
+            // Conversations are mostly text plus base64 images; Brotli is a free win for
+            // peers that advertised the same wire protocol as notes.
+            if (item.Kind == SyncItemKind.Conversation && PeerSupportsNoteCompression(peerId))
+                json = NoteWire.Wrap(json, allowCompression: true);
+
             var payloadBytes = System.Text.Encoding.UTF8.GetByteCount(json);
             SyncDebugLog.Info($"Preparing {KindLabel(item.Kind)} sync payload " +
-                $"for {DescribeItemId(item)} ({payloadBytes} bytes)");
+                $"for {DescribeItemId(item)} ({payloadBytes} bytes" +
+                (payloadBytes < rawBytes ? $", brotli from {rawBytes} bytes" : "") + ")");
 
             var payloadSent = await SendSyncPayloadAsync(peerId, item.Kind, item.ItemId, json);
             if (!payloadSent)
@@ -3427,7 +3568,15 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 if (contentJson == null)
                     return;
 
-                if (!await HandleIncomingSyncPayload(msg.convoId, contentJson, peerId)) return;
+                // Conversation bodies may arrive Brotli-compressed; plain JSON passes through.
+                var convoJson = NoteWire.Unwrap(contentJson);
+                if (string.IsNullOrEmpty(convoJson))
+                {
+                    SyncDebugLog.Info($"Ignoring unreadable convo payload from {peerId}");
+                    return;
+                }
+
+                if (!await HandleIncomingSyncPayload(msg.convoId, convoJson, peerId)) return;
 
                 var ack = new DataChannelMessage("sync-ack", msg.convoId);
                 await _webrtc.SendDataAsync(peerId, SerializeDataChannelMessage(ack));
@@ -4154,6 +4303,27 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         if (appliedAppDeletes > 0)
             Raise(OnInstalledAppsChanged);
 
+        // Tell the owner exactly which messages we already hold for each conversation we
+        // need, so it can reply with just the new or changed messages.
+        List<NoteDeltaHint>? convoHints = null;
+        if (neededConvos.Count > 0)
+        {
+            convoHints = new List<NoteDeltaHint>(neededConvos.Count);
+            var hintedMessages = 0;
+            foreach (var convoId in neededConvos)
+            {
+                if (hintedMessages >= MaxConvoHintTotal)
+                    break;
+                var localMessages = await _conversationStore.LoadConversationAsync(convoId);
+                if (localMessages.Count == 0 || localMessages.Count > MaxConvoHintMessages)
+                    continue;
+                convoHints.Add(new NoteDeltaHint(convoId, null,
+                    localMessages.Select(m => new NoteEntryRef(m.ItemId ?? "", SyncFingerprint.ForEntry(m))).ToList()));
+                hintedMessages += localMessages.Count;
+            }
+            if (convoHints.Count == 0) convoHints = null;
+        }
+
         // Tell the owner exactly which entries we already hold for the notes we need,
         // so it can reply with just the difference instead of the whole notebook.
         List<NoteDeltaHint>? noteHints = null;
@@ -4200,7 +4370,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             upToDateCalendarEvents,
             senderShouldDeleteCalendarEvents,
             NoteCompressionProtocol,
-            noteHints);
+            noteHints,
+            convoHints);
         var responseJson = System.Text.Json.JsonSerializer.Serialize(response);
         await _webrtc.SendDataAsync(
             peerId,
@@ -4930,17 +5101,21 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             // A delayed conversation snapshot must not erase messages absent from that snapshot.
             // Streaming updates use the same ID repeatedly; keep the newer version of that ID.
+            // A delta is expected to omit unchanged messages, so absence alone is not a reason
+            // to push content back; only a genuinely newer local version of a sent message is.
             var local = await _conversationStore.LoadConversationAsync(convoId);
             var byId = msgs.Select((m, i) => (m, i)).ToLookup(x => x.m.ItemId, StringComparer.OrdinalIgnoreCase);
-            var keptLocal = false;
+            var localAbsent = false;
+            var localNewer = false;
             foreach (var message in local)
             {
                 var matches = byId[message.ItemId];
-                if (!matches.Any()) { msgs.Add(message); keptLocal = true; }
+                if (!matches.Any()) { msgs.Add(message); localAbsent = true; }
                 else if (NoteSyncMerger.EffectiveTime(message) > NoteSyncMerger.EffectiveTime(matches.Last().m))
-                { msgs[matches.Last().i] = message; keptLocal = true; }
+                { msgs[matches.Last().i] = message; localNewer = true; }
             }
-            if (keptLocal) msgs = msgs.OrderBy(m => m.Timestamp).ToList();
+            var mergedLocal = localAbsent || localNewer;
+            if (mergedLocal) msgs = msgs.OrderBy(m => m.Timestamp).ToList();
             await _conversationStore.SaveConversationAsync(convoId, msgs);
 
             if (incomingTitleIsCustom)
@@ -4965,12 +5140,20 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             Raise(OnSyncPayloadReceived, convoId, json, fromDeviceId);
             Raise(OnConversationsChanged);
 
-            if (keptLocal) ScheduleAutoSyncConvoAfterLocalSave(convoId, incomingTitle);
+            // The sender already holds these messages; including them in its baseline keeps
+            // the next push from echoing them back.
+            MergeConvoBaseline(fromDeviceId, convoId, payload.Messages);
+
+            // Push back only when we hold something the sender did not just send: a newer
+            // version of a message it included, or (for a full snapshot) messages it lacks.
+            if (localNewer || (localAbsent && payload.Delta != true))
+                ScheduleAutoSyncConvoAfterLocalSave(convoId, incomingTitle);
 
             SyncDebugLog.Info($"Auto-saved incoming sync for convo {convoId} from {fromDeviceId} " +
                 $"({msgs.Count} messages, title=\"{incomingTitle ?? ""}\", custom={incomingTitleIsCustom}, " +
                 $"protected={payload.IsPasswordProtected?.ToString() ?? "omit"}, " +
-                $"proticks={payload.ProtectionChangedTicks?.ToString() ?? "omit"})");
+                $"proticks={payload.ProtectionChangedTicks?.ToString() ?? "omit"}" +
+                (payload.Delta == true ? ", delta" : "") + ")");
             return true;
         }
         catch (Exception ex)

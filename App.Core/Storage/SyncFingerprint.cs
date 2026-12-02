@@ -250,7 +250,12 @@ public record ConvoSyncPayload(
     /// <summary>
     /// UTC ticks of last intentional lock/unlock. Null/0 = legacy peer.
     /// </summary>
-    long? ProtectionChangedTicks = null)
+    long? ProtectionChangedTicks = null,
+    /// <summary>
+    /// True when <see cref="Messages"/> holds only messages the receiver was missing.
+    /// Absent messages are then expected, not evidence of local content to push back.
+    /// </summary>
+    bool? Delta = null)
 {
     private static readonly JsonSerializerOptions JsonOpts = SyncJson.Options;
 
@@ -260,7 +265,8 @@ public record ConvoSyncPayload(
         List<ChatMessage> messages,
         bool? titleIsCustom = null,
         bool isPasswordProtected = false,
-        long protectionChangedTicks = 0) =>
+        long protectionChangedTicks = 0,
+        bool delta = false) =>
         JsonSerializer.Serialize(
             new ConvoSyncPayload(
                 convoId,
@@ -268,7 +274,8 @@ public record ConvoSyncPayload(
                 messages,
                 titleIsCustom,
                 isPasswordProtected,
-                protectionChangedTicks > 0 ? protectionChangedTicks : null),
+                protectionChangedTicks > 0 ? protectionChangedTicks : null,
+                delta ? true : null),
             JsonOpts);
 
     public static ConvoSyncPayload? Deserialize(string json) => TryDeserialize(json);
