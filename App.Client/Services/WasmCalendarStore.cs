@@ -256,7 +256,7 @@ public class WasmCalendarStore : ICalendarStore
         {
             long? delTicks = null;
             if (!string.IsNullOrEmpty(m.deletedAt))
-                delTicks = DateTime.Parse(m.deletedAt).Ticks;
+                delTicks = SyncTime.ParseUtcTicks(m.deletedAt);
 
             var fp = delTicks.HasValue
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
@@ -266,14 +266,14 @@ public class WasmCalendarStore : ICalendarStore
                 && (string.IsNullOrEmpty(fp)
                     || !fp.StartsWith(SyncFingerprint.CalendarFingerprintPrefix, StringComparison.Ordinal)))
             {
-                var last = DateTime.Parse(m.lastUpdated);
+                var last = SyncTime.ParseUtc(m.lastUpdated);
                 fp = SyncFingerprint.ForCalendar(m.id, m.name, m.color, m.isVisible ?? true, m.description, last.Ticks);
             }
 
             entries.Add(new SyncManifestEntry(
                 m.id,
                 m.name,
-                DateTime.Parse(m.lastUpdated).Ticks,
+                SyncTime.ParseUtcTicks(m.lastUpdated),
                 fp,
                 delTicks));
         }
@@ -284,7 +284,7 @@ public class WasmCalendarStore : ICalendarStore
     {
         var existing = await GetCalMetaAsync(id);
         if (existing is null) return true;
-        var local = DateTime.Parse(existing.lastUpdated).Ticks;
+        var local = SyncTime.ParseUtcTicks(existing.lastUpdated);
         return remoteLastUpdatedTicks > local;
     }
 
@@ -307,12 +307,12 @@ public class WasmCalendarStore : ICalendarStore
 
         if (!string.IsNullOrEmpty(existing.deletedAt))
         {
-            var localDel = DateTime.Parse(existing.deletedAt).Ticks;
+            var localDel = SyncTime.ParseUtcTicks(existing.deletedAt);
             if (localDel >= deletedAtTicks) return false;
         }
         else
         {
-            var localUp = DateTime.Parse(existing.lastUpdated).Ticks;
+            var localUp = SyncTime.ParseUtcTicks(existing.lastUpdated);
             if (localUp > deletedAtTicks) return false;
         }
 
@@ -456,7 +456,7 @@ public class WasmCalendarStore : ICalendarStore
         {
             long? delTicks = null;
             if (!string.IsNullOrEmpty(m.deletedAt))
-                delTicks = DateTime.Parse(m.deletedAt).Ticks;
+                delTicks = SyncTime.ParseUtcTicks(m.deletedAt);
 
             var fp = delTicks.HasValue
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
@@ -472,7 +472,7 @@ public class WasmCalendarStore : ICalendarStore
             entries.Add(new SyncManifestEntry(
                 m.id,
                 m.summary,
-                DateTime.Parse(m.lastUpdated).Ticks,
+                SyncTime.ParseUtcTicks(m.lastUpdated),
                 fp,
                 delTicks));
         }
@@ -605,9 +605,9 @@ public class WasmCalendarStore : ICalendarStore
 
         if (!string.IsNullOrEmpty(existing.deletedAt))
         {
-            if (DateTime.Parse(existing.deletedAt).Ticks >= deletedAtTicks) return false;
+            if (SyncTime.ParseUtcTicks(existing.deletedAt) >= deletedAtTicks) return false;
         }
-        else if (DateTime.Parse(existing.lastUpdated).Ticks > deletedAtTicks)
+        else if (SyncTime.ParseUtcTicks(existing.lastUpdated) > deletedAtTicks)
         {
             return false;
         }
