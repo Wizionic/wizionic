@@ -936,6 +936,8 @@ public sealed class MauiSyncService : ISyncService, IWebRtcTransportCallbacks
     /// SIPSorcery DataChannel callbacks run on a thread-pool thread. Linux GirCore's
     /// Blazor dispatcher throws if we StateHasChanged there; marshal to the UI thread first.
     /// </summary>
+    private static bool _mainThreadUnavailable;
+
     private static void RaiseOnUi(Action? handler)
     {
         if (handler is null) return;
@@ -945,10 +947,27 @@ public sealed class MauiSyncService : ISyncService, IWebRtcTransportCallbacks
             catch (Exception ex) { SyncDebugLog.Info($"Sync UI callback failed: {ex.Message}"); }
         }
 
-        if (MainThread.IsMainThread)
+        if (_mainThreadUnavailable)
+        {
             run();
-        else
-            MainThread.BeginInvokeOnMainThread(run);
+            return;
+        }
+
+        try
+        {
+            if (MainThread.IsMainThread)
+                run();
+            else
+                MainThread.BeginInvokeOnMainThread(run);
+        }
+        catch (Exception ex) when (ex is PlatformNotSupportedException or NotImplementedException or InvalidOperationException)
+        {
+            // The Linux (GirCore) desktop build has no MAUI dispatcher; invoke inline so
+            // pages still refresh when a sync arrives.
+            _mainThreadUnavailable = true;
+            SyncDebugLog.Info($"MAUI dispatcher unavailable ({ex.GetType().Name}); sync change callbacks run inline");
+            run();
+        }
     }
 
     private void EnsureCoordinatorWired()

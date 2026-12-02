@@ -171,6 +171,11 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     /// device cannot starve every other transfer.</summary>
     private readonly Dictionary<string, int> _peerFailureCount = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _peerBackoffUntil = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Last time anything arrived from a peer, for ack-timeout progress detection.</summary>
+    private readonly Dictionary<string, long> _lastInboundMs = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>How many times an ack timeout was extended while the peer stayed active.</summary>
+    private readonly Dictionary<string, int> _ackTimeoutExtensions = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxAckTimeoutExtensions = 2;
 
     /// <summary>Note wire protocol that understands entry deltas. Peers below this get whole notes.</summary>
     private const int NoteDeltaProtocol = 4;
@@ -1833,6 +1838,31 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 var reason = !_outboundSentByPeer.Contains(peerId)
                     ? "timed out waiting for WebRTC DataChannel (offer/ICE)"
                     : "timed out waiting for peer acknowledgement";
+
+                // A busy peer can legitimately take longer than the timeout while it is
+                // still sending us data (or still assembling a large item). Extending a
+                // couple of times avoids tearing down the channel and re-sending megabytes.
+                var lastInbound = _lastInboundMs.TryGetValue(peerId, out var seenMs)
+                    ? Environment.TickCount64 - seenMs
+                    : long.MaxValue;
+                var extensions = _ackTimeoutExtensions.TryGetValue(peerId, out var count) ? count : 0;
+                var queueDepth = _syncQueues.TryGetValue(peerId, out var pending) ? pending.Count : 0;
+
+                if (_outboundSentByPeer.Contains(peerId)
+                    && lastInbound < (long)timeout.TotalMilliseconds
+                    && extensions < MaxAckTimeoutExtensions)
+                {
+                    _ackTimeoutExtensions[peerId] = extensions + 1;
+                    SyncDebugLog.Info(
+                        $"Extending ack timeout for {peerId} (peer active {lastInbound} ms ago, " +
+                        $"queue={queueDepth}, attempt {extensions + 1}/{MaxAckTimeoutExtensions})");
+                    StartSyncTimeout(peerId, timeout, active);
+                    return;
+                }
+
+                SyncDebugLog.Info(
+                    $"Giving up on {DescribeQueueItem(active)} for {peerId} " +
+                    $"(lastInbound={lastInbound} ms, queue={queueDepth}, extensions={extensions}, reason={reason})");
                 await FailActiveSyncAsync(peerId, reason);
             });
         });
@@ -2766,6 +2796,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             return;
 
         ClearPeerFailures(peerId);
+        _ackTimeoutExtensions.Remove(peerId);
         _outboundSentByPeer.Remove(peerId);
         CancelSyncTimeout(peerId);
         ClearChunkAssembliesForPeer(peerId);
@@ -3357,6 +3388,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     {
         // Leave any JSInvokable call stack before IndexedDB/localStorage (WASM) or further JS.
         await Task.Yield();
+        _lastInboundMs[peerId] = Environment.TickCount64;
         await EnsureActiveOutboundSentAsync(peerId);
         try
         {
