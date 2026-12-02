@@ -45,7 +45,7 @@ public class SqliteCalendarStore : ICalendarStore
                 m.Id,
                 string.IsNullOrWhiteSpace(m.Name) ? "(empty)" : m.Name,
                 string.IsNullOrWhiteSpace(m.Color) ? CalendarConstants.DefaultCalendarColor : m.Color,
-                DateTime.Parse(m.LastUpdated),
+                SyncTime.ParseUtc(m.LastUpdated),
                 m.Description,
                 m.TimeZone,
                 m.IsVisible,
@@ -179,16 +179,18 @@ public class SqliteCalendarStore : ICalendarStore
         var entries = new List<SyncManifestEntry>();
         foreach (var m in metas)
         {
-            long? delTicks = string.IsNullOrEmpty(m.DeletedAt) ? null : DateTime.Parse(m.DeletedAt).Ticks;
+            long? delTicks = string.IsNullOrEmpty(m.DeletedAt) ? null : SyncTime.ParseUtcTicks(m.DeletedAt);
             var fp = delTicks.HasValue
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
                 : m.ContentFingerprint ?? "";
-            if (!delTicks.HasValue && string.IsNullOrEmpty(fp) && backfillMissingFingerprints)
+            if (!delTicks.HasValue && backfillMissingFingerprints
+                && (string.IsNullOrEmpty(fp)
+                    || !fp.StartsWith(SyncFingerprint.CalendarFingerprintPrefix, StringComparison.Ordinal)))
             {
-                var last = DateTime.Parse(m.LastUpdated);
+                var last = SyncTime.ParseUtc(m.LastUpdated);
                 fp = SyncFingerprint.ForCalendar(m.Id, m.Name, m.Color, m.IsVisible, m.Description, last.Ticks);
             }
-            entries.Add(new SyncManifestEntry(m.Id, m.Name, DateTime.Parse(m.LastUpdated).Ticks, fp, delTicks));
+            entries.Add(new SyncManifestEntry(m.Id, m.Name, SyncTime.ParseUtcTicks(m.LastUpdated), fp, delTicks));
         }
         return entries;
     }
@@ -197,7 +199,7 @@ public class SqliteCalendarStore : ICalendarStore
     {
         var existing = await _db.GetCalendarMetaByIdAsync(GetPrefix(), id, ct);
         if (existing is null) return true;
-        return remoteLastUpdatedTicks > DateTime.Parse(existing.LastUpdated).Ticks;
+        return remoteLastUpdatedTicks > SyncTime.ParseUtcTicks(existing.LastUpdated);
     }
 
     public async Task<bool> TryApplyRemoteCalendarDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default)
@@ -213,9 +215,9 @@ public class SqliteCalendarStore : ICalendarStore
                 del.ToString("o"), IsVisible: false), ct);
             return true;
         }
-        if (!string.IsNullOrEmpty(existing.DeletedAt) && DateTime.Parse(existing.DeletedAt).Ticks >= deletedAtTicks)
+        if (!string.IsNullOrEmpty(existing.DeletedAt) && SyncTime.ParseUtcTicks(existing.DeletedAt) >= deletedAtTicks)
             return false;
-        if (string.IsNullOrEmpty(existing.DeletedAt) && DateTime.Parse(existing.LastUpdated).Ticks > deletedAtTicks)
+        if (string.IsNullOrEmpty(existing.DeletedAt) && SyncTime.ParseUtcTicks(existing.LastUpdated) > deletedAtTicks)
             return false;
         await _db.UpsertCalendarMetaAsync(existing with
         {
@@ -314,7 +316,7 @@ public class SqliteCalendarStore : ICalendarStore
         var entries = new List<SyncManifestEntry>();
         foreach (var m in metas)
         {
-            long? delTicks = string.IsNullOrEmpty(m.DeletedAt) ? null : DateTime.Parse(m.DeletedAt).Ticks;
+            long? delTicks = string.IsNullOrEmpty(m.DeletedAt) ? null : SyncTime.ParseUtcTicks(m.DeletedAt);
             var fp = delTicks.HasValue
                 ? DeleteSyncPayload.AckValue(delTicks.Value)
                 : m.ContentFingerprint ?? "";
@@ -323,7 +325,7 @@ public class SqliteCalendarStore : ICalendarStore
                 var evt = await LoadEventAsync(m.Id, ct);
                 if (evt != null) fp = SyncFingerprint.ForCalendarEvent(evt);
             }
-            entries.Add(new SyncManifestEntry(m.Id, m.Summary, DateTime.Parse(m.LastUpdated).Ticks, fp, delTicks));
+            entries.Add(new SyncManifestEntry(m.Id, m.Summary, SyncTime.ParseUtcTicks(m.LastUpdated), fp, delTicks));
         }
         return entries;
     }
@@ -451,9 +453,9 @@ public class SqliteCalendarStore : ICalendarStore
                 del.ToString("o"), DeleteSyncPayload.AckValue(deletedAtTicks), del.ToString("o")), ct);
             return true;
         }
-        if (!string.IsNullOrEmpty(existing.DeletedAt) && DateTime.Parse(existing.DeletedAt).Ticks >= deletedAtTicks)
+        if (!string.IsNullOrEmpty(existing.DeletedAt) && SyncTime.ParseUtcTicks(existing.DeletedAt) >= deletedAtTicks)
             return false;
-        if (string.IsNullOrEmpty(existing.DeletedAt) && DateTime.Parse(existing.LastUpdated).Ticks > deletedAtTicks)
+        if (string.IsNullOrEmpty(existing.DeletedAt) && SyncTime.ParseUtcTicks(existing.LastUpdated) > deletedAtTicks)
             return false;
         await _db.UpsertEventMetaAsync(existing with
         {

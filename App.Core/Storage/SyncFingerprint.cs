@@ -147,6 +147,14 @@ public static class SyncFingerprint
     public static string ForSidebarApp(SidebarApp app) =>
         Compute(SidebarAppSyncPayload.Serialize(app));
 
+    /// <summary>Version tag so stored calendar fingerprints recompute once after a formula change.</summary>
+    public const string CalendarFingerprintPrefix = "c2:";
+
+    /// <summary>
+    /// Calendar meta fingerprint. Only fields that every path persists are hashed:
+    /// workflow flags and subscription settings are carried in the payload but not used
+    /// for convergence, because the apply path cannot round-trip all of them.
+    /// </summary>
     public static string ForCalendar(
         string calendarId,
         string name,
@@ -157,9 +165,8 @@ public static class SyncFingerprint
         bool isWorkflowCalendar = false,
         string? subscriptionUrl = null,
         int? refreshIntervalMinutes = null) =>
-        Compute(CalendarMetaSyncPayload.Serialize(
-            calendarId, name, color, isVisible, description, lastUpdatedTicks, isWorkflowCalendar,
-            subscriptionUrl, refreshIntervalMinutes));
+        CalendarFingerprintPrefix + Compute(CalendarMetaSyncPayload.Serialize(
+            calendarId, name, color, isVisible, description, lastUpdatedTicks));
 
     public static string ForCalendarEvent(CalendarEvent evt) =>
         Compute(CalendarEventSyncPayload.Serialize(evt.CalendarId, evt));
