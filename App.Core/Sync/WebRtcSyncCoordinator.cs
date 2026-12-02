@@ -1650,6 +1650,17 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
     private async Task EnqueueSyncUnlockedAsync(string targetDeviceId, SyncQueueItem item, bool allowDuplicate = false)
     {
+        // Re-prioritising an item that is already on the wire queues a second identical
+        // transfer (seen with a 1.45 MB conversation). Skip when the active item matches.
+        if (_activeSyncByPeer.TryGetValue(targetDeviceId, out var inFlight)
+            && ItemsMatchForDedup(inFlight, item)
+            && string.Equals(inFlight.ContentFingerprint, item.ContentFingerprint, StringComparison.Ordinal))
+        {
+            SyncDebugLog.Info($"Skipping duplicate {KindLabel(item.Kind)} {item.ItemId} " +
+                $"for {targetDeviceId} (already sending)");
+            return;
+        }
+
         if (!_syncQueues.TryGetValue(targetDeviceId, out var queue))
         {
             queue = new Queue<SyncQueueItem>();
@@ -3836,6 +3847,15 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 continue;
             }
 
+            if (local != null && local.IsDeleted)
+            {
+                // A conversation deleted here stays deleted. Ask the peer to remove its copy
+                // instead of pulling the body back, which its own apply step would reject.
+                senderShouldDeleteConvos.Add(new DeleteSyncPayload(remote.Id, local.DeletedAtTicks!.Value));
+                upToDateConvos++;
+                continue;
+            }
+
             if (ManifestEntryNeedsSync(remote, local))
             {
                 LogManifestNeeded("convo", remote, local);
@@ -4902,8 +4922,10 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             if (!await _conversationStore.ShouldAcceptIncomingContentAsync(convoId, msgs))
             {
+                // Processed and deliberately declined: acknowledge so the peer does not
+                // retry for a minute and tear the channel down.
                 SyncDebugLog.Info($"Ignoring stale convo sync for {convoId} (local delete is newer)");
-                return false;
+                return true;
             }
 
             // A delayed conversation snapshot must not erase messages absent from that snapshot.

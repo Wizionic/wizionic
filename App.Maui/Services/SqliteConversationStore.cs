@@ -302,14 +302,16 @@ public class SqliteConversationStore : IConversationStore
 
         if (!string.IsNullOrEmpty(meta.DeletedAt))
         {
-            var localDeletedAt = DateTime.Parse(meta.DeletedAt);
-            if (localDeletedAt.Ticks >= deletedAtTicks)
+            var localDeletedAt = SyncTime.ParseUtcTicks(meta.DeletedAt);
+            if (localDeletedAt >= deletedAtTicks)
                 return false;
         }
         else
         {
+            // Judge by message content, not by LastUpdated: a metadata-only save bumps the
+            // timestamp and used to make this device refuse a legitimate delete.
             var contentTicks = ChatMessageHelper.GetLatestContentTicks(await LoadConversationAsync(id, ct));
-            if (contentTicks > deletedAtTicks || DateTime.Parse(meta.LastUpdated).Ticks > deletedAtTicks)
+            if (contentTicks > deletedAtTicks)
                 return false;
         }
 

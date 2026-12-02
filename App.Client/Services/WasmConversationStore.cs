@@ -243,14 +243,16 @@ public class WasmConversationStore : IConversationStore
 
         if (!string.IsNullOrEmpty(meta.deletedAt))
         {
-            var localDeletedAt = DateTime.Parse(meta.deletedAt);
-            if (localDeletedAt.Ticks >= deletedAtTicks)
+            var localDeletedAt = SyncTime.ParseUtcTicks(meta.deletedAt);
+            if (localDeletedAt >= deletedAtTicks)
                 return false;
         }
         else
         {
+            // Judge by message content, not by lastUpdated: a metadata-only save bumps the
+            // timestamp and used to make this device refuse a legitimate delete.
             var contentTicks = ChatMessageHelper.GetLatestContentTicks(await LoadConversationAsync(id, ct));
-            if (contentTicks > deletedAtTicks || DateTime.Parse(meta.lastUpdated).Ticks > deletedAtTicks)
+            if (contentTicks > deletedAtTicks)
                 return false;
         }
 
