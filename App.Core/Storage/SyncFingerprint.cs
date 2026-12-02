@@ -427,6 +427,12 @@ public record GalleryImageSyncPayload(string AlbumId, GalleryImage Image)
 {
     private static readonly JsonSerializerOptions JsonOpts = SyncJson.Options;
 
+    /// <summary>
+    /// A real 400px preview is tens of kilobytes. Anything larger is the full-image
+    /// fallback that upload paths store when canvas thumbs are unavailable.
+    /// </summary>
+    public const int MaxWireThumbnailChars = 128 * 1024;
+
     /// <summary>Drop thumbnail bytes (for fingerprints only). Prefer keeping thumbs on wire and in local storage.</summary>
     public static GalleryImage WithoutThumbnail(GalleryImage image) =>
         string.IsNullOrEmpty(image.ThumbnailBase64) ? image : image with { ThumbnailBase64 = null };
@@ -434,9 +440,25 @@ public record GalleryImageSyncPayload(string AlbumId, GalleryImage Image)
     /// <summary>Legacy alias — prefer <see cref="WithoutThumbnail"/>.</summary>
     public static GalleryImage ForWire(GalleryImage image) => WithoutThumbnail(image);
 
-    /// <summary>Serialize for wire/local payload. Includes thumbnail so peers can render the grid without re-decoding full images.</summary>
+    /// <summary>
+    /// Wire form of an image. The thumbnail is sent only when it is a real preview:
+    /// a duplicate or oversized "thumbnail" is the full image again, which doubled the
+    /// album transfer. Receivers keep a local tile fallback, so dropping it costs nothing.
+    /// </summary>
+    public static GalleryImage ForWireImage(GalleryImage image)
+    {
+        var thumb = image.ThumbnailBase64;
+        if (string.IsNullOrEmpty(thumb))
+            return image;
+        if (string.Equals(thumb, image.DataBase64, StringComparison.Ordinal)
+            || thumb.Length > MaxWireThumbnailChars)
+            return image with { ThumbnailBase64 = null };
+        return image;
+    }
+
+    /// <summary>Serialize for wire/local payload. Includes a real (small) thumbnail so peers can render the grid.</summary>
     public static string Serialize(string albumId, GalleryImage image) =>
-        JsonSerializer.Serialize(new GalleryImageSyncPayload(albumId, image), JsonOpts);
+        JsonSerializer.Serialize(new GalleryImageSyncPayload(albumId, ForWireImage(image)), JsonOpts);
 
     public static GalleryImageSyncPayload? Deserialize(string json)
     {

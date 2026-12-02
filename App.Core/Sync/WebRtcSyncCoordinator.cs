@@ -347,6 +347,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
     private record NoteDeltaHint(string NoteId, string? Revision, List<NoteEntryRef> Entries);
 
     private const string SyncAckStateKey = "app-sync-ack-state";
+    /// <summary>One preference key per peer+conversation so we do not rewrite a global blob.</summary>
+    private const string ConvoBaselinePrefsPrefix = "app-convo-baseline:";
     private const string SyncManifestVerifiedKey = "app-sync-manifest-verified";
 
 
@@ -432,7 +434,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         {
             // No manifest hint: fall back to what this peer is known to hold from our
             // last push. First push after startup is full, then edits stay small.
-            known = GetConvoBaseline(targetDeviceId, convoId);
+            known = await GetConvoBaselineAsync(targetDeviceId, convoId);
         }
 
         var outgoing = messages;
@@ -679,10 +681,58 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
     private static string ConvoBaselineKey(string peerId, string convoId) => peerId + "|" + convoId;
 
-    private Dictionary<string, string>? GetConvoBaseline(string peerId, string convoId)
+    private static string ConvoBaselinePrefsKey(string peerId, string convoId) =>
+        ConvoBaselinePrefsPrefix + ConvoBaselineKey(peerId, convoId);
+
+    private Dictionary<string, string>? GetConvoBaselineCached(string peerId, string convoId)
     {
         lock (_convoDeltaLock)
             return _convoEntryBaseline.TryGetValue(ConvoBaselineKey(peerId, convoId), out var map) ? map : null;
+    }
+
+    /// <summary>
+    /// Load the acknowledged baseline once so the first change after an app restart is
+    /// still a delta instead of a whole-conversation send.
+    /// </summary>
+    private async Task<Dictionary<string, string>?> GetConvoBaselineAsync(string peerId, string convoId)
+    {
+        var cached = GetConvoBaselineCached(peerId, convoId);
+        if (cached != null)
+            return cached;
+
+        try
+        {
+            var json = await _prefs.GetStringAsync(ConvoBaselinePrefsKey(peerId, convoId));
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+
+            var stored = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+            if (stored is not { Count: > 0 })
+                return null;
+
+            var map = new Dictionary<string, string>(stored, StringComparer.OrdinalIgnoreCase);
+            lock (_convoDeltaLock)
+                _convoEntryBaseline.TryAdd(ConvoBaselineKey(peerId, convoId), map);
+            return GetConvoBaselineCached(peerId, convoId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task PersistConvoBaselineAsync(string peerId, string convoId, Dictionary<string, string> state)
+    {
+        try
+        {
+            await _prefs.SetStringAsync(
+                ConvoBaselinePrefsKey(peerId, convoId),
+                System.Text.Json.JsonSerializer.Serialize(state));
+        }
+        catch
+        {
+            // A failed preference write only costs one full send after restart.
+        }
     }
 
     /// <summary>
@@ -697,10 +747,12 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
                 (fingerprint, new Dictionary<string, string>(state, StringComparer.OrdinalIgnoreCase));
     }
 
-    private void CommitConvoBaseline(string peerId, string convoId, string? fingerprint)
+    private async Task CommitConvoBaselineAsync(string peerId, string convoId, string? fingerprint)
     {
         if (string.IsNullOrEmpty(fingerprint))
             return;
+
+        Dictionary<string, string>? committed = null;
         lock (_convoDeltaLock)
         {
             var key = ConvoBaselineKey(peerId, convoId);
@@ -714,35 +766,52 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             {
                 foreach (var entry in pending.State)
                     existing.TryAdd(entry.Key, entry.Value);
+                committed = existing;
             }
             else
             {
-                _convoEntryBaseline[key] = pending.State;
+                _convoEntryBaseline[key] = committed = pending.State;
             }
             _convoPendingState.Remove(key);
         }
+
+        if (committed != null)
+            await PersistConvoBaselineAsync(peerId, convoId, committed);
     }
 
     /// <summary>Remember messages an incoming payload carried, so we never echo them back.</summary>
-    private void MergeConvoBaseline(string peerId, string convoId, IEnumerable<ChatMessage> messages)
+    private async Task MergeConvoBaselineAsync(string peerId, string convoId, IEnumerable<ChatMessage> messages)
     {
+        var map = await GetConvoBaselineAsync(peerId, convoId);
+        Dictionary<string, string> snapshot;
         lock (_convoDeltaLock)
         {
             var key = ConvoBaselineKey(peerId, convoId);
-            if (!_convoEntryBaseline.TryGetValue(key, out var map))
+            if (map is null && !_convoEntryBaseline.TryGetValue(key, out map))
                 _convoEntryBaseline[key] = map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var message in messages)
             {
                 if (!string.IsNullOrEmpty(message.ItemId))
                     map[message.ItemId!] = SyncFingerprint.ForEntry(message);
             }
+            snapshot = map;
         }
+
+        await PersistConvoBaselineAsync(peerId, convoId, snapshot);
     }
 
-    private void InvalidateConvoBaseline(string peerId, string convoId)
+    private async Task InvalidateConvoBaselineAsync(string peerId, string convoId)
     {
         lock (_convoDeltaLock)
             _convoEntryBaseline.Remove(ConvoBaselineKey(peerId, convoId));
+
+        try
+        {
+            await _prefs.RemoveAsync(ConvoBaselinePrefsKey(peerId, convoId));
+        }
+        catch
+        {
+        }
     }
 
     private int PeerNoteProtocol(string peerId)
@@ -823,6 +892,13 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         }
 
         var dataJson = GalleryImageSyncPayload.Serialize(albumId, image);
+        if (!string.IsNullOrEmpty(image.ThumbnailBase64)
+            && GalleryImageSyncPayload.ForWireImage(image).ThumbnailBase64 is null)
+        {
+            SyncDebugLog.Info(
+                $"Album image {albumId}/{imageId}: not sending {image.ThumbnailBase64.Length:N0} char " +
+                $"thumbnail (full image {image.DataBase64?.Length ?? 0:N0} chars); receiver keeps a local tile");
+        }
         var item = new SyncQueueItem
         {
             Kind = SyncItemKind.AlbumImage,
@@ -1455,7 +1531,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             return;
 
         if (item.Kind == SyncItemKind.Conversation && !item.IsDelete)
-            CommitConvoBaseline(peerId, item.ItemId, item.ContentFingerprint);
+            await CommitConvoBaselineAsync(peerId, item.ItemId, item.ContentFingerprint);
 
         await RecordItemAcknowledgedAsync(peerId, item.Kind, item.ItemId, item.ContentFingerprint);
     }
@@ -2062,7 +2138,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             if (failedItem.Kind == SyncItemKind.Note && !failedItem.IsDelete)
                 InvalidateNoteBaseline(failedItem.ItemId);
             if (failedItem.Kind == SyncItemKind.Conversation && !failedItem.IsDelete)
-                InvalidateConvoBaseline(peerId, failedItem.ItemId);
+                await InvalidateConvoBaselineAsync(peerId, failedItem.ItemId);
             ApplyPeerBackoff(peerId);
         }
 
@@ -5142,7 +5218,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             // The sender already holds these messages; including them in its baseline keeps
             // the next push from echoing them back.
-            MergeConvoBaseline(fromDeviceId, convoId, payload.Messages);
+            await MergeConvoBaselineAsync(fromDeviceId, convoId, payload.Messages);
 
             // Push back only when we hold something the sender did not just send: a newer
             // version of a message it included, or (for a full snapshot) messages it lacks.
