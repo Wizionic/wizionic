@@ -1,0 +1,22 @@
+@using App.Shared.Services
+
+@* Read-only body for one notebook entry. Shared by Notes and the Projects note sidebar. *@
+@if (NoteContentFormatter.IsHtml(ContentFormat))
+{
+    <div class="ql-snow note-quill-display">
+        <div class="ql-editor">@((MarkupString)ResolvedHtml)</div>
+    </div>
+}
+else
+{
+    <div class="chat-markdown note-entry-body">
+        @((MarkupString)NoteContentFormatter.ToDisplayHtml(ResolvedHtml, ContentFormat))
+    </div>
+}
+
+@code {
+    /// <summary>Entry HTML with local image blob references already inlined as data URLs.</summary>
+    [Parameter] public string ResolvedHtml { get; set; } = "";
+
+    [Parameter] public string? ContentFormat { get; set; }
+}

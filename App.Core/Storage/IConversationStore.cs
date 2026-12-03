@@ -31,6 +31,13 @@ public interface IConversationStore
     Task SetPasswordProtectedAsync(string id, bool isProtected, long? protectionChangedTicks = null, CancellationToken ct = default);
 
     /// <summary>
+    /// Pins/unpins a chat above the unpinned sidebar group.
+    /// When <paramref name="pinnedChangedTicks"/> is null, stamps UtcNow (local action).
+    /// Remote sync passes the peer's ticks so pin LWW converges.
+    /// </summary>
+    Task SetConversationPinnedAsync(string id, bool pinned, long? pinnedChangedTicks = null, CancellationToken ct = default);
+
+    /// <summary>
     /// Sets sidebar order for chats (stable sort; does not change LastUpdated).
     /// </summary>
     Task ReorderConversationsAsync(IReadOnlyList<string> orderedIds, CancellationToken ct = default);

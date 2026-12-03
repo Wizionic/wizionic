@@ -68,15 +68,19 @@
             {
                 <div class="cf-item" style="font-size:0.75em; color:var(--cf-text-muted); padding-left:12px;">Loading chats…</div>
             }
-            @foreach (var c in localConvos.OrderBy(x => x.SortOrder).ThenByDescending(x => x.LastUpdated))
+            @foreach (var c in OrderedConvos)
             {
                 var isActive = activeConvoId == c.Id;
                 <div class="conversation-item @(isActive ? "active" : "") @(_dragConvoId == c.Id ? "note-dragging" : "") @(_dragOverConvoId == c.Id ? "note-drag-over" : "")"
                      data-reorder-id="@c.Id"
-                     @onpointerdown="e => OnConvoPointerDown(e, c.Id)"
+                     @onpointerdown="e => OnConvoPointerDown(e, c.Id, !c.IsPinned)"
                      @onpointerdown:preventDefault="false">
                     <div class="row-top">
                         <div class="title">
+                            @if (c.IsPinned)
+                            {
+                                <i class="cf-icon bi bi-pin-angle-fill" style="font-size:0.85em; margin-right:4px; opacity:0.9;" title="Pinned"></i>
+                            }
                             @if (c.IsPasswordProtected)
                             {
                                 <i class="cf-icon bi bi-lock-fill" style="font-size:0.85em; margin-right:4px; opacity:0.85;" title="Password protected"></i>
@@ -748,13 +752,17 @@
             }
             else
             {
+                var menuConvo = localConvos.FirstOrDefault(c => c.Id == openMenuId);
+                <div @onclick="() => ToggleConvoPinned(openMenuId)">
+                    <button type="button" class="menu-button"><i class="bi @(menuConvo?.IsPinned == true ? "bi-pin-angle-fill" : "bi-pin-angle")"></i></button>
+                    @(menuConvo?.IsPinned == true ? "Unpin from top" : "Pin to top")
+                </div>
                 <div @onclick="() => OpenRenameConvoDialog(openMenuId)">
                     <button type="button" class="menu-button"><i class="cf-icon bi bi-pencil-square"></i></button>
                     Rename
                 </div>
                 @if (AuthService.IsAuthenticated && AuthService.HasPassword)
                 {
-                    var menuConvo = localConvos.FirstOrDefault(c => c.Id == openMenuId);
                     @if (menuConvo?.IsPasswordProtected == true)
                     {
                         <div @onclick="() => RemoveChatProtection(openMenuId)">
@@ -1461,6 +1469,14 @@
 
     // Local history via store (types come from WasmConversationStore)
     List<LocalConvo> localConvos = new();
+
+    private IReadOnlyList<LocalConvo> OrderedConvos =>
+        localConvos
+            .OrderBy(c => c.IsPinned ? 0 : 1)
+            .ThenByDescending(c => c.IsPinned ? c.PinnedChangedTicks : 0)
+            .ThenBy(c => c.SortOrder)
+            .ThenByDescending(c => c.LastUpdated)
+            .ToList();
     string? activeConvoId;
     /// <summary>PDF attachments saved to the Documents library this page session (key = name|size).</summary>
     readonly HashSet<string> savedLibraryAttachments = new();
@@ -1715,7 +1731,7 @@
         }
         else if (localConvos.Any())
         {
-            activeConvoId = localConvos.OrderBy(c => c.SortOrder).ThenByDescending(c => c.LastUpdated).First().Id;
+            activeConvoId = OrderedConvos.First().Id;
             await LoadConversation(activeConvoId);
         }
         else
@@ -2684,7 +2700,7 @@
         }
     }
 
-    private async Task OnConvoPointerDown(PointerEventArgs e, string convoId)
+    private async Task OnConvoPointerDown(PointerEventArgs e, string convoId, bool canReorder)
     {
         if (string.Equals(e.PointerType, "mouse", StringComparison.OrdinalIgnoreCase) && e.Button != 0)
             return;
@@ -2698,7 +2714,8 @@
                 _reorderDotNetRef,
                 convoId,
                 e.ClientX,
-                e.ClientY);
+                e.ClientY,
+                canReorder);
         }
         catch (Exception ex)
         {
@@ -2717,6 +2734,11 @@
     [JSInvokable]
     public void OnReorderDragOver(string? overConvoId)
     {
+        // Pinned chats sit outside the reorderable group; do not highlight them.
+        if (!string.IsNullOrEmpty(overConvoId)
+            && localConvos.FirstOrDefault(c => c.Id == overConvoId)?.IsPinned == true)
+            overConvoId = null;
+
         if (_dragOverConvoId == overConvoId)
             return;
         _dragOverConvoId = overConvoId;
@@ -2734,8 +2756,7 @@
 
     [JSInvokable]
     public async Task OnReorderDrop(string sourceId, string targetId)
-    {
-        _dragConvoId = null;
+    {        _dragConvoId = null;
         _dragOverConvoId = null;
 
         if (string.IsNullOrEmpty(sourceId) || string.IsNullOrEmpty(targetId) || sourceId == targetId)
@@ -2744,7 +2765,16 @@
             return;
         }
 
+        var source = localConvos.FirstOrDefault(c => c.Id == sourceId);
+        var target = localConvos.FirstOrDefault(c => c.Id == targetId);
+        if (source is null || target is null || source.IsPinned || target.IsPinned)
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
         var ordered = localConvos
+            .Where(c => !c.IsPinned)
             .OrderBy(c => c.SortOrder)
             .ThenByDescending(c => c.LastUpdated)
             .ToList();
@@ -2763,6 +2793,22 @@
 
         await ConversationStore.ReorderConversationsAsync(ordered.Select(c => c.Id).ToList());
         localConvos = await ScopedChatIndex();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleConvoPinned(string? convoId)
+    {
+        if (string.IsNullOrEmpty(convoId))
+            return;
+
+        var convo = localConvos.FirstOrDefault(c => c.Id == convoId);
+        if (convo is null)
+            return;
+
+        await ConversationStore.SetConversationPinnedAsync(convoId, !convo.IsPinned);
+        localConvos = await ScopedChatIndex();
+        CloseMenu();
+        SyncService.ScheduleAutoSyncConvoAfterLocalSave(convoId, convo.Title);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -2983,6 +3029,9 @@
     {
         await base.OnAfterRenderAsync(firstRender);
         _hasRendered = true;
+
+        try { await JS.InvokeVoidAsync("appHighlightCodeBlocks", chatContainer); }
+        catch { /* highlighter may not be loaded during static render */ }
 
         if (firstRender)
         {
@@ -3799,8 +3848,36 @@
             .UseEmojiAndSmiley()
             .Build();
 
-        return Markdown.ToHtml(raw, pipeline);
+        var html = Markdown.ToHtml(raw, pipeline);
+        return AddCodeCopyButtons(html);
     }
+
+    private static readonly System.Text.RegularExpressions.Regex CodeBlockRegex = new(
+        @"<pre(?<attrs>[^>]*)>(?<body>.*?)</pre>",
+        System.Text.RegularExpressions.RegexOptions.Singleline |
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex CodeLanguageRegex = new(
+        @"class=""[^""]*\blanguage-([A-Za-z0-9_+\-]+)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string AddCodeCopyButtons(string html) =>
+        CodeBlockRegex.Replace(html, match =>
+        {
+            var attrs = match.Groups["attrs"].Value;
+            var body = match.Groups["body"].Value;
+            var language = CodeLanguageRegex.Match(body).Groups[1].Value;
+            var languageLabel = string.IsNullOrWhiteSpace(language)
+                ? ""
+                : "<span class=\"code-block-lang\">" + System.Net.WebUtility.HtmlEncode(language) + "</span>";
+            var wrapperClass = languageLabel.Length == 0 ? "code-block" : "code-block has-lang";
+            return "<div class=\"" + wrapperClass + "\">" + languageLabel +
+                   "<button type=\"button\" class=\"code-copy-btn\" data-copy-code " +
+                   "aria-label=\"Copy code\" title=\"Copy code\" aria-live=\"polite\"><span>Copy</span></button>" +
+                   "<pre" + attrs + ">" + body + "</pre></div>";
+        });
 
     static string? AttachmentDataUrl(Attachment att)
     {
@@ -4520,7 +4597,7 @@
         {
             if (localConvos.Any())
             {
-                activeConvoId = localConvos.OrderBy(c => c.SortOrder).ThenByDescending(c => c.LastUpdated).First().Id;
+                activeConvoId = OrderedConvos.First().Id;
                 await LoadConversation(activeConvoId);
             }
             else

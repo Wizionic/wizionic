@@ -5,6 +5,28 @@ All notable changes to Wizionic are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Projects: linked notes open in the side preview and can be edited there. Every entry in a whole-notebook link is editable with the basic formatting toolbar; single-entry links show just that entry, and saves sync through Notes.
+- Projects: drag the divider beside the preview to resize it; double-click the divider to reset. The width is remembered for the signed-in user on this device.
+- Notes and Projects now share `NoteEntryEditor` and `NoteEntryContent`, so note rendering, save behavior, and draft recovery stay consistent between the notebook page and the project sidebar.
+- Chat replies now use a colorful Markdown theme that follows the app theme: accent-colored headings, bold text, inline code, links, list markers, themed code blocks, and tinted table headers. Body text stays neutral.
+- Chat code blocks now include a **Copy** button with a copied/failed state; it works on desktop and touch. A language label appears automatically when the fenced block declares one, and that language is syntax-highlighted with the bundled highlight.js build — no language picker.
+- Chat sidebar chats can be pinned to the top from the **⋮** menu. Pinned chats show a pin icon, are excluded from unpinned drag reordering, and sync their pin state across devices.
+- Settings → Appearance now has a **Markdown theme** dropdown with three light palettes (Ocean, Parchment, Candy) and three dark palettes (OpenCode, Synthwave, Gruvbox). Ocean and OpenCode are the defaults. Light and dark choices are remembered separately and sync with the Appearance category. Parchment turns chat Markdown into a serif paper document; Candy adds badge backgrounds, tinted heading blocks, and rainbow list markers. Message/input backgrounds always follow the app theme; the Markdown palette only changes text and code colors.
+
+### Changed
+
+- Dark theme: user message bubbles use the previous assistant surface, and assistant replies now share the page background so they blend into the canvas. Chat Markdown accents were retuned to a more vivid purple, orange, green, and blue closer to the OpenCode palette.
+
+### Fixed
+
+- Chat tables now wrap their cells and long values instead of being clipped, and a reply containing a table widens the message column (up to 1320 px) so wide tables stay readable. The composer keeps its normal width.
+- Notes: read-only HTML entries now keep the same line breaks and blank lines the Quill editor shows, including pasted/imported notes whose lines end with `<br>` plus a source newline.
+- Notes: entering edit mode keeps the current scroll position instead of jumping past the note and into the next entry.
+
 ## [0.3.36] — 2026-11-30
 
 ### Added

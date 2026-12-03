@@ -1,0 +1,83 @@
+.project-note-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--cf-bg, #fff);
+    border-inline-start: 1px solid var(--cf-border);
+    color: var(--color-text);
+}
+
+.project-note-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--cf-border);
+    background: var(--cf-bg, #fff);
+}
+
+.project-note-header strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.project-note-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex: none;
+}
+
+.project-note-header-actions a,
+.project-note-header-actions button {
+    display: inline-grid;
+    place-items: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.project-note-header-actions a:hover,
+.project-note-header-actions a:focus-visible,
+.project-note-header-actions button:hover,
+.project-note-header-actions button:focus-visible {
+    background: var(--cf-bg-subtle, #eee);
+}
+
+.project-note-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0.85rem 0.75rem 1.5rem;
+    overflow: auto;
+    overflow-anchor: none;
+}
+
+.project-note-body ::deep .note-entry-wrap {
+    margin-bottom: 1rem;
+}
+
+.project-note-body ::deep .quill-editor-host {
+    min-width: 0;
+}
+
+.project-note-status {
+    padding: 0.9rem 0.85rem;
+    color: var(--color-text-muted);
+    font-size: 0.9rem;
+}
+
+.project-note-status.is-error {
+    color: #b91c1c;
+}

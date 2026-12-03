@@ -2,12 +2,16 @@
 // Used for notebooks and chat history. HTML5 drag-and-drop is unreliable in Blazor Hybrid.
 // Items must have data-reorder-id="{id}".
 window.appNotesReorder = window.appNotesReorder || {
-    start: function (dotNetRef, itemId, startX, startY) {
+    start: function (dotNetRef, itemId, startX, startY, canReorder) {
         if (!dotNetRef || !itemId)
             return;
 
+        if (canReorder === undefined)
+            canReorder = true;
+
         const threshold = 6;
         let dragStarted = false;
+        let moved = false;
         let lastOverId = null;
 
         const getItemAt = (x, y) => {
@@ -20,6 +24,12 @@ window.appNotesReorder = window.appNotesReorder || {
             const clientY = e.clientY ?? (e.touches && e.touches[0]?.clientY);
             if (clientX == null || clientY == null)
                 return;
+
+            if (!canReorder) {
+                if (Math.abs(clientX - startX) >= threshold || Math.abs(clientY - startY) >= threshold)
+                    moved = true;
+                return;
+            }
 
             if (!dragStarted) {
                 const dx = Math.abs(clientX - startX);
@@ -62,10 +72,12 @@ window.appNotesReorder = window.appNotesReorder || {
             document.body.style.cursor = '';
             document.body.classList.remove('note-list-reordering');
 
-            if (!dragStarted) {
-                try {
-                    dotNetRef.invokeMethodAsync('OnReorderClick', itemId);
-                } catch (_) { }
+            if (!dragStarted || !canReorder) {
+                if (canReorder || !moved) {
+                    try {
+                        dotNetRef.invokeMethodAsync('OnReorderClick', itemId);
+                    } catch (_) { }
+                }
                 return;
             }
 
@@ -178,11 +190,35 @@ window.appNotesUi = window.appNotesUi || (function () {
         saveHandler = null;
     }
 
+    function getScrollTop(element) {
+        return element ? element.scrollTop : 0;
+    }
+
+    // Restore after the editor has taken its final layout (two frames).
+    function restoreScroll(element, top) {
+        if (!element || typeof top !== 'number' || !isFinite(top))
+            return;
+
+        const apply = () => {
+            const previous = element.style.scrollBehavior;
+            element.style.scrollBehavior = 'auto';
+            element.scrollTop = top;
+            element.style.scrollBehavior = previous;
+        };
+
+        if (typeof requestAnimationFrame === 'function')
+            requestAnimationFrame(() => requestAnimationFrame(apply));
+        else
+            apply();
+    }
+
     return {
         setStoragePrefix: setStoragePrefix,
         getLastNotebookId: getLastNotebookId,
         setLastNotebookId: setLastNotebookId,
         bindSaveHotkey: bindSaveHotkey,
-        unbindSaveHotkey: unbindSaveHotkey
+        unbindSaveHotkey: unbindSaveHotkey,
+        getScrollTop: getScrollTop,
+        restoreScroll: restoreScroll
     };
 })();

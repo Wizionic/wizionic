@@ -16,6 +16,14 @@ public static class NoteContentFormatter
         .UseEmojiAndSmiley()
         .Build();
 
+    // Pretty-printed HTML carries newlines between block tags. Quill ignores that
+    // formatting whitespace, but the read-only view uses pre-wrap (to match Quill's
+    // text line breaks), so strip it here. Newlines inside text are kept because
+    // Quill renders those as the same blank lines the editor shows.
+    private static readonly Regex InterBlockWhitespace = new(
+        @"(</(?:p|div|h[1-6]|ul|ol|li|blockquote|pre|table|thead|tbody|tr|td|th)>)[\r\n\t ]+(?=<)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public static bool IsHtml(string? contentFormat) =>
         string.Equals(contentFormat, FormatHtml, StringComparison.OrdinalIgnoreCase);
 
@@ -24,7 +32,9 @@ public static class NoteContentFormatter
         if (string.IsNullOrWhiteSpace(content))
             return "";
 
-        return IsHtml(contentFormat) ? content : Markdown.ToHtml(content, Pipeline);
+        return IsHtml(contentFormat)
+            ? InterBlockWhitespace.Replace(content, "$1")
+            : Markdown.ToHtml(content, Pipeline);
     }
 
     public static string ToEditorHtml(string content, string? contentFormat)

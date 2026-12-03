@@ -29,6 +29,8 @@ Other devices must use port **5150** (not 5050) and the **IP** if the `.local` n
 
 Theme follows a palette or the OS. On desktop you can put the main icons on the **top** or as a **left** rail. Right-click the nav bar to show or hide individual icons, including **Documents**.
 
+**Markdown theme** sets the colors used for headings, bold text, code, links, and list markers in chat replies. Three light palettes (Ocean, Parchment, Candy) and three dark palettes (OpenCode, Synthwave, Gruvbox) are available. Ocean and OpenCode are the defaults. Message backgrounds always follow the app theme; the Markdown palette changes text and code colors only, including automatic syntax highlighting for fenced code blocks. Each mode remembers its own choice, so switching between a light and dark app theme keeps the right palette. The selection follows the same Appearance sync as the main theme.
+
 **Ctrl +** / **Ctrl −** zoom the whole app; a small badge shows the current zoom percent. **Ctrl 0** resets to 100% and re-calibrates the badge. You can also check the level anytime via right-click → **Show zoom level**.
 
 ## Desktop {#desktop}

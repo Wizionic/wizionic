@@ -933,7 +933,9 @@ public class WasmSyncService : ISyncService, IWebRtcTransportCallbacks
             var meta = index.FirstOrDefault(c => c.Id == convoId);
             var isProtected = meta?.IsPasswordProtected == true;
             var proticks = meta?.ProtectionChangedTicks ?? 0;
-            var json = ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom, isProtected, proticks);
+            var isPinned = meta?.IsPinned == true;
+            var pinticks = meta?.PinnedChangedTicks ?? 0;
+            var json = ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom, isProtected, proticks, isPinned, pinticks);
             await _hub.InvokeAsync("SendSyncPayload", targetDeviceId, convoId, json, MyDeviceId ?? "");
         }
         catch (Exception ex)

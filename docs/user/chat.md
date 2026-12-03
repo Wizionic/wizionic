@@ -9,6 +9,14 @@ Type in the box and send. The selected model answers using your conversation on 
 
 A reply stops when the model finishes or when it hits **Settings → Reply length** (default 16,384 new tokens). That is not the same as the model’s context window.
 
+## Pinned chats
+
+Use the **⋮** menu on a chat in the sidebar and choose **Pin to top**. Pinned chats stay above the unpinned list and show a pin icon. They are excluded from drag reordering, so unpinned chats only reorder among themselves. Choose **Unpin from top** to return the chat to the unpinned group. Pin state syncs with the chat.
+
+Replies are rendered as Markdown, including tables. Table cells wrap to the message width, and a reply with a table widens the message column (up to 1320 px) so wide tables stay readable. The composer keeps its normal width.
+
+Markdown styling follows the app theme: headings, bold text, inline code, links, and list markers use accent colors, while body text stays neutral for readability. Assistant message backgrounds always follow the app theme; the Markdown palette changes text and code colors only. Fenced code blocks that declare a language are syntax-highlighted automatically and include a **Copy** button. Pick a different Markdown palette under [Settings → Appearance](/help/settings-appearance) — three light and three dark palettes are available, and each mode remembers its own choice.
+
 ## Model menu
 
 **Profiles** appear first in the menu when you have created any on [Settings → Model profiles](/settings). A profile is a named stack (chat + image + speech). Palette, mic, Speak, and vision proxy follow the profile.

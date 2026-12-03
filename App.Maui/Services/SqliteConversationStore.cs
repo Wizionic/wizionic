@@ -78,7 +78,9 @@ public class SqliteConversationStore : IConversationStore
                 DateTime.Parse(m.LastUpdated),
                 m.SortOrder,
                 m.IsPasswordProtected,
-                m.ProtectionChangedTicks))
+                m.ProtectionChangedTicks,
+                m.IsPinned,
+                m.PinnedChangedTicks))
             .ToList();
     }
 
@@ -102,7 +104,7 @@ public class SqliteConversationStore : IConversationStore
             if (!deletedAtTicks.HasValue && backfillMissingFingerprints && string.IsNullOrEmpty(fingerprint))
             {
                 var messages = await LoadConversationAsync(m.Id, ct);
-                fingerprint = SyncFingerprint.ForConversation(m.Id, title, messages, m.IsPasswordProtected, m.ProtectionChangedTicks);
+                fingerprint = SyncFingerprint.ForConversation(m.Id, title, messages, m.IsPasswordProtected, m.ProtectionChangedTicks, m.IsPinned, m.PinnedChangedTicks);
                 await _db.UpsertConvoMetaAsync(m with { ContentFingerprint = fingerprint }, ct);
             }
 
@@ -161,7 +163,9 @@ public class SqliteConversationStore : IConversationStore
             existing?.TitleIsCustom ?? false,
             existing?.SortOrder ?? 0,
             existing?.IsPasswordProtected ?? false,
-            existing?.ProtectionChangedTicks ?? 0), ct);
+            existing?.ProtectionChangedTicks ?? 0,
+            existing?.IsPinned ?? false,
+            existing?.PinnedChangedTicks ?? 0), ct);
 
         await _db.DeleteConvoContentAsync(existing?.StorageKey ?? storageKey, ct);
         return deletedAt;
@@ -192,7 +196,7 @@ public class SqliteConversationStore : IConversationStore
         var messages = await LoadConversationAsync(id, ct);
         var isProtected = existing?.IsPasswordProtected ?? false;
         var protectionTicks = existing?.ProtectionChangedTicks ?? 0;
-        var contentFingerprint = SyncFingerprint.ForConversation(id, normalizedTitle, messages, isProtected, protectionTicks);
+        var contentFingerprint = SyncFingerprint.ForConversation(id, normalizedTitle, messages, isProtected, protectionTicks, existing?.IsPinned ?? false, existing?.PinnedChangedTicks ?? 0);
 
         await _db.UpsertConvoMetaAsync(new SqliteHistoryDatabase.ConvoMetaRow(
             existing?.StorageKey ?? storageKey,
@@ -206,7 +210,9 @@ public class SqliteConversationStore : IConversationStore
             true,
             existing?.SortOrder ?? 0,
             isProtected,
-            protectionTicks), ct);
+            protectionTicks,
+            existing?.IsPinned ?? false,
+            existing?.PinnedChangedTicks ?? 0), ct);
     }
 
     public async Task UpdateIndexAfterSaveAsync(string id, List<ChatMessage> messages, List<LocalConvo> currentIndex, CancellationToken ct = default)
@@ -235,7 +241,7 @@ public class SqliteConversationStore : IConversationStore
         bool syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
         var isProtected = existing?.IsPasswordProtected ?? false;
         var protectionTicks = existing?.ProtectionChangedTicks ?? 0;
-        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, protectionTicks);
+        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, protectionTicks, existing?.IsPinned ?? false, existing?.PinnedChangedTicks ?? 0);
 
         int sortOrder;
         if (existing is null)
@@ -266,7 +272,9 @@ public class SqliteConversationStore : IConversationStore
             titleIsCustom,
             sortOrder,
             isProtected,
-            protectionTicks), ct);
+            protectionTicks,
+            existing?.IsPinned ?? false,
+            existing?.PinnedChangedTicks ?? 0), ct);
 
         await SetLastConvoIdAsync(id, ct);
     }
@@ -338,7 +346,9 @@ public class SqliteConversationStore : IConversationStore
             existing?.TitleIsCustom ?? false,
             existing?.SortOrder ?? 0,
             existing?.IsPasswordProtected ?? false,
-            existing?.ProtectionChangedTicks ?? 0), ct);
+            existing?.ProtectionChangedTicks ?? 0,
+            existing?.IsPinned ?? false,
+            existing?.PinnedChangedTicks ?? 0), ct);
     }
 
     public async Task SetPasswordProtectedAsync(string id, bool isProtected, long? protectionChangedTicks = null, CancellationToken ct = default)
@@ -351,7 +361,7 @@ public class SqliteConversationStore : IConversationStore
         var title = string.IsNullOrWhiteSpace(existing.Title) ? "(empty)" : existing.Title;
         var messages = await LoadConversationAsync(id, ct);
         var ticks = protectionChangedTicks is > 0 ? protectionChangedTicks.Value : DateTime.UtcNow.Ticks;
-        var fingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, ticks);
+        var fingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, ticks, existing.IsPinned, existing.PinnedChangedTicks);
 
         await _db.UpsertConvoMetaAsync(existing with
         {
@@ -359,6 +369,33 @@ public class SqliteConversationStore : IConversationStore
             ProtectionChangedTicks = ticks,
             ContentFingerprint = fingerprint,
             LastUpdated = DateTime.UtcNow.ToString("o")
+        }, ct);
+    }
+
+    public async Task SetConversationPinnedAsync(string id, bool pinned, long? pinnedChangedTicks = null, CancellationToken ct = default)
+    {
+        var ns = GetPrefix();
+        var existing = await _db.GetConvoMetaByIdAsync(ns, id, ct);
+        if (existing == null)
+            return;
+
+        var ticks = pinnedChangedTicks is > 0 ? pinnedChangedTicks.Value : DateTime.UtcNow.Ticks;
+        var title = string.IsNullOrWhiteSpace(existing.Title) ? "(empty)" : existing.Title;
+        var messages = await LoadConversationAsync(id, ct);
+        var fingerprint = SyncFingerprint.ForConversation(
+            id,
+            title,
+            messages,
+            existing.IsPasswordProtected,
+            existing.ProtectionChangedTicks,
+            pinned,
+            ticks);
+
+        await _db.UpsertConvoMetaAsync(existing with
+        {
+            IsPinned = pinned,
+            PinnedChangedTicks = ticks,
+            ContentFingerprint = fingerprint
         }, ct);
     }
 

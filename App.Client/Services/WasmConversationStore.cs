@@ -40,7 +40,9 @@ public class WasmConversationStore : IConversationStore
         bool? titleIsCustom,
         int? sortOrder = null,
         bool? isPasswordProtected = null,
-        long? protectionChangedTicks = null);
+        long? protectionChangedTicks = null,
+        bool? isPinned = null,
+        long? pinnedChangedTicks = null);
 
     private static bool HasCustomTitle(StoredMeta? meta) => meta?.titleIsCustom == true;
 
@@ -98,7 +100,9 @@ public class WasmConversationStore : IConversationStore
                 DateTime.Parse(m.lastUpdated),
                 m.sortOrder ?? 0,
                 m.isPasswordProtected == true,
-                m.protectionChangedTicks ?? 0))
+                m.protectionChangedTicks ?? 0,
+                m.isPinned == true,
+                m.pinnedChangedTicks ?? 0))
             .ToList();
     }
 
@@ -117,7 +121,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = m.titleIsCustom ?? false,
             sortOrder = m.sortOrder ?? 0,
             isPasswordProtected = m.isPasswordProtected == true,
-            protectionChangedTicks = m.protectionChangedTicks ?? 0
+            protectionChangedTicks = m.protectionChangedTicks ?? 0,
+            isPinned = m.isPinned == true,
+            pinnedChangedTicks = m.pinnedChangedTicks ?? 0
         });
     }
 
@@ -141,7 +147,7 @@ public class WasmConversationStore : IConversationStore
             if (!deletedAtTicks.HasValue)
             {
                 var messages = await LoadConversationAsync(m.id, ct);
-                var computed = SyncFingerprint.ForConversation(m.id, title, messages, m.isPasswordProtected == true, m.protectionChangedTicks ?? 0);
+                var computed = SyncFingerprint.ForConversation(m.id, title, messages, m.isPasswordProtected == true, m.protectionChangedTicks ?? 0, m.isPinned == true, m.pinnedChangedTicks ?? 0);
                 if (!string.IsNullOrEmpty(fingerprint) && !string.Equals(fingerprint, computed, StringComparison.Ordinal))
                 {
                     Console.WriteLine(
@@ -189,7 +195,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = meta.titleIsCustom ?? false,
             sortOrder = meta.sortOrder ?? 0,
             isPasswordProtected = meta.isPasswordProtected == true,
-            protectionChangedTicks = meta.protectionChangedTicks ?? 0
+            protectionChangedTicks = meta.protectionChangedTicks ?? 0,
+            isPinned = meta.isPinned == true,
+            pinnedChangedTicks = meta.pinnedChangedTicks ?? 0
         });
     }
 
@@ -216,7 +224,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = existing?.titleIsCustom ?? false,
             sortOrder = existing?.sortOrder ?? 0,
             isPasswordProtected = existing?.isPasswordProtected == true,
-            protectionChangedTicks = existing?.protectionChangedTicks ?? 0
+            protectionChangedTicks = existing?.protectionChangedTicks ?? 0,
+            isPinned = existing?.isPinned == true,
+            pinnedChangedTicks = existing?.pinnedChangedTicks ?? 0
         });
 
         await _js.InvokeVoidAsync("idbDeleteConvoContent", existing?.key ?? metaKey);
@@ -323,7 +333,7 @@ public class WasmConversationStore : IConversationStore
         var messages = await LoadConversationAsync(id, ct);
         var isProtected = existing?.isPasswordProtected == true;
         var protectionTicks = existing?.protectionChangedTicks ?? 0;
-        var contentFingerprint = SyncFingerprint.ForConversation(id, normalizedTitle, messages, isProtected, protectionTicks);
+        var contentFingerprint = SyncFingerprint.ForConversation(id, normalizedTitle, messages, isProtected, protectionTicks, existing?.isPinned == true, existing?.pinnedChangedTicks ?? 0);
 
         await _js.InvokeVoidAsync("idbPutMeta", new
         {
@@ -338,7 +348,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = true,
             sortOrder = existing?.sortOrder ?? 0,
             isPasswordProtected = isProtected,
-            protectionChangedTicks = protectionTicks
+            protectionChangedTicks = protectionTicks,
+            isPinned = existing?.isPinned == true,
+            pinnedChangedTicks = existing?.pinnedChangedTicks ?? 0
         });
     }
 
@@ -367,7 +379,7 @@ public class WasmConversationStore : IConversationStore
         bool syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
         var isProtected = existing?.isPasswordProtected == true;
         var protectionTicks = existing?.protectionChangedTicks ?? 0;
-        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, protectionTicks);
+        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, protectionTicks, existing?.isPinned == true, existing?.pinnedChangedTicks ?? 0);
 
         int sortOrder;
         if (existing is null)
@@ -399,7 +411,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom,
             sortOrder,
             isPasswordProtected = isProtected,
-            protectionChangedTicks = protectionTicks
+            protectionChangedTicks = protectionTicks,
+            isPinned = existing?.isPinned == true,
+            pinnedChangedTicks = existing?.pinnedChangedTicks ?? 0
         });
 
         await SetLastConvoIdAsync(id, ct);
@@ -428,7 +442,9 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = existing?.titleIsCustom ?? false,
             sortOrder = existing?.sortOrder ?? 0,
             isPasswordProtected = existing?.isPasswordProtected == true,
-            protectionChangedTicks = existing?.protectionChangedTicks ?? 0
+            protectionChangedTicks = existing?.protectionChangedTicks ?? 0,
+            isPinned = existing?.isPinned == true,
+            pinnedChangedTicks = existing?.pinnedChangedTicks ?? 0
         });
     }
 
@@ -441,7 +457,7 @@ public class WasmConversationStore : IConversationStore
         var title = string.IsNullOrWhiteSpace(existing.title) ? "(empty)" : existing.title;
         var messages = await LoadConversationAsync(id, ct);
         var ticks = protectionChangedTicks is > 0 ? protectionChangedTicks.Value : DateTime.UtcNow.Ticks;
-        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, ticks);
+        var contentFingerprint = SyncFingerprint.ForConversation(id, title, messages, isProtected, ticks, existing.isPinned == true, existing.pinnedChangedTicks ?? 0);
 
         await _js.InvokeVoidAsync("idbPutMeta", new
         {
@@ -456,7 +472,46 @@ public class WasmConversationStore : IConversationStore
             titleIsCustom = existing.titleIsCustom ?? false,
             sortOrder = existing.sortOrder ?? 0,
             isPasswordProtected = isProtected,
-            protectionChangedTicks = ticks
+            protectionChangedTicks = ticks,
+            isPinned = existing.isPinned == true,
+            pinnedChangedTicks = existing.pinnedChangedTicks ?? 0
+        });
+    }
+
+    public async Task SetConversationPinnedAsync(string id, bool pinned, long? pinnedChangedTicks = null, CancellationToken ct = default)
+    {
+        var existing = await GetMetaByIdAsync(id);
+        if (existing == null)
+            return;
+
+        var ticks = pinnedChangedTicks is > 0 ? pinnedChangedTicks.Value : DateTime.UtcNow.Ticks;
+        var title = string.IsNullOrWhiteSpace(existing.title) ? "(empty)" : existing.title;
+        var messages = await LoadConversationAsync(id, ct);
+        var fingerprint = SyncFingerprint.ForConversation(
+            id,
+            title,
+            messages,
+            existing.isPasswordProtected == true,
+            existing.protectionChangedTicks ?? 0,
+            pinned,
+            ticks);
+
+        await _js.InvokeVoidAsync("idbPutMeta", new
+        {
+            key = existing.key,
+            id = existing.id,
+            @namespace = existing.@namespace,
+            title = existing.title,
+            lastUpdated = existing.lastUpdated,
+            syncEnabled = existing.syncEnabled,
+            contentFingerprint = fingerprint,
+            deletedAt = existing.deletedAt ?? "",
+            titleIsCustom = existing.titleIsCustom ?? false,
+            sortOrder = existing.sortOrder ?? 0,
+            isPasswordProtected = existing.isPasswordProtected == true,
+            protectionChangedTicks = existing.protectionChangedTicks ?? 0,
+            isPinned = pinned,
+            pinnedChangedTicks = ticks
         });
     }
 
@@ -489,7 +544,9 @@ public class WasmConversationStore : IConversationStore
                 titleIsCustom = m.titleIsCustom ?? false,
                 sortOrder = i,
                 isPasswordProtected = m.isPasswordProtected == true,
-                protectionChangedTicks = m.protectionChangedTicks ?? 0
+                protectionChangedTicks = m.protectionChangedTicks ?? 0,
+                isPinned = m.isPinned == true,
+                pinnedChangedTicks = m.pinnedChangedTicks ?? 0
             });
         }
     }

@@ -56,7 +56,9 @@ public sealed partial class SqliteHistoryDatabase
                 content_fingerprint TEXT,
                 deleted_at TEXT,
                 title_is_custom INTEGER NOT NULL DEFAULT 0,
-                sort_order INTEGER NOT NULL DEFAULT 0
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                is_pinned INTEGER NOT NULL DEFAULT 0,
+                pinned_changed_ticks INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_conversation_meta_ns ON conversation_meta(namespace);
             CREATE INDEX IF NOT EXISTS idx_conversation_meta_id ON conversation_meta(id);
@@ -234,6 +236,8 @@ public sealed partial class SqliteHistoryDatabase
         await TryAddColumnAsync(conn, "conversation_meta", "sort_order", "INTEGER NOT NULL DEFAULT 0", ct);
         await TryAddColumnAsync(conn, "conversation_meta", "is_password_protected", "INTEGER NOT NULL DEFAULT 0", ct);
         await TryAddColumnAsync(conn, "conversation_meta", "protection_changed_ticks", "INTEGER NOT NULL DEFAULT 0", ct);
+        await TryAddColumnAsync(conn, "conversation_meta", "is_pinned", "INTEGER NOT NULL DEFAULT 0", ct);
+        await TryAddColumnAsync(conn, "conversation_meta", "pinned_changed_ticks", "INTEGER NOT NULL DEFAULT 0", ct);
         await TryAddColumnAsync(conn, "album_meta", "is_password_protected", "INTEGER NOT NULL DEFAULT 0", ct);
         await TryAddColumnAsync(conn, "album_meta", "sort_order", "INTEGER NOT NULL DEFAULT 0", ct);
         await TryAddColumnAsync(conn, "album_meta", "protection_changed_ticks", "INTEGER NOT NULL DEFAULT 0", ct);
@@ -311,7 +315,9 @@ public sealed partial class SqliteHistoryDatabase
         bool TitleIsCustom,
         int SortOrder = 0,
         bool IsPasswordProtected = false,
-        long ProtectionChangedTicks = 0);
+        long ProtectionChangedTicks = 0,
+        bool IsPinned = false,
+        long PinnedChangedTicks = 0);
 
     public record NoteMetaRow(
         string StorageKey,
@@ -405,7 +411,7 @@ public sealed partial class SqliteHistoryDatabase
         cmd.CommandText = """
             SELECT storage_key, id, namespace, title, last_updated, sync_enabled,
                    content_fingerprint, deleted_at, title_is_custom, sort_order, is_password_protected,
-                   protection_changed_ticks
+                   protection_changed_ticks, is_pinned, pinned_changed_ticks
             FROM conversation_meta
             WHERE namespace = $ns
             """;
@@ -421,7 +427,7 @@ public sealed partial class SqliteHistoryDatabase
         cmd.CommandText = """
             SELECT storage_key, id, namespace, title, last_updated, sync_enabled,
                    content_fingerprint, deleted_at, title_is_custom, sort_order, is_password_protected,
-                   protection_changed_ticks
+                   protection_changed_ticks, is_pinned, pinned_changed_ticks
             FROM conversation_meta
             WHERE namespace = $ns AND id = $id
             LIMIT 1
@@ -441,8 +447,8 @@ public sealed partial class SqliteHistoryDatabase
             INSERT INTO conversation_meta (
                 storage_key, id, namespace, title, last_updated, sync_enabled,
                 content_fingerprint, deleted_at, title_is_custom, sort_order, is_password_protected,
-                protection_changed_ticks)
-            VALUES ($key, $id, $ns, $title, $last, $sync, $fp, $deleted, $custom, $sort, $locked, $proticks)
+                protection_changed_ticks, is_pinned, pinned_changed_ticks)
+            VALUES ($key, $id, $ns, $title, $last, $sync, $fp, $deleted, $custom, $sort, $locked, $proticks, $pinned, $pinticks)
             ON CONFLICT(storage_key) DO UPDATE SET
                 id = excluded.id,
                 namespace = excluded.namespace,
@@ -454,7 +460,9 @@ public sealed partial class SqliteHistoryDatabase
                 title_is_custom = excluded.title_is_custom,
                 sort_order = excluded.sort_order,
                 is_password_protected = excluded.is_password_protected,
-                protection_changed_ticks = excluded.protection_changed_ticks;
+                protection_changed_ticks = excluded.protection_changed_ticks,
+                is_pinned = excluded.is_pinned,
+                pinned_changed_ticks = excluded.pinned_changed_ticks;
             """;
         BindConvoMeta(cmd, row);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -1021,6 +1029,8 @@ public sealed partial class SqliteHistoryDatabase
         cmd.Parameters.AddWithValue("$sort", row.SortOrder);
         cmd.Parameters.AddWithValue("$locked", row.IsPasswordProtected ? 1 : 0);
         cmd.Parameters.AddWithValue("$proticks", row.ProtectionChangedTicks);
+        cmd.Parameters.AddWithValue("$pinned", row.IsPinned ? 1 : 0);
+        cmd.Parameters.AddWithValue("$pinticks", row.PinnedChangedTicks);
     }
 
     private static void BindNoteMeta(SqliteCommand cmd, NoteMetaRow row)
@@ -1063,6 +1073,8 @@ public sealed partial class SqliteHistoryDatabase
             var sortOrder = reader.FieldCount > 9 && !reader.IsDBNull(9) ? (int)reader.GetInt64(9) : 0;
             var isProtected = reader.FieldCount > 10 && !reader.IsDBNull(10) && reader.GetInt64(10) != 0;
             var proticks = reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetInt64(11) : 0L;
+            var isPinned = reader.FieldCount > 12 && !reader.IsDBNull(12) && reader.GetInt64(12) != 0;
+            var pinticks = reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetInt64(13) : 0L;
             rows.Add(new ConvoMetaRow(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -1075,7 +1087,9 @@ public sealed partial class SqliteHistoryDatabase
                 reader.GetInt64(8) != 0,
                 sortOrder,
                 isProtected,
-                proticks));
+                proticks,
+                isPinned,
+                pinticks));
         }
 
         return rows;

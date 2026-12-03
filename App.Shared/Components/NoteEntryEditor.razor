@@ -1,0 +1,343 @@
+@using App.Core.Storage
+@using App.Shared.Services
+@implements IAsyncDisposable
+@inject INoteStore NoteStore
+@inject INoteImageBlobStore NoteBlobs
+@inject INotesSyncBridge SyncBridge
+
+@if (!_ready)
+{
+    <div class="note-editor-loading" role="status">Loading editor…</div>
+}
+else
+{
+    <QuillEditor @ref="quillEditor"
+                 @key="Entry.ItemId"
+                 InitialHtml="@_initialHtml"
+                 HtmlChanged="OnHtmlChanged">
+        <ToolbarContent>
+            <select class="ql-header">
+                <option selected=""></option>
+                <option value="1"></option>
+                <option value="2"></option>
+                <option value="3"></option>
+            </select>
+            <span class="ql-formats">
+                <button type="button" class="ql-bold"></button>
+                <button type="button" class="ql-italic"></button>
+                <button type="button" class="ql-underline"></button>
+                <button type="button" class="ql-strike"></button>
+            </span>
+            <span class="ql-formats">
+                <select class="ql-color"></select>
+                <select class="ql-background"></select>
+            </span>
+            <span class="ql-formats">
+                <button type="button" class="ql-list" value="ordered"></button>
+                <button type="button" class="ql-list" value="bullet"></button>
+            </span>
+            <span class="ql-formats">
+                <button type="button" class="ql-link"></button>
+                <button type="button" class="ql-image"></button>
+            </span>
+            @if (ToolbarExtras is not null)
+            {
+                @ToolbarExtras
+            }
+        </ToolbarContent>
+    </QuillEditor>
+}
+
+@if (!string.IsNullOrEmpty(Status))
+{
+    <div class="notes-mic-status @(StatusIsError ? "is-error" : "")">@Status</div>
+}
+
+@code {
+    /// <summary>
+    /// One editable notebook entry. Owns Quill, the mount baseline, draft checkpoints,
+    /// and the commit to <see cref="INoteStore"/>. Parents render the surrounding card
+    /// and Save/Cancel buttons and call <see cref="CommitAsync"/> / <see cref="CancelAsync"/>.
+    /// </summary>
+    [Parameter, EditorRequired] public string NotebookId { get; set; } = "";
+
+    [Parameter] public string NotebookTitle { get; set; } = "Untitled";
+
+    [Parameter, EditorRequired] public ChatMessage Entry { get; set; } = default!;
+
+    /// <summary>Notes-only toolbar buttons (AI edit, dictation). The Projects sidebar omits these.</summary>
+    [Parameter] public RenderFragment? ToolbarExtras { get; set; }
+
+    [Parameter] public string? Status { get; set; }
+
+    [Parameter] public bool StatusIsError { get; set; }
+
+    [Parameter] public EventCallback<ChatMessage> EntrySaved { get; set; }
+
+    [Parameter] public EventCallback<string> SaveError { get; set; }
+
+    /// <summary>Raised once Quill reports its canonical HTML after mounting.</summary>
+    [Parameter] public EventCallback Mounted { get; set; }
+
+    private QuillEditor? quillEditor;
+    private readonly SemaphoreSlim _draftGate = new(1);
+    private readonly SemaphoreSlim _commitGate = new(1);
+    private ChatMessage _durableEntry = default!;
+    private string _draftSession = "";
+    private string _initialHtml = "";
+    private string _baselineHtml = "";
+    private string? _activeEditHtml;
+    private bool _baselineCaptured;
+    private bool _dirty;
+    private bool _hasCheckpoint;
+    private int _draftGeneration;
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _durableEntry = Entry;
+        _draftSession = Guid.NewGuid().ToString("N");
+        var blobs = await LoadBlobDataUrlsAsync(Entry.Content);
+        _initialHtml = NoteImageBlobCodec.Inline(
+            NoteContentFormatter.ToEditorHtml(Entry.Content ?? "", Entry.ContentFormat),
+            blobs);
+        _baselineHtml = _initialHtml;
+        _activeEditHtml = _initialHtml;
+        _ready = true;
+    }
+
+    private async Task<Dictionary<string, string>> LoadBlobDataUrlsAsync(string? html)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hash in NoteImageBlobCodec.ReferencedHashes(html).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var blob = await NoteBlobs.GetAsync(hash);
+            if (blob is not null)
+                map[hash] = NoteImageBlobCodec.DataUrl(blob);
+        }
+        return map;
+    }
+
+    private void OnHtmlChanged(string html)
+    {
+        if (!_baselineCaptured)
+        {
+            // First callback is Quill's canonical form after mount — not a user edit.
+            _baselineHtml = html ?? "";
+            _activeEditHtml = _baselineHtml;
+            _baselineCaptured = true;
+            _dirty = false;
+            _ = Mounted.InvokeAsync();
+            return;
+        }
+
+        _activeEditHtml = html;
+        _dirty = !NoteHtmlEquals(html, _baselineHtml);
+        _ = CheckpointDraftAsync(++_draftGeneration, _dirty);
+    }
+
+    private async Task CheckpointDraftAsync(int generation, bool dirty)
+    {
+        await Task.Delay(350);
+        await _draftGate.WaitAsync();
+        try
+        {
+            if (generation != _draftGeneration)
+                return;
+            if (dirty)
+            {
+                _hasCheckpoint = true;
+                await NoteStore.WriteDraftAsync(NotebookId,
+                    new NotebookDraft(_draftSession, _durableEntry, _activeEditHtml ?? ""));
+            }
+            else if (_hasCheckpoint)
+            {
+                await NoteStore.ClearDraftAsync(NotebookId, _draftSession);
+                _hasCheckpoint = false;
+            }
+        }
+        catch
+        {
+            await SaveError.InvokeAsync("Could not save a local draft. Keep this editor open and try Save.");
+        }
+        finally
+        {
+            _draftGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Saves the live editor HTML. Returns false when the editor is not ready or the
+    /// commit failed (the error is reported through <see cref="SaveError"/>).
+    /// </summary>
+    public async Task<bool> CommitAsync()
+    {
+        if (!_ready || quillEditor is null)
+            return false;
+
+        await _commitGate.WaitAsync();
+        try
+        {
+            // Invalidate any in-flight checkpoint; saving owns the durable state now.
+            _draftGeneration++;
+
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                if (!_baselineCaptured)
+                    return false;
+
+                var html = await ReadEditorHtmlAsync();
+                if (NoteHtmlEquals(html, _baselineHtml))
+                {
+                    await ClearDraftAsync();
+                    return true;
+                }
+
+                var updated = ChatMessageHelper.TouchModified(
+                    _durableEntry,
+                    content: html,
+                    contentFormat: NoteContentFormatter.FormatHtml);
+
+                NoteCommit commit;
+                try
+                {
+                    commit = await NoteStore.CommitAsync(NotebookId, new(
+                        Title: NotebookTitle,
+                        Entries: [NoteSyncMerger.Edited(_durableEntry, updated)]));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[Notes] Save failed: {ex.GetType().Name}");
+                    await SaveError.InvokeAsync("Your edit could not be saved. Keep this editor open and try Save again.");
+                    return false;
+                }
+
+                if (commit.Changed)
+                    SyncBridge.ScheduleAutoSyncNoteAfterLocalSave(NotebookId, commit.Payload?.Title ?? NotebookTitle);
+
+                _durableEntry = commit.Payload?.Entries
+                    .FirstOrDefault(e => string.Equals(e.ItemId, updated.ItemId, StringComparison.OrdinalIgnoreCase))
+                    ?? updated;
+                _baselineHtml = html;
+                _activeEditHtml = html;
+                _dirty = false;
+                await ClearDraftAsync();
+                await EntrySaved.InvokeAsync(_durableEntry);
+
+                // Typing can continue while the commit is in flight; save again if so.
+                var latest = await ReadEditorHtmlAsync();
+                if (NoteHtmlEquals(latest, html))
+                    return true;
+
+                _activeEditHtml = latest;
+                _dirty = true;
+            }
+
+            await SaveError.InvokeAsync("The note kept changing while saving. Try Save again.");
+            return false;
+        }
+        finally
+        {
+            _commitGate.Release();
+        }
+    }
+
+    /// <summary>Discards the live edit and any draft checkpoint written by this session.</summary>
+    public async Task CancelAsync()
+    {
+        _draftGeneration++;
+        await ClearDraftAsync();
+    }
+
+    /// <summary>Clears this session's draft without touching the editor.</summary>
+    public Task DiscardDraftAsync()
+    {
+        _draftGeneration++;
+        return ClearDraftAsync();
+    }
+
+    /// <summary>Reads the live HTML without committing (used when audio is saved mid-edit).</summary>
+    public Task<string> GetLiveHtmlAsync() => ReadEditorHtmlAsync();
+
+    /// <summary>
+    /// Marks an entry saved by the page (for example after attached audio is written)
+    /// so the editor baseline stays in sync with the durable copy.
+    /// </summary>
+    public void MarkSaved(ChatMessage entry)
+    {
+        if (!string.Equals(entry.ItemId, _durableEntry.ItemId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _durableEntry = entry;
+        _baselineHtml = NoteContentFormatter.ToEditorHtml(entry.Content ?? "", entry.ContentFormat);
+        _activeEditHtml = _baselineHtml;
+        _dirty = false;
+        _ = DiscardDraftAsync();
+    }
+
+    private async Task<string> ReadEditorHtmlAsync()
+    {
+        string? html = null;
+        if (quillEditor is not null)
+        {
+            try { html = await quillEditor.GetHTML(); }
+            catch { /* editor may be mid-dispose */ }
+        }
+
+        html ??= _activeEditHtml;
+        if (html is null)
+            return "";
+
+        return IsBlankQuillHtml(html) ? "" : html;
+    }
+
+    private async Task ClearDraftAsync()
+    {
+        await _draftGate.WaitAsync();
+        try
+        {
+            if (!_hasCheckpoint)
+                return;
+            await NoteStore.ClearDraftAsync(NotebookId, _draftSession);
+            _hasCheckpoint = false;
+        }
+        catch
+        {
+            // Draft cleanup is best effort; the durable save already succeeded.
+        }
+        finally
+        {
+            _draftGate.Release();
+        }
+    }
+
+    public Task InsertText(string text) =>
+        quillEditor?.InsertText(text) ?? Task.CompletedTask;
+
+    public Task InsertSttSeg(string text, double startSeconds, string? audioId, bool newParagraph) =>
+        quillEditor?.InsertSttSeg(text, startSeconds, audioId, newParagraph) ?? Task.CompletedTask;
+
+    public Task<(double T, string? Audio)?> GetSttCueAtCursor() =>
+        quillEditor?.GetSttCueAtCursor() ?? Task.FromResult<(double T, string? Audio)?>(null);
+
+    private static bool IsBlankQuillHtml(string? html) =>
+        string.IsNullOrWhiteSpace(html) ||
+        string.Equals(html.Trim(), "<p><br></p>", StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeNoteHtml(string? html)
+    {
+        if (IsBlankQuillHtml(html))
+            return "";
+        return html!.Trim();
+    }
+
+    private static bool NoteHtmlEquals(string? a, string? b) =>
+        string.Equals(NormalizeNoteHtml(a), NormalizeNoteHtml(b), StringComparison.Ordinal);
+
+    public ValueTask DisposeAsync()
+    {
+        // Leave any unsaved draft recoverable, but stop pending checkpoint work.
+        _draftGeneration++;
+        return ValueTask.CompletedTask;
+    }
+}

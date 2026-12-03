@@ -412,6 +412,8 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         var meta = index.FirstOrDefault(c => c.Id == convoId);
         var isProtected = meta?.IsPasswordProtected == true;
         var proticks = meta?.ProtectionChangedTicks ?? 0;
+        var isPinned = meta?.IsPinned == true;
+        var pinticks = meta?.PinnedChangedTicks ?? 0;
 
         // Send only the messages the receiver does not already hold. Its merge keeps any
         // local messages absent from the payload, so a partial list is safe. Hash once:
@@ -458,14 +460,14 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
             }
         }
 
-        var dataJson = ConvoSyncPayload.Serialize(convoId, title, outgoing, titleIsCustom, isProtected, proticks, delta);
+        var dataJson = ConvoSyncPayload.Serialize(convoId, title, outgoing, titleIsCustom, isProtected, proticks, isPinned, pinticks, delta);
         var item = new SyncQueueItem
         {
             Kind = SyncItemKind.Conversation,
             ItemId = convoId,
             DataJson = dataJson,
             // Fingerprint of the full conversation, so acks and manifests stay comparable.
-            ContentFingerprint = SyncFingerprint.ForConversation(convoId, title, messages, isProtected, proticks)
+            ContentFingerprint = SyncFingerprint.ForConversation(convoId, title, messages, isProtected, proticks, isPinned, pinticks)
         };
 
         if (delta)
@@ -5212,6 +5214,7 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
 
             // Versioned protection merge: never demote a local lock from stale remote false.
             await ApplyIncomingConvoProtectionAsync(payload);
+            await ApplyIncomingConvoPinAsync(payload);
 
             Raise(OnSyncPayloadReceived, convoId, json, fromDeviceId);
             Raise(OnConversationsChanged);
@@ -5264,6 +5267,23 @@ public sealed partial class WebRtcSyncCoordinator : IWebRtcTransportCallbacks, I
         SyncDebugLog.Info(
             $"Convo {payload.ConvoId} protection applied: {localProtected}/{localTicks} -> {applyProtected}/{applyTicks} " +
             $"(remote={payload.IsPasswordProtected}/{payload.ProtectionChangedTicks?.ToString() ?? "omit"})");
+    }
+
+    private async Task ApplyIncomingConvoPinAsync(ConvoSyncPayload payload)
+    {
+        if (payload.IsPinned is not bool pinned
+            || payload.PinnedChangedTicks is not long remoteTicks
+            || remoteTicks <= 0)
+        {
+            return;
+        }
+
+        var index = await _conversationStore.LoadIndexAsync();
+        var local = index.FirstOrDefault(c => c.Id == payload.ConvoId);
+        if (local is null || local.PinnedChangedTicks >= remoteTicks)
+            return;
+
+        await _conversationStore.SetConversationPinnedAsync(payload.ConvoId, pinned, remoteTicks);
     }
 
     public void OnDataChannelClose(string peerId)

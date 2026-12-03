@@ -54,5 +54,14 @@ public static class UiStorageNamespace
         {
             // Notes UI module may not be loaded yet during early render.
         }
+
+        try
+        {
+            await js.InvokeVoidAsync("appProjectPreview.setStoragePrefix", ct, prefix);
+        }
+        catch
+        {
+            // Projects preview module may not be loaded yet during early render.
+        }
     }
 }
