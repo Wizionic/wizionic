@@ -3,6 +3,8 @@
 window.appTheme = window.appTheme || {
 
     baseStorageKey: 'app-theme',
+    baseMarkdownLightKey: 'app-md-theme-light',
+    baseMarkdownDarkKey: 'app-md-theme-dark',
     storagePrefix: '',
 
     // Dark themes for colorScheme hint
@@ -41,6 +43,65 @@ window.appTheme = window.appTheme || {
         } catch (e) { /* private browsing */ }
     },
 
+    markdownKey: function (mode) {
+        const base = mode === 'dark' ? this.baseMarkdownDarkKey : this.baseMarkdownLightKey;
+        return (this.storagePrefix || '') + base;
+    },
+
+    normalizeMarkdownTheme: function (mode, id) {
+        const aliases = {
+            'light-mint': 'light-ocean',
+            'light-ember': 'light-parchment',
+            'dark-tokyo': 'dark-synthwave',
+            'dark-dracula': 'dark-synthwave'
+        };
+        const allowed = mode === 'dark'
+            ? ['dark-opencode', 'dark-synthwave', 'dark-gruvbox']
+            : ['light-ocean', 'light-parchment', 'light-candy'];
+        const normalized = aliases[id] || id;
+        if (allowed.indexOf(normalized) >= 0)
+            return normalized;
+        return mode === 'dark' ? 'dark-opencode' : 'light-ocean';
+    },
+
+    getMarkdownTheme: function (mode) {
+        try {
+            return this.normalizeMarkdownTheme(mode, localStorage.getItem(this.markdownKey(mode)));
+        } catch (e) {
+            return mode === 'dark' ? 'dark-opencode' : 'light-ocean';
+        }
+    },
+
+    saveMarkdownTheme: function (mode, id) {
+        try {
+            localStorage.setItem(this.markdownKey(mode), this.normalizeMarkdownTheme(mode, id));
+        } catch (e) { /* private browsing */ }
+    },
+
+    getMarkdownThemes: function () {
+        return {
+            light: this.getMarkdownTheme('light'),
+            dark: this.getMarkdownTheme('dark')
+        };
+    },
+
+    applyMarkdownTheme: function (id) {
+        const root = document.documentElement;
+        if (id)
+            root.setAttribute('data-md-theme', id);
+        else
+            root.removeAttribute('data-md-theme');
+    },
+
+    applyMarkdownForEffectiveTheme: function (effectiveTheme) {
+        const mode = this.darkThemes[effectiveTheme] ? 'dark' : 'light';
+        this.applyMarkdownTheme(this.getMarkdownTheme(mode));
+    },
+
+    getEffectiveTheme: function (theme) {
+        return this.resolveEffectiveTheme(theme);
+    },
+
     prefersDark: function () {
         return window.matchMedia('(prefers-color-scheme: dark)').matches;
     },
@@ -65,6 +126,7 @@ window.appTheme = window.appTheme || {
         }
 
         root.style.colorScheme = this.darkThemes[effective] ? 'dark' : 'light';
+        this.applyMarkdownForEffectiveTheme(effective);
     },
 
     applyEarly: function () {

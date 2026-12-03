@@ -74,6 +74,33 @@
             </select>
         </div>
 
+        <div class="theme-setting-row">
+            <div class="theme-setting-info">
+                <p class="theme-setting-label">Markdown theme</p>
+                <p class="theme-setting-desc">
+                    Colors for headings, bold text, code, and links in chat replies. Message backgrounds follow the app theme; light and dark choices are saved separately.
+                </p>
+            </div>
+            <select class="form-select form-select-sm theme-setting-select"
+                    value="@Theme.MarkdownTheme"
+                    @onchange="OnMarkdownThemeChanged">
+                @foreach (var markdownTheme in Theme.AvailableMarkdownThemes)
+                {
+                    <option value="@markdownTheme.Id" selected="@(markdownTheme.Id == Theme.MarkdownTheme)">
+                        @markdownTheme.DisplayName
+                    </option>
+                }
+            </select>
+        </div>
+
+        <div class="md-theme-preview-row" aria-hidden="true">
+            <span class="md-theme-preview-heading">Aa Heading</span>
+            <strong>Bold</strong>
+            <em>Italic</em>
+            <code>code</code>
+            <span class="md-theme-preview-link">link</span>
+        </div>
+
         @if (AppEnvironment.IsMaui)
         {
             <div class="theme-setting-row">
@@ -1557,6 +1584,13 @@
         var theme = e.Value?.ToString() ?? ThemeService.DefaultThemeId;
         await UiStorageNamespace.ApplyAsync(JS, Auth);
         await Theme.SetThemeAsync(theme, JS);
+        await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Appearance);
+    }
+
+    private async Task OnMarkdownThemeChanged(ChangeEventArgs e)
+    {
+        var markdownTheme = e.Value?.ToString() ?? Theme.MarkdownTheme;
+        await Theme.SetMarkdownThemeAsync(markdownTheme, JS);
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Appearance);
     }
 

@@ -10,6 +10,114 @@ window.scrollChatToBottom = function () {
     }
 };
 
+// Copy code blocks rendered by ChatPage.FormatMessage. Delegated so streamed
+// messages and future replies need no per-block Blazor wiring.
+window.appCopyText = window.appCopyText || async function (text) {
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (_) { /* fall through to the legacy path */ }
+
+    try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.left = '-9999px';
+        area.style.top = '0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        return ok;
+    } catch (_) {
+        return false;
+    }
+};
+
+if (!window.__appCodeCopyBound) {
+    window.__appCodeCopyBound = true;
+    document.addEventListener('click', function (e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-copy-code]') : null;
+        if (!btn)
+            return;
+
+        const block = btn.closest('.code-block');
+        const code = block ? (block.querySelector('pre code') || block.querySelector('pre')) : null;
+        if (!code)
+            return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const text = code.textContent || '';
+        Promise.resolve(window.appCopyText(text)).then(function (ok) {
+            const label = btn.querySelector('span') || btn;
+            label.textContent = ok ? 'Copied' : 'Copy failed';
+            btn.classList.toggle('is-copied', !!ok);
+            btn.classList.toggle('is-error', !ok);
+            setTimeout(function () {
+                label.textContent = 'Copy';
+                btn.classList.remove('is-copied', 'is-error');
+            }, ok ? 1400 : 1800);
+        });
+    });
+}
+
+// Automatic syntax highlighting for fenced code blocks. The language comes
+// from Markdig's language-* class; there is no picker. Debounced because
+// messages re-render while streaming.
+window.appHighlightCodeBlocks = function (container) {
+    if (!container || !window.hljs || typeof window.hljs.highlightElement !== 'function')
+        return;
+
+    if (container.__appHighlightTimer)
+        clearTimeout(container.__appHighlightTimer);
+
+    container.__appHighlightTimer = setTimeout(function () {
+        container.__appHighlightTimer = null;
+        const blocks = container.querySelectorAll('pre code[class*="language-"]');
+        blocks.forEach(function (code) {
+            const languageClass = Array.prototype.find.call(code.classList, function (c) {
+                return c.indexOf('language-') === 0;
+            });
+            if (!languageClass)
+                return;
+
+            const language = languageClass.substring(9).toLowerCase();
+            if (language === 'plain' || language === 'plaintext' || language === 'text')
+                return;
+            if (typeof window.hljs.getLanguage === 'function' && !window.hljs.getLanguage(language))
+                return;
+
+            const source = code.textContent || '';
+            if (!source)
+                return;
+
+            // Skip unchanged blocks that still contain highlight markup. During
+            // streaming the source changes, so those blocks are rebuilt.
+            const alreadyHighlighted = code.classList.contains('hljs')
+                || !!code.querySelector('span[class*="hljs-"]');
+            if (code.__appHighlightSource === source && alreadyHighlighted)
+                return;
+
+            const scrollLeft = code.parentElement ? code.parentElement.scrollLeft : 0;
+
+            // Rebuild from plain text so re-render/streaming updates cannot
+            // leave stale highlight spans behind.
+            code.textContent = source;
+            window.hljs.highlightElement(code);
+            code.__appHighlightSource = source;
+            code.dataset.appHighlighted = 'true';
+
+            if (code.parentElement)
+                code.parentElement.scrollLeft = scrollLeft;
+        });
+    }, 120);
+};
+
 // Used by ChatPage / NotesPage â‹® menus. Also defined in host App.razor for WASM;
 // MAUI loads this file only, so it must be available here too.
 window.getMenuPopupPosition = function (buttonId) {

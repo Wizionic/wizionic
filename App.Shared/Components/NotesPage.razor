@@ -143,7 +143,7 @@
             }
             else
             {
-                <div class="chat-container" @ref="chatContainer">
+                <div class="chat-container notes-container" @ref="chatContainer">
                     @if (!string.IsNullOrEmpty(_saveError)) { <div role="alert">@_saveError</div> }
                     @foreach (var draft in _recoveredDrafts)
                     {
@@ -153,7 +153,6 @@
                     {
                         var msg = currentNoteMessages[i];
                         var capturedIndex = i;
-                        var session = editSessionKey;
                         var isEditing = editingMessageIndex == capturedIndex;
 
                         @if (msg.DeletedAt is null)
@@ -239,35 +238,17 @@
                                          @onclick:stopPropagation="true">
                                         @if (isEditing)
                                         {
-                                            <QuillEditor @ref="quillEditor"
-                                                         @key="@($"note-edit-{activeNoteId}-{capturedIndex}-{editSessionKey}")"
-                                                         InitialHtml="@editingInitialHtml"
-                                                         HtmlChanged="html => OnEditHtmlChanged(session, html)">
-                                                <ToolbarContent>
-                                                    <select class="ql-header">
-                                                        <option selected=""></option>
-                                                        <option value="1"></option>
-                                                        <option value="2"></option>
-                                                        <option value="3"></option>
-                                                    </select>
-                                                    <span class="ql-formats">
-                                                        <button type="button" class="ql-bold"></button>
-                                                        <button type="button" class="ql-italic"></button>
-                                                        <button type="button" class="ql-underline"></button>
-                                                        <button type="button" class="ql-strike"></button>
-                                                    </span>
-                                                    <span class="ql-formats">
-                                                        <select class="ql-color"></select>
-                                                        <select class="ql-background"></select>
-                                                    </span>
-                                                    <span class="ql-formats">
-                                                        <button type="button" class="ql-list" value="ordered"></button>
-                                                        <button type="button" class="ql-list" value="bullet"></button>
-                                                    </span>
-                                                    <span class="ql-formats">
-                                                        <button type="button" class="ql-link"></button>
-                                                        <button type="button" class="ql-image"></button>
-                                                    </span>
+                                            <NoteEntryEditor @ref="entryEditor"
+                                                             @key="@($"note-edit-{activeNoteId}-{capturedIndex}-{editSessionKey}")"
+                                                             NotebookId="@(activeNoteId ?? "")"
+                                                             NotebookTitle="@ActiveNoteTitle"
+                                                             Entry="msg"
+                                                             Status="@notesMicStatus"
+                                                             StatusIsError="@notesMicStatusIsError"
+                                                             EntrySaved="updated => OnEntrySaved(capturedIndex, updated)"
+                                                             SaveError="OnEditorSaveError"
+                                                             Mounted="RestorePendingScroll">
+                                                <ToolbarExtras>
                                                     <span class="ql-formats">
                                                         <button type="button" class="note-ai-toolbar-btn" title="Edit with AI"
                                                                 @onclick="OpenCurrentNoteInChat"
@@ -298,26 +279,12 @@
                                                             </button>
                                                         }
                                                     </span>
-                                                </ToolbarContent>
-                                            </QuillEditor>
-                                            @if (!string.IsNullOrEmpty(notesMicStatus))
-                                            {
-                                                <div class="notes-mic-status @(notesMicStatusIsError ? "is-error" : "")">@notesMicStatus</div>
-                                            }
-                                        }
-                                        else if (NoteContentFormatter.IsHtml(msg.ContentFormat))
-                                        {
-                                            <div class="ql-snow note-quill-display">
-                                                <div class="ql-editor">
-                                                    @((MarkupString)ResolveBlobs(msg.Content))
-                                                </div>
-                                            </div>
+                                                </ToolbarExtras>
+                                            </NoteEntryEditor>
                                         }
                                         else
                                         {
-                                            <div class="chat-markdown note-entry-body">
-                                                @((MarkupString)NoteContentFormatter.ToDisplayHtml(ResolveBlobs(msg.Content), msg.ContentFormat))
-                                            </div>
+                                            <NoteEntryContent ResolvedHtml="@ResolveBlobs(msg.Content)" ContentFormat="@msg.ContentFormat" />
                                         }
 
                                         @if (!IsUserNoteEntry(msg) && !string.IsNullOrWhiteSpace(msg.ModelUsed))
@@ -367,18 +334,7 @@
                                                 <div style="font-size:0.8em;font-weight:600;margin-bottom:6px">
                                                     Earlier version · saved @earlierVersion.DetectedAt.ToLocalTime().ToString("MMM d, HH:mm")
                                                 </div>
-                                                @if (NoteContentFormatter.IsHtml(earlierVersion.Message.ContentFormat))
-                                                {
-                                                    <div class="ql-snow note-quill-display">
-                                                        <div class="ql-editor">@((MarkupString)earlierVersion.Message.Content)</div>
-                                                    </div>
-                                                }
-                                                else
-                                                {
-                                                    <div class="chat-markdown note-entry-body">
-                                                        @((MarkupString)NoteContentFormatter.ToDisplayHtml(earlierVersion.Message.Content, earlierVersion.Message.ContentFormat))
-                                                    </div>
-                                                }
+                                                <NoteEntryContent ResolvedHtml="@ResolveBlobs(earlierVersion.Message.Content)" ContentFormat="@earlierVersion.Message.ContentFormat" />
                                                 <div style="margin-top:10px;display:flex;gap:8px">
                                                     <button type="button" class="newnote-btn newnote-btn-primary" @onclick="RestoreEarlierVersionAsync">Restore this version</button>
                                                     <button type="button" class="newnote-btn" @onclick="DismissEarlierVersionAsync">Dismiss</button>
@@ -537,9 +493,7 @@
     private readonly HashSet<string> _archivedCopyScans = new(StringComparer.OrdinalIgnoreCase);
     private string? _earlierEntryId;
     private NoteConflict? _earlierVersion;
-    private readonly SemaphoreSlim _draftGate = new(1);
-    private string _draftSession = "";
-    private int _draftGeneration, _loadGeneration;
+    private int _loadGeneration;
     private string? _saveError, _displayedFingerprint;
     private void Display(List<ChatMessage> entries) { _loadedEntries = entries.ToList(); currentNoteMessages = entries.ToList(); }
     private string? openMenuId;
@@ -549,13 +503,10 @@
     private ElementReference chatContainer;
 
     private int? editingMessageIndex;
-    private string editingInitialHtml = "";
-    private string _editBaselineHtml = "";
-    private string? _activeEditDraftHtml;
-    private bool _editBaselineCaptured;
-    private bool _editDirty;
     private int editSessionKey;
-    private QuillEditor? quillEditor;
+    private NoteEntryEditor? entryEditor;
+    private double? _pendingScrollTop;
+    private string ActiveNoteTitle => notes.FirstOrDefault(n => n.Id == activeNoteId)?.Title ?? "Untitled";
 
     private bool isNotesMicRecording;
     private bool isNotesMicTranscribing;
@@ -778,64 +729,52 @@
     private void CancelEdit()
     {
         editingMessageIndex = null;
-        editingInitialHtml = "";
-        _editBaselineHtml = "";
-        _activeEditDraftHtml = null;
-        _editBaselineCaptured = false;
-        _editDirty = false;
-        quillEditor = null;
+        entryEditor = null;
         editSessionKey++;
     }
 
     private async Task CancelEditAsync()
     {
         await StopNotesMicAsync(cancelOnly: true);
-        if (activeNoteId is {} id && _hasCheckpoint) await ClearSessionDraftAsync(id, _draftSession);
+        if (entryEditor is not null)
+        {
+            try { await entryEditor.CancelAsync(); }
+            catch { /* draft cleanup is best effort */ }
+        }
         CancelEdit();
         if (activeNoteId is {} selected) await LoadNote(selected);
     }
 
-    private bool _hasCheckpoint;
-    private async Task ClearSessionDraftAsync(string id, string session)
+    private void OnEditorSaveError(string message)
     {
-        await _draftGate.WaitAsync();
-        try { await NoteStore.ClearDraftAsync(id, session); }
-        finally { _draftGate.Release(); }
+        _saveError = message;
+        _ = InvokeAsync(StateHasChanged);
     }
 
-    private void OnEditHtmlChanged(int session, string html)
+    private void OnEntrySaved(int index, ChatMessage updated)
     {
-        if (session != editSessionKey || editingMessageIndex is not int idx || activeNoteId is not {} id) return;
-        // First callback is Quill's canonical form after mount — not a user edit.
-        // Do not write editingInitialHtml here: it is rendered as MarkupString inside
-        // the editor host, and changing it makes Blazor patch DOM that Quill owns
-        // (removeChild on null in MAUI WebView).
-        if (!_editBaselineCaptured)
-        {
-            _editBaselineHtml = html ?? "";
-            _activeEditDraftHtml = _editBaselineHtml;
-            _editBaselineCaptured = true;
-            _editDirty = false;
+        if (index >= 0 && index < currentNoteMessages.Count)
+            currentNoteMessages[index] = updated;
+
+        var loadedIndex = _loadedEntries.FindIndex(m =>
+            string.Equals(m.ItemId, updated.ItemId, StringComparison.OrdinalIgnoreCase));
+        if (loadedIndex >= 0)
+            _loadedEntries[loadedIndex] = updated;
+    }
+
+    private void RestorePendingScroll()
+    {
+        if (_pendingScrollTop is not double top)
             return;
-        }
 
-        _activeEditDraftHtml = html;
-        _editDirty = !NoteHtmlEquals(html, _editBaselineHtml);
-        _ = CheckpointDraftAsync(id, new(_draftSession, _loadedEntries.FirstOrDefault(m => m.ItemId == currentNoteMessages[idx].ItemId) ?? currentNoteMessages[idx], html), ++_draftGeneration, _editDirty);
+        _pendingScrollTop = null;
+        _ = RestoreScrollAsync(top);
     }
 
-    private async Task CheckpointDraftAsync(string id, NotebookDraft draft, int generation, bool dirty)
+    private async Task RestoreScrollAsync(double top)
     {
-        await Task.Delay(350);
-        await _draftGate.WaitAsync();
-        try
-        {
-            if (generation != _draftGeneration || draft.Session != _draftSession || editingMessageIndex == null) return;
-            if (dirty) { _hasCheckpoint = true; await NoteStore.WriteDraftAsync(id, draft); }
-            else if (_hasCheckpoint) { await NoteStore.ClearDraftAsync(id, draft.Session); _hasCheckpoint = false; }
-        }
-        catch { _saveError = "Could not save a local draft. Keep this editor open and try Save."; await InvokeAsync(StateHasChanged); }
-        finally { _draftGate.Release(); }
+        try { await JS.InvokeVoidAsync("appNotesUi.restoreScroll", chatContainer, top); }
+        catch { /* notes scroll helper may be unavailable */ }
     }
 
     private async Task RecoverDraftAsync(NotebookDraft draft)
@@ -941,78 +880,33 @@
         await LoadNote(id);
     }
 
-    /// <summary>
-    /// True = dirty draft applied with a new ModifiedAt.
-    /// False = no content change (do not save).
-    /// Null = could not read the editor; leave the session open.
-    /// </summary>
-    private async Task<bool?> TryApplyDirtyDraftAsync()
-    {
-        if (editingMessageIndex is not int index || index < 0 || index >= currentNoteMessages.Count)
-            return false;
-
-        var session = editSessionKey;
-        var draft = await ReadNoteDraftAsync(index);
-        if (session != editSessionKey || editingMessageIndex != index) return null;
-        if (!draft.Readable)
-            return null;
-        if (!draft.Changed)
-            return false;
-
-        currentNoteMessages[index] = ChatMessageHelper.TouchModified(
-            currentNoteMessages[index],
-            content: draft.Html,
-            contentFormat: NoteContentFormatter.FormatHtml);
-        _activeEditDraftHtml = draft.Html;
-        _editDirty = true;
-        return true;
-    }
-
-    /// <summary>
-    /// Reads the live Quill DOM. A paste often never flips <see cref="_editDirty"/>
-    /// before Ctrl+S, the check button, or a click outside, because that first
-    /// text-change used to be kept as the mount baseline.
-    /// </summary>
-    private async Task<NoteDraftRead> ReadNoteDraftAsync(int index)
-    {
-        string? html = null;
-        if (quillEditor is not null)
-        {
-            try { html = await quillEditor.GetHTML(); }
-            catch { /* editor may be mid-dispose */ }
-        }
-
-        html ??= _activeEditDraftHtml;
-        if (html is null)
-            return new NoteDraftRead(false, false, "");
-
-        if (IsBlankQuillHtml(html))
-            html = "";
-
-        // Before the mount snapshot lands, Quill's canonical HTML can differ
-        // from the stored note without a user edit. Do not treat that as a change.
-        var changed = _editBaselineCaptured && !NoteHtmlEquals(html, _editBaselineHtml);
-
-        return new NoteDraftRead(true, changed, html);
-    }
-
-    private readonly record struct NoteDraftRead(bool Readable, bool Changed, string Html);
-
-    private async Task ApplyDraftToEditingMessageAsync()
-    {
-        await TryApplyDirtyDraftAsync();
-    }
-
     private readonly SemaphoreSlim _commitGate = new(1);
+
     private async Task<bool> CommitActiveEditAsync(bool persistToStore = false)
     {
+        if (editingMessageIndex is null)
+            return true;
+
+        var editor = entryEditor;
+        if (editor is null)
+            return false;
+
         var session = editSessionKey;
         await _commitGate.WaitAsync();
         try
         {
-            if (session != editSessionKey) return editingMessageIndex == null;
-            await FlushEditAsync(persistToStore);
+            if (session != editSessionKey) return editingMessageIndex is null;
+            if (isNotesMicRecording)
+                await StopNotesMicAsync(cancelOnly: false);
+
+            if (!await editor.CommitAsync())
+                return false;
+
             _saveError = null;
+            var id = activeNoteId;
+            CancelEdit();
+            if (id is not null && !IsActiveNoteLocked)
+                await LoadNote(id);
             return true;
         }
         catch (Exception ex)
@@ -1022,45 +916,6 @@
             return false;
         }
         finally { _commitGate.Release(); }
-    }
-
-    private async Task FlushEditAsync(bool persistToStore)
-    {
-        if (isNotesMicRecording)
-            await StopNotesMicAsync(cancelOnly: false);
-
-        for (var attempt = 0; attempt < 4; attempt++)
-        {
-            if (editingMessageIndex is null)
-                return;
-
-            var id = activeNoteId!;
-            var session = editSessionKey;
-            var draftId = _draftSession;
-            var changed = await TryApplyDirtyDraftAsync();
-            if (session != editSessionKey) return;
-            if (changed is null) throw new InvalidOperationException("The note editor is not ready to save.");
-
-            if (persistToStore && changed == true)
-                await SaveCurrent();
-            if (session != editSessionKey) return;
-
-            if (_hasCheckpoint)
-                await ClearSessionDraftAsync(id, draftId);
-            if (session != editSessionKey) return;
-
-            if (!_editDirty)
-            {
-                CancelEdit();
-                if (id == activeNoteId && !IsActiveNoteLocked)
-                    await LoadNote(id);
-                return;
-            }
-
-            // Typing continued while the save was in flight; loop once more.
-        }
-
-        throw new IOException("The note kept changing while saving.");
     }
 
     [JSInvokable]
@@ -1115,15 +970,11 @@
         if (!await CommitActiveEditAsync(persistToStore: true)) return;
         index = currentNoteMessages.FindIndex(m => m.ItemId == itemId && m.DeletedAt == null);
         if (index < 0) return;
-        var msg = currentNoteMessages[index];
+        // Capture the reading position before the entry is replaced by the taller editor.
+        // It is restored when NoteEntryEditor reports its mount snapshot.
+        try { _pendingScrollTop = await JS.InvokeAsync<double>("appNotesUi.getScrollTop", chatContainer); }
+        catch { _pendingScrollTop = null; }
         editingMessageIndex = index;
-        _draftSession = Guid.NewGuid().ToString("N");
-        _hasCheckpoint = false;
-        editingInitialHtml = ResolveBlobs(NoteContentFormatter.ToEditorHtml(msg.Content, msg.ContentFormat));
-        _editBaselineHtml = editingInitialHtml;
-        _activeEditDraftHtml = editingInitialHtml;
-        _editBaselineCaptured = false;
-        _editDirty = false;
         editSessionKey++;
     }
 
@@ -1672,8 +1523,6 @@
     {
         if (activeNoteId is not {} id) return;
         var title = notes.FirstOrDefault(n => n.Id == id)?.Title ?? "Untitled";
-        // Capture what is being committed before the await; typing may continue meanwhile.
-        var savedDraftHtml = _activeEditDraftHtml;
         var originals = _loadedEntries.ToDictionary(m => m.ItemId!);
         var edits = currentNoteMessages.Where(m => !originals.TryGetValue(m.ItemId!, out var old) || m != old)
             .Select(m => originals.TryGetValue(m.ItemId!, out var old) ? NoteSyncMerger.Edited(old, m) : m).ToList();
@@ -1701,12 +1550,9 @@
         }
         else
         {
-            // Keep the live draft (Quill owns it) but remember the durable state and the exact
-            // text that was saved, so typing during the commit is still seen as unsaved.
+            // The editor stays open (for example while lecture audio is saved).
+            // Keep its durable base in step with what the store now holds.
             _loadedEntries = commit.Payload!.Entries;
-            _editBaselineHtml = savedDraftHtml ?? _editBaselineHtml;
-            _editDirty = _activeEditDraftHtml is not null
-                && !NoteHtmlEquals(_activeEditDraftHtml, _editBaselineHtml);
         }
         _displayedFingerprint = commit.Fingerprint;
         notes = await NoteStore.LoadIndexAsync();
@@ -1714,8 +1560,11 @@
 
     private async Task DeleteNote(string id)
     {
-        if (id == activeNoteId && _hasCheckpoint)
-            await ClearSessionDraftAsync(id, _draftSession);
+        if (id == activeNoteId && entryEditor is not null)
+        {
+            try { await entryEditor.DiscardDraftAsync(); }
+            catch { /* best effort */ }
+        }
 
         var deletedAt = await NoteStore.DeleteNoteAsync(id);
         if (id == activeNoteId)
@@ -1833,19 +1682,6 @@
 
     private static bool IsUserNoteEntry(ChatMessage msg) =>
         string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsBlankQuillHtml(string? html) =>
-        string.IsNullOrWhiteSpace(html) || string.Equals(html.Trim(), "<p><br></p>", StringComparison.OrdinalIgnoreCase);
-
-    private static string NormalizeNoteHtml(string? html)
-    {
-        if (IsBlankQuillHtml(html))
-            return "";
-        return html!.Trim();
-    }
-
-    private static bool NoteHtmlEquals(string? a, string? b) =>
-        string.Equals(NormalizeNoteHtml(a), NormalizeNoteHtml(b), StringComparison.Ordinal);
 
     private async Task ExportNotebook(string? noteId)
     {
@@ -2256,19 +2092,19 @@
             var startSec = Math.Max(0, startMs / 1000.0);
             _notesMicCues.Add(new NoteAudioCue(startSec, text));
 
-            if (quillEditor is not null)
+            if (entryEditor is not null)
             {
                 try
                 {
-                    await quillEditor.InsertSttSeg(text, startSec, _notesMicClipId, newParagraph);
+                    await entryEditor.InsertSttSeg(text, startSec, _notesMicClipId, newParagraph);
                 }
                 catch
                 {
                     try
                     {
                         if (newParagraph)
-                            await quillEditor.InsertText("\n\n");
-                        await quillEditor.InsertText(text + " ");
+                            await entryEditor.InsertText("\n\n");
+                        await entryEditor.InsertText(text + " ");
                     }
                     catch { /* editor may be mid-dispose */ }
                 }
@@ -2348,12 +2184,22 @@
                 durationMs,
                 _notesMicCues.ToList());
 
+            if (entryEditor is not null && editingMessageIndex == idx)
+            {
+                var liveHtml = await entryEditor.GetLiveHtmlAsync();
+                currentNoteMessages[idx] = ChatMessageHelper.TouchModified(
+                    currentNoteMessages[idx],
+                    liveHtml,
+                    NoteContentFormatter.FormatHtml);
+            }
+
             var msg = currentNoteMessages[idx];
             var clips = msg.AudioClips?.ToList() ?? new List<NoteAudioRef>();
             clips.Add(saved);
             currentNoteMessages[idx] = msg with { AudioClips = clips, ModifiedAt = DateTime.UtcNow };
-            await ApplyDraftToEditingMessageAsync();
             await SaveCurrent();
+            if (entryEditor is not null && editingMessageIndex == idx)
+                entryEditor.MarkSaved(currentNoteMessages[idx]);
             localAudioIds.Add(clipId);
             await EnsureAudioUrlAsync(clipId);
             notesMicStatus = $"Saved {FormatElapsed(TimeSpan.FromMilliseconds(durationMs))} of audio on this device.";
@@ -2420,6 +2266,15 @@
         if (entryIndex < 0 || entryIndex >= currentNoteMessages.Count)
             return;
 
+        if (entryEditor is not null && editingMessageIndex == entryIndex)
+        {
+            var liveHtml = await entryEditor.GetLiveHtmlAsync();
+            currentNoteMessages[entryIndex] = ChatMessageHelper.TouchModified(
+                currentNoteMessages[entryIndex],
+                liveHtml,
+                NoteContentFormatter.FormatHtml);
+        }
+
         await RemoveAudioBlobAsync(clipId);
         var msg = currentNoteMessages[entryIndex];
         var remaining = msg.AudioClips?.Where(c => !string.Equals(c.Id, clipId, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -2429,6 +2284,8 @@
             ModifiedAt = DateTime.UtcNow
         };
         await SaveCurrent();
+        if (entryEditor is not null && editingMessageIndex == entryIndex)
+            entryEditor.MarkSaved(currentNoteMessages[entryIndex]);
         try { await Quota.CompactAsync(); } catch { }
         StateHasChanged();
     }
@@ -2448,11 +2305,11 @@
 
     private async Task PlayAudioFromCursorAsync(string clipId)
     {
-        if (quillEditor is null)
+        if (entryEditor is null)
             return;
         try
         {
-            var cue = await quillEditor.GetSttCueAtCursor();
+            var cue = await entryEditor.GetSttCueAtCursor();
             if (cue is null)
                 return;
             var id = string.IsNullOrEmpty(cue.Value.Audio) ? clipId : cue.Value.Audio;

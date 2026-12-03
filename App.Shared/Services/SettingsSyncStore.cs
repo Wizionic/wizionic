@@ -373,11 +373,40 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
     {
         var blob = await _prefs.GetStringAsync(AppearanceBlobKey, ct);
         if (!string.IsNullOrWhiteSpace(blob))
+        {
+            // Older blobs predate MarkdownTheme. Merge current values so an
+            // upgraded device still exports a complete appearance payload.
+            try
+            {
+                var cached = JsonSerializer.Deserialize<AppearanceSyncDto>(blob, JsonOpts);
+                if (cached != null)
+                {
+                    var merged = cached with
+                    {
+                        MarkdownLightTheme = string.IsNullOrWhiteSpace(cached.MarkdownLightTheme)
+                            ? (_theme?.MarkdownLightTheme ?? ThemeService.DefaultMarkdownLightThemeId)
+                            : cached.MarkdownLightTheme,
+                        MarkdownDarkTheme = string.IsNullOrWhiteSpace(cached.MarkdownDarkTheme)
+                            ? (_theme?.MarkdownDarkTheme ?? ThemeService.DefaultMarkdownDarkThemeId)
+                            : cached.MarkdownDarkTheme
+                    };
+                    return JsonSerializer.Serialize(merged, JsonOpts);
+                }
+            }
+            catch
+            {
+                // Fall through to the raw blob.
+            }
             return blob;
+        }
 
         var theme = _theme?.Theme ?? ThemeService.DefaultThemeId;
         var nav = _navLayout?.Mode.ToString().ToLowerInvariant() ?? "top";
-        var dto = new AppearanceSyncDto(theme, nav);
+        var dto = new AppearanceSyncDto(
+            theme,
+            nav,
+            _theme?.MarkdownLightTheme ?? ThemeService.DefaultMarkdownLightThemeId,
+            _theme?.MarkdownDarkTheme ?? ThemeService.DefaultMarkdownDarkThemeId);
         return JsonSerializer.Serialize(dto, JsonOpts);
     }
 
@@ -385,7 +414,12 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
     {
         var theme = _theme?.Theme ?? ThemeService.DefaultThemeId;
         var nav = _navLayout?.Mode.ToString().ToLowerInvariant() ?? "top";
-        var json = JsonSerializer.Serialize(new AppearanceSyncDto(theme, nav), JsonOpts);
+        var dto = new AppearanceSyncDto(
+            theme,
+            nav,
+            _theme?.MarkdownLightTheme ?? ThemeService.DefaultMarkdownLightThemeId,
+            _theme?.MarkdownDarkTheme ?? ThemeService.DefaultMarkdownDarkThemeId);
+        var json = JsonSerializer.Serialize(dto, JsonOpts);
         await _prefs.SetStringAsync(AppearanceBlobKey, json, ct);
     }
 
@@ -582,6 +616,12 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
             if (_theme != null && !string.IsNullOrWhiteSpace(dto.Theme))
                 await _theme.SetThemeAsync(dto.Theme, _js, ct);
 
+            if (_theme != null && (!string.IsNullOrWhiteSpace(dto.MarkdownLightTheme)
+                                   || !string.IsNullOrWhiteSpace(dto.MarkdownDarkTheme)))
+            {
+                await _theme.SetMarkdownThemesAsync(dto.MarkdownLightTheme, dto.MarkdownDarkTheme, _js, ct);
+            }
+
             if (_navLayout != null && !string.IsNullOrWhiteSpace(dto.NavLayout))
             {
                 var mode = Enum.TryParse<NavLayoutMode>(dto.NavLayout, ignoreCase: true, out var parsed)
@@ -645,7 +685,11 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
 
     private sealed record SystemPromptSyncDto(bool IsCustomized, string? Prompt);
 
-    private sealed record AppearanceSyncDto(string Theme, string NavLayout);
+    private sealed record AppearanceSyncDto(
+        string Theme,
+        string NavLayout,
+        string? MarkdownLightTheme = null,
+        string? MarkdownDarkTheme = null);
 
     private sealed record SkillSyncDto(
         string? Id,

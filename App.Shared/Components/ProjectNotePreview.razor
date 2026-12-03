@@ -1,0 +1,331 @@
+@using App.Core.Storage
+@using App.Shared.Services
+@implements IAsyncDisposable
+@inject INoteStore Notes
+@inject INoteImageBlobStore NoteBlobs
+@inject INotesSyncBridge SyncBridge
+@inject IJSRuntime JS
+
+<aside class="project-note-panel" aria-label="Linked note">
+    <header class="project-note-header">
+        <strong title="@DisplayTitle">@DisplayTitle</strong>
+        <div class="project-note-header-actions">
+            <a href="/notes" title="Open in Notes" aria-label="Open in Notes"><i class="bi bi-box-arrow-up-right"></i></a>
+            <button type="button" title="Close note" aria-label="Close note" @onclick="CloseAsync"><i class="bi bi-x-lg"></i></button>
+        </div>
+    </header>
+
+    @if (_loading)
+    {
+        <div class="project-note-status" role="status">Loading note…</div>
+    }
+    else if (_error is not null)
+    {
+        <div class="project-note-status" role="status">@_error</div>
+    }
+    else if (_meta?.IsPasswordProtected == true)
+    {
+        <div class="project-note-status" role="status">
+            This notebook is password-protected. Unlock it in Notes to edit it here.
+        </div>
+    }
+    else if (_entries.Count == 0)
+    {
+        <div class="project-note-status" role="status">This linked note has no visible entries.</div>
+    }
+    else
+    {
+        <div class="project-note-body" @ref="_bodyRef" @onclick="CommitFromChromeAsync">
+            @foreach (var entry in _entries)
+            {
+                var current = entry;
+                var isEditing = _editingId == current.ItemId;
+                <div class="note-entry-wrap @(isEditing ? "note-editing" : "")" @onclick:stopPropagation="true">
+                    <div class="note-response-actions contextual-actions @(isEditing ? "actions-open" : null)" @onclick:stopPropagation="true">
+                        @if (isEditing)
+                        {
+                            <button type="button" class="menu-button note-action-btn" title="Save" aria-label="Save note entry"
+                                    disabled="@_saving" @onclick="SaveAsync">
+                                <i class="cf-icon bi bi-check-lg"></i>
+                            </button>
+                            <button type="button" class="menu-button note-action-btn" title="Cancel" aria-label="Cancel edit"
+                                    disabled="@_saving" @onclick="CancelAsync">
+                                <i class="cf-icon bi bi-x-lg"></i>
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="menu-button note-action-btn" title="Edit" aria-label="Edit note entry"
+                                    @onclick="() => StartEditAsync(current)">
+                                <i class="cf-icon bi bi-pencil"></i>
+                            </button>
+                        }
+                    </div>
+
+                    <div class="note-entry-surface @(isEditing ? "note-editing" : "")"
+                         @onclick="() => StartEditAsync(current)"
+                         @onclick:stopPropagation="true">
+                        @if (isEditing)
+                        {
+                            <NoteEntryEditor @ref="_editor"
+                                             @key="@($"project-note-{NoteId}-{current.ItemId}-{_editorKey}")"
+                                             NotebookId="@NoteId"
+                                             NotebookTitle="@DisplayTitle"
+                                             Entry="current"
+                                             EntrySaved="OnEntrySaved"
+                                             SaveError="OnEditorError"
+                                             Mounted="OnEditorMounted" />
+                        }
+                        else
+                        {
+                            <NoteEntryContent ResolvedHtml="@ResolveBlobs(current.Content)" ContentFormat="@current.ContentFormat" />
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <p class="project-note-status is-error" role="alert">@_editorError</p>
+            }
+        </div>
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public string NoteId { get; set; } = "";
+
+    [Parameter] public string? EntryId { get; set; }
+
+    [Parameter] public string NoteTitle { get; set; } = "Note";
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private List<ChatMessage> _entries = [];
+    private Dictionary<string, string> _blobs = new(StringComparer.OrdinalIgnoreCase);
+    private LocalNote? _meta;
+    private NoteEntryEditor? _editor;
+    private ElementReference _bodyRef;
+    private double? _pendingScrollTop;
+    private string? _editingId;
+    private string? _error;
+    private string? _editorError;
+    private bool _loading;
+    private bool _saving;
+    private int _editorKey;
+    private string _loadedKey = "";
+
+    private string DisplayTitle => _meta?.Title ?? NoteTitle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        SyncBridge.OnNotesChanged += OnNotesChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{NoteId}|{EntryId}";
+        if (_loadedKey.Length == 0 || _loadedKey == key)
+            return;
+
+        await CommitAsync();
+        await LoadAsync();
+    }
+
+    private void OnNotesChanged() => _ = InvokeAsync(async () =>
+    {
+        // Do not pull the rug out from under a live editor; the next save merges.
+        if (_editingId is null && !_saving)
+            await LoadAsync();
+    });
+
+    public async Task<bool> CommitAsync()
+    {
+        if (_editingId is null)
+            return true;
+
+        if (_saving)
+            return false;
+
+        if (_editor is null)
+        {
+            _editingId = null;
+            return true;
+        }
+
+        _saving = true;
+        try
+        {
+            if (!await _editor.CommitAsync())
+                return false;
+
+            _editingId = null;
+            _editor = null;
+            _editorKey++;
+            await ReloadEntriesAsync();
+            await OnSaved.InvokeAsync();
+            return true;
+        }
+        finally
+        {
+            _saving = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await CommitAsync();
+    }
+
+    private async Task CommitFromChromeAsync()
+    {
+        if (_editingId is not null)
+            await CommitAsync();
+    }
+
+    private async Task CancelAsync()
+    {
+        if (_editor is not null)
+        {
+            try { await _editor.CancelAsync(); }
+            catch { /* draft cleanup is best effort */ }
+        }
+
+        _editingId = null;
+        _editor = null;
+        _editorKey++;
+        _editorError = null;
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!await CommitAsync())
+            return;
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task StartEditAsync(ChatMessage entry)
+    {
+        if (_editingId is not null)
+        {
+            if (_editingId == entry.ItemId)
+                return;
+            if (!await CommitAsync())
+                return;
+        }
+
+        try { _pendingScrollTop = await JS.InvokeAsync<double>("appNotesUi.getScrollTop", _bodyRef); }
+        catch { _pendingScrollTop = null; }
+
+        _editorError = null;
+        _editingId = entry.ItemId;
+        _editorKey++;
+    }
+
+    private void OnEditorMounted()
+    {
+        if (_pendingScrollTop is not double top)
+            return;
+
+        _pendingScrollTop = null;
+        _ = RestoreScrollAsync(top);
+    }
+
+    private async Task RestoreScrollAsync(double top)
+    {
+        try { await JS.InvokeVoidAsync("appNotesUi.restoreScroll", _bodyRef, top); }
+        catch { /* notes scroll helper may be unavailable */ }
+    }
+
+    private void OnEntrySaved(ChatMessage updated)
+    {
+        var index = _entries.FindIndex(e =>
+            string.Equals(e.ItemId, updated.ItemId, StringComparison.OrdinalIgnoreCase));
+        if (index >= 0)
+            _entries[index] = updated;
+    }
+
+    private void OnEditorError(string message)
+    {
+        _editorError = message;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        _editorError = null;
+        _editingId = null;
+        _editor = null;
+        _loadedKey = $"{NoteId}|{EntryId}";
+        try
+        {
+            var index = await Notes.LoadIndexAsync();
+            _meta = index.FirstOrDefault(n => string.Equals(n.Id, NoteId, StringComparison.OrdinalIgnoreCase));
+            var entries = await Notes.LoadNoteAsync(NoteId);
+            _entries = entries
+                .Where(ChatMessageHelper.IsVisible)
+                .Where(e => EntryId is null || string.Equals(e.ItemId, EntryId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            await LoadBlobsAsync(_entries);
+        }
+        catch (Exception ex)
+        {
+            _error = "Could not open note: " + ex.Message;
+            _entries = [];
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ReloadEntriesAsync()
+    {
+        try
+        {
+            var index = await Notes.LoadIndexAsync();
+            _meta = index.FirstOrDefault(n => string.Equals(n.Id, NoteId, StringComparison.OrdinalIgnoreCase));
+            var entries = await Notes.LoadNoteAsync(NoteId);
+            _entries = entries
+                .Where(ChatMessageHelper.IsVisible)
+                .Where(e => EntryId is null || string.Equals(e.ItemId, EntryId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            await LoadBlobsAsync(_entries);
+        }
+        catch (Exception ex)
+        {
+            _error = "Could not refresh note: " + ex.Message;
+        }
+    }
+
+    private async Task LoadBlobsAsync(IEnumerable<ChatMessage> entries)
+    {
+        var hashes = entries
+            .SelectMany(e => NoteImageBlobCodec.ReferencedHashes(e.Content))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hash in hashes)
+        {
+            var blob = await NoteBlobs.GetAsync(hash);
+            if (blob is not null)
+                map[hash] = NoteImageBlobCodec.DataUrl(blob);
+        }
+        _blobs = map;
+    }
+
+    private string ResolveBlobs(string? html) => NoteImageBlobCodec.Inline(html, _blobs);
+
+    public ValueTask DisposeAsync()
+    {
+        SyncBridge.OnNotesChanged -= OnNotesChanged;
+        return ValueTask.CompletedTask;
+    }
+}

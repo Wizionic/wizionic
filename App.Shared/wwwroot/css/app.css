@@ -2393,10 +2393,531 @@ button.btn-outline-secondary:hover:not(:disabled) {
 
 .chat-markdown { max-width: 100%; overflow-x: auto; }
 .chat-markdown table, .chat-markdown { overflow-x: auto; }
-.chat-markdown th, .chat-markdown td { white-space: nowrap; padding: 6px 10px; border: 1px solid var(--color-border-strong); }
+.chat-markdown table { width: 100%; max-width: 100%; border-collapse: collapse; table-layout: auto; }
+.chat-markdown th, .chat-markdown td { white-space: normal; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; padding: 6px 10px; border: 1px solid var(--color-border-strong); }
 .chat-markdown table::-webkit-scrollbar { height: 8px; }
 .chat-markdown table:hover::-webkit-scrollbar-thumb,
 .chat-markdown table[data-scrolling]::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb, var(--color-border-strong)); }
+
+/* ====================== CHAT MARKDOWN THEME ====================== */
+/* Body text stays neutral; headings, inline code, links, and markers carry
+   the color so long replies stay readable. Tokens follow the active theme. */
+:root {
+    --md-heading: #1d4ed8;
+    --md-heading-2: #0369a1;
+    --md-heading-3: #7e22ce;
+    --md-strong: #c2410c;
+    --md-em: #7e22ce;
+    --md-code: #0f766e;
+    --md-code-bg: rgba(15, 118, 110, 0.10);
+    --md-link: #2563eb;
+    --md-marker: #475569;
+    --md-quote: #475569;
+    --md-quote-border: #94a3b8;
+    --md-rule: #dbe3ee;
+    --md-th-bg: rgba(37, 99, 235, 0.08);
+    --md-codeblock-bg: #f4f7fb;
+    --md-codeblock-text: #1e293b;
+    --md-codeblock-border: #dbe3ee;
+    --md-task: #0d9488;
+    --md-surface: transparent;
+    --md-body: var(--color-text);
+    --md-font-body: inherit;
+    --md-font-heading: inherit;
+    --md-strong-bg: transparent;
+    --md-em-bg: transparent;
+    --md-heading-bg: transparent;
+    --md-heading-border: transparent;
+    --md-row-alt-bg: transparent;
+    --md-bullet-0: #475569;
+    --md-bullet-1: #475569;
+    --md-bullet-2: #475569;
+    --md-bullet-3: #475569;
+    --md-bullet-4: #475569;
+}
+
+:root:is([data-theme="app-dark"], [data-theme="slate"], [data-theme="dark-blue"], [data-theme="dracula"], [data-theme="nord"], [data-md-theme="dark-opencode"]) {
+    --md-heading: #cba6f7;
+    --md-heading-2: #b794f6;
+    --md-heading-3: #d6b8ff;
+    --md-strong: #ffa657;
+    --md-em: #e0aaff;
+    --md-code: #5be38b;
+    --md-code-bg: rgba(91, 227, 139, 0.14);
+    --md-link: #82aaff;
+    --md-marker: #9aa4b2;
+    --md-quote: #9aa4b2;
+    --md-quote-border: #4b5563;
+    --md-rule: #30363d;
+    --md-th-bg: rgba(203, 166, 247, 0.10);
+    --md-codeblock-bg: #0b0d10;
+    --md-codeblock-text: #d0d7de;
+    --md-codeblock-border: #2b3038;
+    --md-task: #4ade80;
+    --md-surface: transparent;
+    --md-body: var(--color-text);
+    --md-font-body: inherit;
+    --md-font-heading: inherit;
+    --md-strong-bg: transparent;
+    --md-em-bg: transparent;
+    --md-heading-bg: transparent;
+    --md-heading-border: transparent;
+    --md-row-alt-bg: transparent;
+    --md-bullet-0: #9aa4b2;
+    --md-bullet-1: #9aa4b2;
+    --md-bullet-2: #9aa4b2;
+    --md-bullet-3: #9aa4b2;
+    --md-bullet-4: #9aa4b2;
+}
+
+/* Parchment — warm paper, serif document, terracotta links. */
+:root[data-md-theme="light-parchment"] {
+    --md-heading: #1f1a17;
+    --md-heading-2: #4a3428;
+    --md-heading-3: #7c2d12;
+    --md-strong: #7c2d12;
+    --md-em: #8a4b2a;
+    --md-code: #6b4f3a;
+    --md-code-bg: #f1ebe0;
+    --md-link: #8a4b2a;
+    --md-marker: #b08968;
+    --md-quote: #6f665c;
+    --md-quote-border: #c58b5a;
+    --md-rule: #e6dfd2;
+    --md-th-bg: #efe7d9;
+    --md-codeblock-bg: #f1ebe0;
+    --md-codeblock-text: #2b2622;
+    --md-codeblock-border: #e6dfd2;
+    --md-task: #4d7c0f;
+    --md-surface: #fbf8f1;
+    --md-body: #2b2622;
+    --md-font-body: Georgia, 'Times New Roman', serif;
+    --md-font-heading: Georgia, 'Times New Roman', serif;
+    --md-strong-bg: transparent;
+    --md-em-bg: transparent;
+    --md-heading-bg: transparent;
+    --md-heading-border: transparent;
+    --md-row-alt-bg: transparent;
+}
+
+/* Candy — playful badges, rainbow markers, zebra tables. */
+:root[data-md-theme="light-candy"] {
+    --md-heading: #7c3aed;
+    --md-heading-2: #db2777;
+    --md-heading-3: #0891b2;
+    --md-strong: #be123c;
+    --md-em: #9333ea;
+    --md-code: #b45309;
+    --md-code-bg: #fef3c7;
+    --md-link: #2563eb;
+    --md-marker: #a855f7;
+    --md-quote: #6b7280;
+    --md-quote-border: #d8b4fe;
+    --md-rule: #ede9fe;
+    --md-th-bg: #f3e8ff;
+    --md-codeblock-bg: #f5f3ff;
+    --md-codeblock-text: #3b2f55;
+    --md-codeblock-border: #e9d5ff;
+    --md-task: #16a34a;
+    --md-surface: #fbf7ff;
+    --md-body: #2d2340;
+    --md-font-body: inherit;
+    --md-font-heading: inherit;
+    --md-strong-bg: rgba(219, 39, 119, 0.12);
+    --md-em-bg: rgba(147, 51, 234, 0.12);
+    --md-heading-bg: rgba(124, 58, 237, 0.08);
+    --md-heading-border: #a855f7;
+    --md-row-alt-bg: rgba(168, 85, 247, 0.05);
+    --md-bullet-0: #7c3aed;
+    --md-bullet-1: #db2777;
+    --md-bullet-2: #0891b2;
+    --md-bullet-3: #d97706;
+    --md-bullet-4: #16a34a;
+}
+
+/* Synthwave — neon night, high contrast. */
+:root[data-md-theme="dark-synthwave"] {
+    --md-heading: #ff79c6;
+    --md-heading-2: #8be9fd;
+    --md-heading-3: #bd93f9;
+    --md-strong: #f1fa8c;
+    --md-em: #ff79c6;
+    --md-code: #50fa7b;
+    --md-code-bg: rgba(80, 250, 123, 0.12);
+    --md-link: #8be9fd;
+    --md-marker: #ff79c6;
+    --md-quote: #b8b0d8;
+    --md-quote-border: #ff79c6;
+    --md-rule: #2d2140;
+    --md-th-bg: rgba(255, 121, 198, 0.12);
+    --md-codeblock-bg: #150b26;
+    --md-codeblock-text: #e8e3ff;
+    --md-codeblock-border: #3a2a55;
+    --md-task: #50fa7b;
+    --md-surface: #0d0718;
+    --md-body: #e8e3ff;
+    --md-font-body: inherit;
+    --md-font-heading: inherit;
+    --md-strong-bg: transparent;
+    --md-em-bg: transparent;
+    --md-heading-bg: transparent;
+    --md-heading-border: transparent;
+    --md-row-alt-bg: transparent;
+    --md-bullet-0: #ff79c6;
+    --md-bullet-1: #ff79c6;
+    --md-bullet-2: #ff79c6;
+    --md-bullet-3: #ff79c6;
+    --md-bullet-4: #ff79c6;
+}
+
+/* Gruvbox — warm earth, amber and olive. */
+:root[data-md-theme="dark-gruvbox"] {
+    --md-heading: #fabd2f;
+    --md-heading-2: #fe8019;
+    --md-heading-3: #b8bb26;
+    --md-strong: #fe8019;
+    --md-em: #d3869b;
+    --md-code: #b8bb26;
+    --md-code-bg: rgba(184, 187, 38, 0.12);
+    --md-link: #83a598;
+    --md-marker: #928374;
+    --md-quote: #bdae93;
+    --md-quote-border: #665c54;
+    --md-rule: #3c3836;
+    --md-th-bg: rgba(250, 189, 47, 0.08);
+    --md-codeblock-bg: #1d2021;
+    --md-codeblock-text: #ebdbb2;
+    --md-codeblock-border: #3c3836;
+    --md-task: #b8bb26;
+    --md-surface: #282828;
+    --md-body: #ebdbb2;
+    --md-font-body: inherit;
+    --md-font-heading: inherit;
+    --md-strong-bg: transparent;
+    --md-em-bg: transparent;
+    --md-heading-bg: transparent;
+    --md-heading-border: transparent;
+    --md-row-alt-bg: transparent;
+    --md-bullet-0: #928374;
+    --md-bullet-1: #928374;
+    --md-bullet-2: #928374;
+    --md-bullet-3: #928374;
+    --md-bullet-4: #928374;
+}
+
+.chat-page .chat-markdown {
+    line-height: 1.6;
+    font-family: var(--md-font-body, inherit);
+}
+
+.chat-page .message-bot:has(.chat-markdown) {
+    color: var(--md-body, var(--color-text)) !important;
+}
+
+.chat-page .chat-markdown > :first-child { margin-top: 0; }
+.chat-page .chat-markdown > :last-child { margin-bottom: 0; }
+.chat-page .chat-markdown p { margin: 0 0 0.7em; }
+
+.chat-page .chat-markdown h1,
+.chat-page .chat-markdown h2,
+.chat-page .chat-markdown h3,
+.chat-page .chat-markdown h4,
+.chat-page .chat-markdown h5,
+.chat-page .chat-markdown h6 {
+    margin: 1.05em 0 0.4em;
+    font-family: var(--md-font-heading, inherit);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--md-heading);
+}
+
+.chat-page .chat-markdown h1 { font-size: 1.55rem; }
+.chat-page .chat-markdown h2 { font-size: 1.32rem; color: var(--md-heading-2); }
+.chat-page .chat-markdown h3 { font-size: 1.12rem; color: var(--md-heading-3); }
+.chat-page .chat-markdown h4,
+.chat-page .chat-markdown h5,
+.chat-page .chat-markdown h6 { font-size: 1rem; color: var(--md-heading-3); }
+
+.chat-page .chat-markdown strong {
+    color: var(--md-strong);
+    background: var(--md-strong-bg, transparent);
+    font-weight: 650;
+}
+
+.chat-page .chat-markdown em {
+    color: var(--md-em);
+    background: var(--md-em-bg, transparent);
+}
+
+.chat-page .chat-markdown a {
+    color: var(--md-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.chat-page .chat-markdown a:hover { text-decoration-thickness: 2px; }
+
+.chat-page .chat-markdown code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    color: var(--md-code);
+    background: var(--md-code-bg);
+    padding: 0.12em 0.32em;
+    border-radius: 4px;
+}
+
+.chat-page .chat-markdown pre {
+    margin: 0.65rem 0 0.85rem;
+    padding: 0.8rem 0.9rem;
+    background: color-mix(in srgb, var(--chat-reply-surface, var(--color-bubble-ai)) 92%, var(--md-code) 8%);
+    color: var(--md-body, var(--color-text));
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    overflow-x: auto;
+}
+
+.chat-page .chat-markdown pre code {
+    color: inherit;
+    background: transparent;
+    padding: 0;
+    font-size: 0.88em;
+}
+
+/* highlight.js token colors, mapped to the active Markdown palette. */
+.chat-page pre .hljs-comment,
+.chat-page pre .hljs-quote {
+    color: var(--md-quote);
+    font-style: italic;
+}
+
+.chat-page pre .hljs-keyword,
+.chat-page pre .hljs-selector-tag,
+.chat-page pre .hljs-built_in,
+.chat-page pre .hljs-type {
+    color: var(--md-heading);
+}
+
+.chat-page pre .hljs-string,
+.chat-page pre .hljs-attr,
+.chat-page pre .hljs-regexp {
+    color: var(--md-code);
+}
+
+.chat-page pre .hljs-number,
+.chat-page pre .hljs-literal,
+.chat-page pre .hljs-symbol {
+    color: var(--md-strong);
+}
+
+.chat-page pre .hljs-title,
+.chat-page pre .hljs-function,
+.chat-page pre .hljs-name,
+.chat-page pre .hljs-tag {
+    color: var(--md-link);
+}
+
+.chat-page pre .hljs-variable,
+.chat-page pre .hljs-params,
+.chat-page pre .hljs-property {
+    color: var(--md-heading-3);
+}
+
+.chat-page pre .hljs-meta,
+.chat-page pre .hljs-meta .hljs-keyword,
+.chat-page pre .hljs-section,
+.chat-page pre .hljs-bullet {
+    color: var(--md-marker);
+}
+
+.chat-page pre .hljs-addition {
+    color: var(--md-task);
+}
+
+.chat-page pre .hljs-deletion {
+    color: #ff7b72;
+}
+
+.chat-page .chat-markdown .code-block {
+    position: relative;
+    margin: 0.65rem 0 0.85rem;
+}
+
+.chat-page .chat-markdown .code-block pre {
+    margin: 0;
+    padding-right: 3.6rem;
+}
+
+.chat-page .message-me .code-block {
+    position: relative;
+    margin: 0.5rem 0;
+}
+
+.chat-page .message-me .code-block pre {
+    margin: 0;
+    padding-right: 3.6rem;
+}
+
+.code-copy-btn {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.7rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--chat-reply-surface, var(--color-bubble-ai)) 82%, var(--md-code) 18%);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.55;
+    transition: opacity 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.chat-page .code-block:hover .code-copy-btn,
+.code-copy-btn:focus-visible,
+.code-copy-btn.is-copied,
+.code-copy-btn.is-error {
+    opacity: 1;
+}
+
+.code-copy-btn:hover,
+.code-copy-btn:focus-visible {
+    border-color: var(--md-link, #79c0ff);
+}
+
+.code-copy-btn.is-copied {
+    color: var(--md-code, #6ee7a0);
+    border-color: var(--md-code, #6ee7a0);
+}
+
+.code-copy-btn.is-error {
+    color: #ff7b72;
+    border-color: #ff7b72;
+}
+
+.code-block-lang {
+    position: absolute;
+    top: 0.45rem;
+    left: 0.7rem;
+    z-index: 2;
+    color: var(--md-marker, #9aa4b2);
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    pointer-events: none;
+}
+
+.chat-page .chat-markdown .code-block.has-lang pre,
+.chat-page .message-me .code-block.has-lang pre {
+    padding-top: 2rem;
+}
+
+@media (any-pointer: coarse) {
+    .code-copy-btn {
+        opacity: 1;
+        min-width: 2.2rem;
+        min-height: 2rem;
+        font-size: 0.72rem;
+    }
+}
+
+.chat-page .chat-markdown ul,
+.chat-page .chat-markdown ol {
+    margin: 0.35rem 0 0.8rem;
+    padding-left: 1.4rem;
+}
+
+.chat-page .chat-markdown li { margin: 0.15rem 0; }
+.chat-page .chat-markdown li::marker { color: var(--md-marker); font-weight: 600; }
+
+.chat-page .chat-markdown blockquote {
+    margin: 0.6rem 0 0.85rem;
+    padding: 0.15rem 0 0.15rem 0.85rem;
+    border-left: 3px solid var(--md-quote-border);
+    color: var(--md-quote);
+}
+
+.chat-page .chat-markdown hr {
+    border: 0;
+    border-top: 1px solid var(--md-rule);
+    margin: 1.1rem 0;
+}
+
+.chat-page .chat-markdown table { margin: 0.55rem 0 0.9rem; }
+
+.chat-page .chat-markdown th {
+    background: var(--md-th-bg);
+    color: var(--md-heading);
+    font-weight: 650;
+}
+
+.chat-page .chat-markdown tbody tr:nth-child(even) {
+    background: var(--md-row-alt-bg, transparent);
+}
+
+/* Parchment: document-style heading rule. */
+:root[data-md-theme="light-parchment"] .chat-page .chat-markdown h1 {
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--md-rule);
+}
+
+/* Candy: badge text, heading blocks, rainbow markers, zebra tables. */
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown :is(strong, em) {
+    padding: 0.02em 0.28em;
+    border-radius: 4px;
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown :is(h1, h2, h3) {
+    padding: 0.14em 0.42em;
+    margin-left: -0.42em;
+    border-left: 4px solid var(--md-heading-border);
+    border-radius: 5px;
+    background: var(--md-heading-bg);
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown ul > li::marker {
+    color: var(--md-bullet-0);
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown ul ul > li::marker {
+    color: var(--md-bullet-1);
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown ul ul ul > li::marker {
+    color: var(--md-bullet-2);
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown ul ul ul ul > li::marker {
+    color: var(--md-bullet-3);
+}
+
+:root[data-md-theme="light-candy"] .chat-page .chat-markdown ul ul ul ul ul > li::marker {
+    color: var(--md-bullet-4);
+}
+
+.chat-page .chat-markdown img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+}
+
+.chat-page .chat-markdown input[type="checkbox"] {
+    accent-color: var(--md-task);
+    margin-right: 0.35rem;
+}
+
+.chat-page .chat-markdown .task-list-item {
+    list-style: none;
+    margin-left: -1.1rem;
+}
 
 .typing { font-style: italic; color: var(--color-text-muted); margin-left: 0.5rem; }
 
@@ -3190,6 +3711,53 @@ button.btn-outline-secondary:hover:not(:disabled) {
     background: var(--color-bg-surface);
     color: var(--color-text);
     border-color: var(--color-border);
+}
+
+.md-theme-preview-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.65rem;
+    margin: -0.25rem 0 1rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg-surface);
+    color: var(--md-body, var(--color-text));
+    font-size: 0.86rem;
+}
+
+.md-theme-preview-heading {
+    color: var(--md-heading);
+    font-family: var(--md-font-heading, inherit);
+    font-weight: 700;
+}
+
+.md-theme-preview-row strong {
+    color: var(--md-strong);
+    background: var(--md-strong-bg, transparent);
+    padding: 0.02em 0.28em;
+    border-radius: 4px;
+}
+
+.md-theme-preview-row em {
+    color: var(--md-em);
+    background: var(--md-em-bg, transparent);
+    padding: 0.02em 0.28em;
+    border-radius: 4px;
+}
+
+.md-theme-preview-row code {
+    color: var(--md-code);
+    background: var(--md-code-bg);
+    padding: 0.12em 0.36em;
+    border-radius: 4px;
+}
+
+.md-theme-preview-link {
+    color: var(--md-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 .settings-content .memory-search-wrap {
@@ -4378,6 +4946,11 @@ body.sidebar-resizing {
     user-select: none !important;
 }
 
+body.project-preview-resizing {
+    cursor: col-resize !important;
+    user-select: none !important;
+}
+
 @media (max-width: 640.98px) {
     .sidebar-resizer {
         display: none !important;
@@ -4779,7 +5352,7 @@ body .message-bot,
        --chat-bubble-max: maximum width of any single message bubble
        --chat-indent: inset from the screen edge for the aligned bubble side */
     --chat-max-width: 840px;
-    --chat-bubble-max: 76%;
+    --chat-bubble-max: min(76%, 860px);
     --chat-indent: 6%;
     /* Composer width — matches the chat max width. */
     --chat-composer-max: var(--chat-max-width, 1080px);
@@ -4795,6 +5368,19 @@ body .message-bot,
     max-width: var(--chat-bubble-max) !important;
     margin-left: var(--chat-indent) !important;
     margin-right: auto !important;
+}
+
+/* A reply with a table fans the message column out so the table is not clipped.
+   The composer keeps its normal width because --chat-composer-max is resolved
+   on .chat-page, not on the widened column. */
+.chat-page .chat-column:has(.chat-markdown table) {
+    --chat-max-width: min(96vw, 1320px);
+}
+
+.chat-page :is(.message-me, .message-bot):has(.chat-markdown table) {
+    max-width: calc(100% - (2 * var(--chat-indent))) !important;
+    margin-left: var(--chat-indent) !important;
+    margin-right: var(--chat-indent) !important;
 }
 
 /* Empty chat: center the composer with a greeting above it. The composer is
@@ -5052,6 +5638,12 @@ body .message-bot,
 .note-entry-surface:is(.note-editing, :focus-within) {
     border: 2px solid var(--color-accent);
     padding: 0;
+}
+
+/* Notes: keep the reading position stable when an entry swaps between display and edit mode. */
+.chat-container.notes-container {
+    overflow-anchor: none;
+    scroll-behavior: auto !important;
 }
 
 .note-response-actions {
@@ -5645,6 +6237,12 @@ html[data-theme="slate"] {
     border: 1px solid var(--note-border, #d0d7de);
 }
 
+.note-editor-loading {
+    padding: 0.85rem;
+    color: var(--note-muted, #94a3b8);
+    font-size: 0.9rem;
+}
+
 .note-quill-display.ql-snow {
     border: 1px solid var(--note-border, #d0d7de);
 }
@@ -5658,8 +6256,9 @@ html[data-theme="slate"] {
     color: var(--note-ink, #1f2a37);
     background: transparent;
     font-family: inherit;
-    /* Quill's .ql-editor uses pre-wrap; markdown/HTML source newlines would show as blank lines. */
-    white-space: normal;
+    /* Match the Quill editor: pre-wrap keeps the same intentional text line breaks.
+       Whitespace between block tags is removed by NoteContentFormatter.ToDisplayHtml. */
+    white-space: pre-wrap;
 }
 
 /* Match Quill editor spacing in read-only view (Bootstrap p/li margins otherwise explode). */
@@ -5670,10 +6269,10 @@ html[data-theme="slate"] {
 .note-quill-display .ql-editor h4,
 .note-quill-display .ql-editor ul,
 .note-quill-display .ql-editor ol,
-.note-quill-display .ql-editor pre,
-.note-quill-display .ql-editor blockquote {
+.note-quill-display .ql-editor pre {
     margin: 0 !important;
 }
+/* Blockquotes keep Quill's .ql-snow 5px vertical margins so display height matches the editor. */
 
 .note-quill-display .ql-editor li {
     margin: 0 !important;
@@ -5939,8 +6538,8 @@ html[data-theme="slate"] {
     --primary-blue:        #e5e5e5;
     --primary-dark:        #f5f5f5;
     --primary-light:       #ffffff;
-    --bubble-blue:         #2f2f2f;
-    --bubble-ai-bg:        #141414;
+    --bubble-blue:         #141414;
+    --bubble-ai-bg:        #0a0a0a;
 
     --color-bg:            #0a0a0a;
     --color-bg-surface:    #141414;
@@ -5960,8 +6559,8 @@ html[data-theme="slate"] {
     --color-sidebar-border:    #2a2a2a;
 
     --color-chat-bg:       #0a0a0a;
-    --color-bubble-user:   #2f2f2f;
-    --color-bubble-ai:     #141414;
+    --color-bubble-user:   #141414;
+    --color-bubble-ai:     #0a0a0a;
 
     --color-topbar-bg:     #141414;
 

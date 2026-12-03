@@ -11,6 +11,7 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 
 - Create a notebook, then add entries. The editor is rich text (Quill).
 - Click or tap an entry to edit. The check mark or **Ctrl+S** (**Cmd+S** on Mac) saves and closes the editor.
+- A note linked to a project can also be edited from the project's side preview with the basic formatting toolbar. AI editing, dictation, and earlier versions stay on this Notes page. See [Projects and files](/help/documents).
 - While editing, the stars button on the toolbar opens Chat with that note available to the AI. Summaries stay in chat until you explicitly ask to save or overwrite the notebook.
 - The mic on the toolbar dictates into the entry. It stays on until you click it again or click outside the note. Pick the speech-to-text model under [Settings → Voice](/help/settings-voice).
 - On the desktop app, that same session also saves compressed audio on this device (not synced). Hover a phrase and click to play from that moment, or use a timestamp chip. A trash button on the player removes the recording but keeps the text. Deleting the notebook also deletes its audio from this device.

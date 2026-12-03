@@ -7,7 +7,11 @@ public record LocalConvo(
     int SortOrder = 0,
     bool IsPasswordProtected = false,
     /// <summary>UTC ticks of last intentional lock/unlock (0 = unknown / legacy).</summary>
-    long ProtectionChangedTicks = 0);
+    long ProtectionChangedTicks = 0,
+    /// <summary>True when the chat is pinned above the unpinned sidebar group.</summary>
+    bool IsPinned = false,
+    /// <summary>UTC ticks of the last pin/unpin (0 = legacy / never pinned).</summary>
+    long PinnedChangedTicks = 0);
 
 public record LocalNote(
     string Id,

@@ -18,6 +18,7 @@
 @inject INoteStore Notes
 @inject ISidebarState SidebarState
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 
 <div class="page workspace-page projects-page @(SidebarState.IsCollapsed ? "sidebar-collapsed" : "")">
  <WasmSidebarSync />
@@ -92,7 +93,7 @@
 
     <nav class="project-tabs" role="tablist" aria-label="Project sections">
       @foreach(var t in tabs){
-        <button type="button" role="tab" aria-selected="@(tab==t)" class="project-tab @(tab==t?"is-active":"")" @onclick="()=>tab=t">
+        <button type="button" role="tab" aria-selected="@(tab==t)" class="project-tab @(tab==t?"is-active":"")" @onclick="() => SwitchTab(t)">
           <i class="bi @TabIcon(t)" aria-hidden="true"></i>
           <span>@t</span>
           @if(t=="Files" && (files.Count+noteLinks.Count)>0){<span class="project-tab-count">@(files.Count+noteLinks.Count)</span>}
@@ -112,7 +113,7 @@
     @if(tab=="Chat"){
       <div class="project-toolbar">
         <label class="project-draft">Draft
-          <select aria-label="Draft format" value="@draftFormat" @onchange='e=>{draftFormat=e.Value?.ToString()??"";if(draftFormat.Length>0)ClosePreview();}'>
+          <select aria-label="Draft format" value="@draftFormat" @onchange="OnDraftFormatChanged">
             <option value="">Off</option><option value="pdf">PDF</option><option value="md">Markdown</option><option value="txt">TXT</option><option value="html">HTML</option>
           </select>
         </label>
@@ -419,8 +420,19 @@
  }
  @if(!string.IsNullOrEmpty(status)){<footer class="project-status" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i><span>@status</span><button type="button" class="project-icon-btn" @onclick="()=>status=null" aria-label="Dismiss"><i class="bi bi-x-lg"></i></button></footer>}
  </div>
- @if(preview!=null || draft!=null){<div class="preview">
-   @if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" OnClose="ClosePreview"/>}
+ @if(preview!=null || draft!=null || notePreviewId!=null){
+   <div class="preview-resizer" @ref="previewResizer" role="separator" aria-orientation="vertical"
+        tabindex="0" aria-label="Resize preview" title="Drag to resize; double-click to reset"></div>
+   <div class="preview" @ref="previewPane">
+   @if(notePreviewId!=null){
+     <ProjectNotePreview @ref="notePanel"
+                         NoteId="@notePreviewId"
+                         EntryId="@notePreviewEntryId"
+                         NoteTitle="@notePreviewTitle"
+                         OnClose="ClosePreview"
+                         OnSaved="NoteSaved" />
+   }
+   else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" OnClose="ClosePreview"/>}
    else{<header><strong>Document draft</strong><button type="button" class="project-icon-btn" @onclick="ClosePreview" aria-label="Close"><i class="bi bi-x-lg"></i></button></header><pre>@draft</pre>}
  </div>}
   </div>
@@ -473,6 +485,9 @@
             string.Equals(l.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
     ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow="";
     Preview? preview; ChatPage? chatView;
+    ProjectNotePreview? notePanel; string? notePreviewId, notePreviewEntryId; string notePreviewTitle="";
+    ElementReference previewResizer, previewPane;
+    bool previewResizerBound;
     string draftFormat="";
     List<LocalNote> noteIndex=[]; List<ChatMessage> noteEntries=[];
     List<(LibraryDocument Row, ProjectNoteLink Link)> noteLinks=[];
@@ -489,6 +504,7 @@
         SidebarState.OnChanged+=SidebarChanged;
         RunStates.Changed+=RunStatesChanged;
         SkillLogs.Changed+=RunLogsChanged;
+        Nav.LocationChanged+=OnLocationChanged;
         await LoadWorkspace();
     }
     void SidebarChanged()=>_=InvokeAsync(StateHasChanged);
@@ -498,7 +514,7 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();await ClosePreview();
         if(owner==null)return;
         try
         {
@@ -528,7 +544,10 @@
             projectSkillId=LinkedSkills.FirstOrDefault()?.SkillId??"";
         projectSkillRuns=SkillLogs.ListRecent(50).Where(l=>string.Equals(l.ProjectId,id,StringComparison.OrdinalIgnoreCase)).ToList();
         try{noteIndex=await Notes.LoadIndexAsync();}catch{noteIndex=[];}
-        if(preview?.Id is {} shown && !files.Any(f=>f.Id==shown) && !noteLinks.Any(n=>n.Row.Id==shown))ClosePreview();
+        if(preview?.Id is {} shown && !files.Any(f=>f.Id==shown) && !noteLinks.Any(n=>n.Row.Id==shown))await ClosePreview();
+        if(notePreviewId is {} np && !noteLinks.Any(n=>string.Equals(n.Link.NoteId,np,StringComparison.OrdinalIgnoreCase)
+            && string.Equals(n.Link.EntryId,notePreviewEntryId,StringComparison.OrdinalIgnoreCase)))
+            await ClosePreview();
         foreach(var f in files)if(Complete(f) && !searchStatus.ContainsKey(f.Id) && indexing.Add(f.Id))_=Index(f);
     }
     bool Complete(ProjectFile f)=>rows.Count(d=>d.Id.StartsWith(f.Id+":") && !ProjectStore.IsCache(d.Id) && !ProjectStore.Deleted(d))==f.Parts;
@@ -537,7 +556,7 @@
     async Task RefreshChats(){var id=project;if(id==null){chats=[];return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;chats=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).ToList();}
     async Task Select(string? id)
     {
-        project=id;chat=null;files=[];noteLinks=[];info=null;ClosePreview();tab="Chat";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
+        project=id;chat=null;files=[];noteLinks=[];info=null;await ClosePreview();tab="Chat";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -618,11 +637,11 @@
     });
     static string Mime(string name)=>Path.GetExtension(name).ToLowerInvariant() switch{".pdf"=>"application/pdf",".txt"=>"text/plain",".md"=>"text/markdown",".html" or ".htm"=>"text/html",".docx"=>ProjectRetrieval.DocxMime,".png"=>"image/png",".jpg" or ".jpeg"=>"image/jpeg",".gif"=>"image/gif",".webp"=>"image/webp",_=>throw new IOException("Unsupported file type.")};
     async Task<Preview> AddFile(string id,IBrowserFile b){var mime=Mime(b.Name);using var s=b.OpenReadStream(ProjectStore.MaxSize);using var mem=new MemoryStream();await s.CopyToAsync(mem);var bytes=mem.ToArray();var f=await Store.AddFileAsync(id,b.Name,mime,bytes);return new(f.Name,mime,bytes,Id:f.Id);}
-    Task Upload(InputFileChangeEventArgs e)=>Guard(async()=>{var id=project!;foreach(var b in e.GetMultipleFiles(20)){var selected=await AddFile(id,b);Sync.ScheduleProjectSync();if(project==id)preview=selected;await Refresh();}});
+    Task Upload(InputFileChangeEventArgs e)=>Guard(async()=>{var id=project!;if(!await CommitNoteAsync())return;notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;foreach(var b in e.GetMultipleFiles(20)){var selected=await AddFile(id,b);Sync.ScheduleProjectSync();if(project==id)preview=selected;await Refresh();}});
     Task Rename(ProjectFile f)=>Guard(async()=>{if(string.IsNullOrWhiteSpace(renameText))return;await Store.SaveAsync(f.Id,renameText.Trim(),f with{Name=renameText.Trim()});rename=null;Sync.ScheduleProjectSync();await Refresh();});
     Task Delete(ProjectFile f)=>Guard(async()=>{if(!await JS.InvokeAsync<bool>("confirm",$"Delete {f.Name} from this project and its synced devices?"))return;await Store.RemoveFileAsync(f);Sync.ScheduleProjectSync();await Refresh();});
     int viewRequest;
-    Task View(ProjectFile f,int page=1)=>Guard(async()=>{var request=++viewRequest;var id=project;var bytes=await Store.BytesAsync(f);if(request!=viewRequest||id!=project)return;if(bytes==null){status="Waiting for file parts from a synced device.";return;}preview=new(f.Name,f.Mime,bytes,page,f.Id);draft=null;});
+    Task View(ProjectFile f,int page=1)=>Guard(async()=>{var request=++viewRequest;var id=project;var bytes=await Store.BytesAsync(f);if(request!=viewRequest||id!=project)return;if(bytes==null){status="Waiting for file parts from a synced device.";return;}await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(f.Name,f.Mime,bytes,page,f.Id);draft=null;});
     async Task Source(ProjectSource s){
         if(s.FileId.Contains(":n:")){var nl=noteLinks.FirstOrDefault(n=>n.Row.Id==s.FileId);if(nl.Link!=null){await ViewNote(nl.Link);return;}status="This note link was removed or has not synced yet.";return;}
         var f=files.FirstOrDefault(f=>f.Id==s.FileId);if(f!=null)await View(f,s.Page);else status="This source was removed or has not synced yet.";
@@ -633,24 +652,58 @@
     Task LinkNote()=>Guard(async()=>{if(project==null||notePickNote.Length==0)return;var note=noteIndex.FirstOrDefault(n=>n.Id==notePickNote);var title=note?.Title??"Note";var entryId=notePickEntry.Length>0?notePickEntry:null;
         if(noteLinks.Any(n=>n.Link.NoteId==notePickNote && n.Link.EntryId==entryId)){status="That note is already linked.";return;}
         var linkId=project+":n:"+Guid.NewGuid().ToString("N");await Store.SaveAsync(linkId,title,new ProjectNoteLink(notePickNote,entryId,title));Sync.ScheduleProjectSync();showNotePicker=false;notePickNote="";notePickEntry="";await Refresh();});
-    Task UnlinkNote(LibraryDocument row)=>Guard(async()=>{await Store.DeleteAsync(row.Id);Sync.ScheduleProjectSync();if(preview?.Id==row.Id)ClosePreview();await Refresh();});
+    Task UnlinkNote(LibraryDocument row)=>Guard(async()=>{
+        var removed=noteLinks.FirstOrDefault(n=>n.Row.Id==row.Id).Link;
+        if(removed!=null && string.Equals(notePreviewId,removed.NoteId,StringComparison.OrdinalIgnoreCase)
+           && string.Equals(notePreviewEntryId,removed.EntryId,StringComparison.OrdinalIgnoreCase))
+            await ClosePreview();
+        await Store.DeleteAsync(row.Id);Sync.ScheduleProjectSync();await Refresh();});
     Task ViewNote(ProjectNoteLink link)=>Guard(async()=>{
         var note=noteIndex.FirstOrDefault(n=>n.Id==link.NoteId);
         if(note==null){status="Waiting for note sync from another device.";return;}
-        if(note.IsPasswordProtected){status="Unlock this notebook in Notes to preview it here.";return;}
-        List<ChatMessage> entries;try{entries=await Notes.LoadNoteAsync(link.NoteId);}catch(Exception ex){status="Could not open note: "+ex.Message;return;}
-        var selected=link.EntryId!=null?entries.Where(e=>e.ItemId==link.EntryId).ToList():entries;
-        var sb=new System.Text.StringBuilder();foreach(var en in selected.Where(ChatMessageHelper.IsVisible))sb.Append(NoteContentFormatter.ToDisplayHtml(en.Content??"",en.ContentFormat));
-        var html=System.Text.Encoding.UTF8.GetBytes(sb.ToString());
-        preview=new Preview(link.Title,"text/html",html,Id:noteLinks.FirstOrDefault(n=>n.Link.NoteId==link.NoteId&&n.Link.EntryId==link.EntryId).Row?.Id,OpenHref:"/notes");draft=null;
+        if(note.IsPasswordProtected){status="Unlock this notebook in Notes to edit it here.";return;}
+        try{await Notes.LoadNoteAsync(link.NoteId);}catch(Exception ex){status="Could not open note: "+ex.Message;return;}
+        if(!await CommitNoteAsync())return;
+        preview=null;draft=null;
+        notePreviewId=link.NoteId;notePreviewEntryId=link.EntryId;notePreviewTitle=link.Title;
     });
     Task Attach(ProjectFile f)=>Guard(async()=>{if(await Store.BytesAsync(f) is {} data){tab="Chat";chatView?.AttachProjectImage(new(f.Name,f.Mime,Convert.ToBase64String(data),data.Length));}});
-    void ClosePreview(){viewRequest++;preview=null;draft=null;}
-    void Draft(string s){if(preview==null)draft=s;}
-    void PreviewAttachment(Attachment a){preview=new(a.Name,a.ContentType,Convert.FromBase64String(a.DataBase64));draft=null;}
+    async Task<bool> CommitNoteAsync()
+    {
+        if(notePanel is null)return true;
+        return await notePanel.CommitAsync();
+    }
+    async Task ClosePreview()
+    {
+        if(!await CommitNoteAsync())return;
+        viewRequest++;preview=null;draft=null;
+        notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;
+    }
+    async Task NoteSaved()
+    {
+        try{noteIndex=await Notes.LoadIndexAsync();}catch{/* index refresh is best effort */}
+        status="Note saved.";
+    }
+    async Task SwitchTab(string next)
+    {
+        if(!await CommitNoteAsync())return;
+        tab=next;
+    }
+    async Task OnDraftFormatChanged(ChangeEventArgs e)
+    {
+        draftFormat=e.Value?.ToString()??"";
+        if(draftFormat.Length>0)await ClosePreview();
+    }
+    void Draft(string s){if(preview==null&&notePreviewId==null)draft=s;}
+    async Task PreviewAttachment(Attachment a)
+    {
+        if(!await CommitNoteAsync())return;
+        notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;
+        preview=new(a.Name,a.ContentType,Convert.FromBase64String(a.DataBase64));draft=null;
+    }
     async Task Output(ProjectFile f){await Refresh();if(preview==null)await View(f);else status=$"{f.Name} is ready in Files.";draftFormat="";draft=null;}
-    Task ViewLegacy(LibraryDocument d)=>Guard(async()=>{if(await Library.LoadBytesAsync(d.Id) is {} b)preview=new(d.Name,d.ContentType,b);});
-    Task RemoveLegacy(LibraryDocument d)=>Guard(async()=>{if(await JS.InvokeAsync<bool>("confirm",$"Delete {d.Name}?")){await Library.DeleteAsync(d.Id);ClosePreview();await Refresh();}});
+    Task ViewLegacy(LibraryDocument d)=>Guard(async()=>{if(await Library.LoadBytesAsync(d.Id) is {} b){await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(d.Name,d.ContentType,b);}});
+    Task RemoveLegacy(LibraryDocument d)=>Guard(async()=>{if(await JS.InvokeAsync<bool>("confirm",$"Delete {d.Name}?")){await Library.DeleteAsync(d.Id);await ClosePreview();await Refresh();}});
     Task Move(LibraryDocument d,string? id)=>Guard(async()=>{if(id==null||!rows.Any(r=>r.Id==id&&ProjectStore.IsProject(id)))return;var b=await Library.LoadBytesAsync(d.Id)??throw new IOException("Missing file bytes.");await Store.AddFileAsync(id,d.Name,d.ContentType,b,d.ConversationId,key:d.Id.PadLeft(32,'0'));await Library.DeleteAsync(d.Id);Sync.ScheduleProjectSync();await Select(id);tab="Files";});
     bool running;
     WorkflowRunProgress? ActiveProjectRun =>
@@ -911,7 +964,34 @@
 
     Task RunWorkflow(LibraryDocument row)=>Guard(async()=>{running=true;try{var result=await Orchestrator.RunProjectAsync(row.Id,lifetime.Token);status=result.Success?"Workflow finished — see the project chat.":result.Error;await RefreshChats();await Refresh();}finally{running=false;}});
     Task Link()=>Guard(async()=>{if(project==null||Workflows.Get(workflow) is not {} w)return;await Sync.InitializeAsync();if(Sync.MyDeviceId==null)throw new InvalidOperationException("Set up this sync device before linking a workflow.");foreach(var row in rows.Where(r=>r.Id.Contains(":w:")&&!ProjectStore.Deleted(r))){var link=await Store.ReadAsync<ProjectWorkflow>(row.Id);if(link?.Id==w.Id&&link.DeviceId==Sync.MyDeviceId)throw new InvalidOperationException("This device workflow already belongs to a project.");}await Store.SaveAsync(project+":w:"+Guid.NewGuid().ToString("N"),w.Name,new ProjectWorkflow(w.Id,w.Name,w.Yaml,Sync.MyDeviceId));Sync.ScheduleProjectSync();await Refresh();});
-    Task ViewWorkflow(LibraryDocument d)=>Guard(async()=>{if(await Store.ReadAsync<ProjectWorkflow>(d.Id) is {} w)preview=new(w.Name,"text/plain",System.Text.Encoding.UTF8.GetBytes(w.Yaml));});
+    Task ViewWorkflow(LibraryDocument d)=>Guard(async()=>{if(await Store.ReadAsync<ProjectWorkflow>(d.Id) is {} w){if(!await CommitNoteAsync())return;notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(w.Name,"text/plain",System.Text.Encoding.UTF8.GetBytes(w.Yaml));}});
     Task Unlink(LibraryDocument d)=>Guard(async()=>{await Store.DeleteAsync(d.Id);Sync.ScheduleProjectSync();await Refresh();});
-    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;RunStates.Changed-=RunStatesChanged;SkillLogs.Changed-=RunLogsChanged;if(dialogModule!=null)await dialogModule.DisposeAsync();}
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var paneOpen = preview is not null || draft is not null || notePreviewId is not null;
+        if (paneOpen && !previewResizerBound)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("appProjectPreview.bind", previewResizer, previewPane);
+                previewResizerBound = true;
+            }
+            catch { /* projects preview interop may be unavailable during prerender */ }
+        }
+        else if (!paneOpen && previewResizerBound)
+        {
+            try { await JS.InvokeVoidAsync("appProjectPreview.unbind", previewResizer); }
+            catch { /* element may already be gone */ }
+            previewResizerBound = false;
+        }
+    }
+
+    async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        try { await CommitNoteAsync(); }
+        catch (Exception ex) { Console.WriteLine($"[Projects] Failed to save note before navigation: {ex.Message}"); }
+    }
+
+    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;RunStates.Changed-=RunStatesChanged;SkillLogs.Changed-=RunLogsChanged;Nav.LocationChanged-=OnLocationChanged;try{await CommitNoteAsync();}catch{/* best effort */}if(dialogModule!=null)await dialogModule.DisposeAsync();}
 }

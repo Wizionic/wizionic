@@ -98,11 +98,15 @@ Streaming tokens → UI (TTFT / total / ctx used/limit); IConversationStore save
 
 **Context compact:** Toolbar button summarizes older turns to free window space without clearing the chat.
 
+**Sidebar pins:** `LocalConvo.IsPinned` / `PinnedChangedTicks` drive a pinned group above unpinned chats. Pins sync through `ConvoSyncPayload` with LWW; sidebar `SortOrder` stays device-local. Pinned rows use click only (`appNotesReorder.start(..., canReorder=false)`), and reorder/drop filters pinned chats out of the unpinned list. SQLite uses `conversation_meta.is_pinned` / `pinned_changed_ticks`; WASM stores the same fields in `StoredMeta`.
+
+**Reply rendering:** `ChatPage.FormatMessage` runs Markdig and wraps fenced code blocks with a language chip (when the fence declares one) and a **Copy** button (`data-copy-code`, handled by a delegated listener in `chatInterop.js`). The bundled `vendor/highlightjs/highlight.min.js` highlights declared languages automatically through `appHighlightCodeBlocks`; there is no language picker. Assistant bubbles use `.chat-markdown`, styled through `--md-*` theme tokens for headings, bold, inline code, links, code blocks, and table headers, but **message/input surfaces always come from the app theme**. Six palettes are available (`data-md-theme` on `<html>`): Ocean/Parchment/Candy for light themes and OpenCode/Synthwave/Gruvbox for dark themes; Ocean and OpenCode are defaults. `ThemeService` stores light and dark choices separately and normalizes legacy palette ids; the Appearance sync blob carries both. A reply containing a table widens the message column through `:has()` (up to 1320 px); the composer keeps its own width. Markdown colors are scoped to `.chat-page`, so note Markdown is unaffected.
+
 ### Notes (local notebooks + AI tools)
 
 | Piece | Detail |
 |-------|--------|
-| **UI** | `NotesPage.razor` (`/notes`) — notebooks, Quill HTML entries, floating add; click-to-edit; last notebook restored on this device; sidebar search / Ask my notes |
+| **UI** | `NotesPage.razor` (`/notes`) - notebooks, Quill HTML entries, floating add; click-to-edit; last notebook restored on this device; sidebar search / Ask my notes. Editing is shared with the Projects preview via `NoteEntryEditor` (mount baseline, draft checkpoints, commit/sync) and `NoteEntryContent` (read-only rendering) |
 | **Store** | `INoteStore` — WASM IndexedDB / MAUI SQLite; bodies AES-GCM encrypted; titles cleartext |
 | **Dictation** | Mic on the Quill toolbar; rolling ~25s STT windows via `ISpeechTranscriptionService`. Model is `UserProfileSettings.NotesSttModelId` (Settings → Voice), not the Chat profile STT slot |
 | **Lecture audio** | MAUI only: `INoteAudioStore` encrypted opus/webm blobs in `note_audio_*` tables. Device-local (not WebRTC). WASM is dictation-only |
@@ -1213,7 +1217,7 @@ Interaction conventions (see also **UI** in `AGENTS.md`):
 | Surface | Behavior |
 |---------|----------|
 | **Chat** | Embedded `ChatPage`; project files, instructions, linked notes, and linked skills are retrieved as evidence. |
-| **Files** | `ProjectStore` files (PDF, Markdown, text, HTML, Word, images; 32 MB each) with preview, rename, attach, delete, and linked notes. |
+| **Files** | `ProjectStore` files (PDF, Markdown, text, HTML, Word, images; 32 MB each) with preview, rename, attach, delete, and linked notes. A linked note opens in the side preview: every visible entry is editable there through the shared `NoteEntryEditor` (basic formatting only), and the preview divider drags to resize; width persists per user in `projectPreviewInterop.js`. Notes still open in `/notes` for AI editing, dictation, and version history. |
 | **Skills** | Link skills with `ProjectSkillLink` (`project:s:`); `IProjectSkillRunService` runs one with project context. The run list contains linked skills only; cards show the last run and **Run** / **Unlink**. **Recent runs** can rerun with the stored message. |
 | **Search** | `ProjectSearchService` + `ProjectRetrieval.SearchAsync` return file page hits, linked-note hits, and chat-message hits with snippets. |
 | **Workflows** | Link device workflows (`project:w:`); run them from the project with the referenced skill and model. |

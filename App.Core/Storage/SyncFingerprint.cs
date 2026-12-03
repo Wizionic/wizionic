@@ -38,8 +38,10 @@ public static class SyncFingerprint
         string title,
         List<ChatMessage> messages,
         bool isPasswordProtected = false,
-        long protectionChangedTicks = 0) =>
-        Compute(ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom: null, isPasswordProtected, protectionChangedTicks));
+        long protectionChangedTicks = 0,
+        bool isPinned = false,
+        long pinnedChangedTicks = 0) =>
+        Compute(ConvoSyncPayload.Serialize(convoId, title, messages, titleIsCustom: null, isPasswordProtected, protectionChangedTicks, isPinned, pinnedChangedTicks));
 
     /// <summary>
     /// Canonical hash of one entry's visible content.
@@ -252,6 +254,14 @@ public record ConvoSyncPayload(
     /// </summary>
     long? ProtectionChangedTicks = null,
     /// <summary>
+    /// Null when older peers omit pin state — receiver must preserve local pin.
+    /// </summary>
+    bool? IsPinned = null,
+    /// <summary>
+    /// UTC ticks of the last pin/unpin. Null/0 = legacy peer.
+    /// </summary>
+    long? PinnedChangedTicks = null,
+    /// <summary>
     /// True when <see cref="Messages"/> holds only messages the receiver was missing.
     /// Absent messages are then expected, not evidence of local content to push back.
     /// </summary>
@@ -266,6 +276,8 @@ public record ConvoSyncPayload(
         bool? titleIsCustom = null,
         bool isPasswordProtected = false,
         long protectionChangedTicks = 0,
+        bool isPinned = false,
+        long pinnedChangedTicks = 0,
         bool delta = false) =>
         JsonSerializer.Serialize(
             new ConvoSyncPayload(
@@ -275,6 +287,8 @@ public record ConvoSyncPayload(
                 titleIsCustom,
                 isPasswordProtected,
                 protectionChangedTicks > 0 ? protectionChangedTicks : null,
+                isPinned,
+                pinnedChangedTicks > 0 ? pinnedChangedTicks : null,
                 delta ? true : null),
             JsonOpts);
 
