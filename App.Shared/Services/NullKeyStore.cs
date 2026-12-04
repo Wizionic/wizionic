@@ -57,6 +57,14 @@ public sealed class NullKeyStore : IKeyStore
     public Task SetBuiltinToolsDeviceDefaultAsync(bool useHomeAssistant, CancellationToken ct = default) =>
         Task.CompletedTask;
 
+    public WebSearchProviderKind WebSearchProvider => WebSearchDefaults.Provider;
+    public string? CustomSearchUrl => null;
+    public string? CustomSearchApiKey => null;
+    public Task SetWebSearchProviderAsync(WebSearchProviderKind provider, CancellationToken ct = default) =>
+        Task.CompletedTask;
+    public Task SetCustomSearchAsync(string? url, string? apiKey, CancellationToken ct = default) =>
+        Task.CompletedTask;
+
     public string? HelpAnswerModelId => null;
     public string? HelpEmbedModelId => null;
     public Task SetHelpModelsAsync(string? answerModelId, string? embedModelId, CancellationToken ct = default) =>

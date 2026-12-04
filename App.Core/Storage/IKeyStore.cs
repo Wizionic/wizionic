@@ -64,6 +64,18 @@ public interface IKeyStore
     /// </summary>
     Task SetBuiltinToolsDeviceDefaultAsync(bool useHomeAssistant, CancellationToken ct = default);
 
+    /// <summary>
+    /// Preferred web search provider. <see cref="WebSearchProviderKind.Automatic"/>
+    /// uses Custom when configured, then Wizionic Search, then DuckDuckGo.
+    /// </summary>
+    WebSearchProviderKind WebSearchProvider { get; }
+    /// <summary>Optional Custom search URL template. Stored on-device.</summary>
+    string? CustomSearchUrl { get; }
+    /// <summary>Optional Custom search API key. Stored encrypted on-device; sent to the host only to proxy a request.</summary>
+    string? CustomSearchApiKey { get; }
+    Task SetWebSearchProviderAsync(WebSearchProviderKind provider, CancellationToken ct = default);
+    Task SetCustomSearchAsync(string? url, string? apiKey, CancellationToken ct = default);
+
     /// <summary>Chat-eligible model used to answer Ask in Help. Empty = browse only.</summary>
     string? HelpAnswerModelId { get; }
     /// <summary>Optional embeddings model used to build the local help vector index.</summary>

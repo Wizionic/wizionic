@@ -34,6 +34,7 @@ public class WasmKeyStore : IKeyStore
     private const string ToolRoutingKey = "wasm-tool-routing";
     private const string BuiltinToolsKey = "wasm-builtin-tools";
     private const string BuiltinToolsConfiguredKey = "wasm-builtin-tools-configured";
+    private const string WebSearchConfigKey = "wasm-web-search-config";
     private const string HelpModelsKey = "wasm-help-models";
     private const string SystemPromptKey = "wasm-system-prompt";
     private const string UserProfileKey = "wasm-user-profile";
@@ -63,6 +64,9 @@ public class WasmKeyStore : IKeyStore
     private LemonadeConfig _lemonadeConfig = new();
     private HashSet<string> _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
     private bool _builtinToolsConfigured;
+    private WebSearchProviderKind _webSearchProvider = WebSearchDefaults.Provider;
+    private string? _customSearchUrl;
+    private string? _customSearchApiKey;
     private HashSet<string> _enabledMcpServers = new();
     private Dictionary<string, string> _mcpTokens = new();
     private List<CustomMcpConnector> _customMcpConnectors = new();
@@ -117,6 +121,22 @@ public class WasmKeyStore : IKeyStore
 
         var configuredJson = await GetItemAsync(BuiltinToolsConfiguredKey, ct);
         _builtinToolsConfigured = configuredJson is "1" or "true" or "True";
+
+        var webSearchJson = await GetItemAsync(WebSearchConfigKey, ct);
+        if (!string.IsNullOrEmpty(webSearchJson))
+        {
+            var loaded = JsonSerializer.Deserialize<WebSearchConfig>(webSearchJson);
+            if (loaded != null)
+            {
+                _webSearchProvider = Enum.TryParse<WebSearchProviderKind>(loaded.Provider, true, out var provider)
+                    ? provider
+                    : WebSearchDefaults.Provider;
+                _customSearchUrl = string.IsNullOrWhiteSpace(loaded.CustomSearchUrl)
+                    ? null
+                    : loaded.CustomSearchUrl.Trim();
+                _customSearchApiKey = await DecryptSecretAsync(loaded.CustomSearchApiKey ?? "", ct);
+            }
+        }
 
         var mcpJson = await GetItemAsync(McpEnabledKey, ct);
         if (!string.IsNullOrEmpty(mcpJson))
@@ -264,6 +284,9 @@ public class WasmKeyStore : IKeyStore
         _lemonadeConfig = new();
         _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
         _builtinToolsConfigured = false;
+        _webSearchProvider = WebSearchDefaults.Provider;
+        _customSearchUrl = null;
+        _customSearchApiKey = null;
         _enabledMcpServers = new();
         _mcpTokens = new();
         _customMcpConnectors = new();
@@ -536,6 +559,48 @@ public class WasmKeyStore : IKeyStore
             .ToList());
         await SetItemAsync(BuiltinToolsKey, json, ct);
         await SetItemAsync(BuiltinToolsConfiguredKey, _builtinToolsConfigured ? "1" : "0", ct);
+    }
+
+    public WebSearchProviderKind WebSearchProvider => _webSearchProvider;
+
+    public string? CustomSearchUrl =>
+        string.IsNullOrWhiteSpace(_customSearchUrl) ? null : _customSearchUrl.Trim();
+
+    public string? CustomSearchApiKey =>
+        string.IsNullOrWhiteSpace(_customSearchApiKey) ? null : _customSearchApiKey.Trim();
+
+    public async Task SetWebSearchProviderAsync(WebSearchProviderKind provider, CancellationToken ct = default)
+    {
+        _webSearchProvider = provider;
+        await SaveWebSearchConfigAsync(ct);
+    }
+
+    public async Task SetCustomSearchAsync(string? url, string? apiKey, CancellationToken ct = default)
+    {
+        _customSearchUrl = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
+        _customSearchApiKey = CleanSecret(apiKey);
+        await SaveWebSearchConfigAsync(ct);
+    }
+
+    private static string? CleanSecret(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        // Password managers sometimes include surrounding quotes; keys never do.
+        var cleaned = value.Trim().Trim('"', '\'');
+        return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+    }
+
+    private async Task SaveWebSearchConfigAsync(CancellationToken ct)
+    {
+        var dto = new WebSearchConfig
+        {
+            Provider = _webSearchProvider.ToString(),
+            CustomSearchUrl = _customSearchUrl,
+            CustomSearchApiKey = await EncryptSecretAsync(_customSearchApiKey ?? "", ct)
+        };
+        await SetItemAsync(WebSearchConfigKey, JsonSerializer.Serialize(dto), ct);
     }
 
     public string? HelpAnswerModelId => _helpAnswerModelId;
@@ -1730,6 +1795,14 @@ public class WasmKeyStore : IKeyStore
             Console.WriteLine($"[WasmKeyStore] OAuth decrypt failed: {ex.Message}");
             return stored;
         }
+    }
+
+    private sealed class WebSearchConfig
+    {
+        public string Provider { get; set; } = WebSearchDefaults.Provider.ToString();
+        public string? CustomSearchUrl { get; set; }
+        /// <summary>Plain key, or enc: + AES-GCM ciphertext from EncryptSecretAsync.</summary>
+        public string? CustomSearchApiKey { get; set; }
     }
 
     private sealed class OAuthConnectorStoredDto

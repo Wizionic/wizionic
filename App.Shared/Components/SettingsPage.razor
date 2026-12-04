@@ -17,6 +17,8 @@
 @inject App.Core.Help.IHelpAskService HelpAsk
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject HttpClient Http
+@using System.Net.Http.Json
 @using App.Core.Update
 @using App.Core.Homeserver
 @using App.Core.Sync
@@ -403,6 +405,83 @@
         {
             <div style="margin-top: 0.5rem; font-size: 0.9em; color: @(maxOutputSaveIsError ? "var(--cf-error-fg, #c00)" : "var(--cf-success-fg, #22c55e)");">
                 @maxOutputSaveMessage
+            </div>
+        }
+    </div>
+
+    <!-- Web search -->
+    <div class="settings-card" style="margin-top: 1rem;">
+        <h3 class="help-heading" style="margin: 0 0 0.25rem;">Web search <HelpGlyph Topic="web-search" /></h3>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.5rem;">
+            <label style="margin: 0;">Provider</label>
+            <select class="form-select form-select-sm"
+                    style="max-width: 16rem;"
+                    value="@webSearchProviderDraft"
+                    disabled="@webSearchBusy"
+                    @onchange="OnWebSearchProviderChangedAsync">
+                <option value="@WebSearchProviderKind.Automatic">Automatic</option>
+                <option value="@WebSearchProviderKind.WizionicSearch">Wizionic Search</option>
+                <option value="@WebSearchProviderKind.DuckDuckGo">DuckDuckGo</option>
+                <option value="@WebSearchProviderKind.Custom">Custom</option>
+            </select>
+            <button type="button" class="btn btn-outline-secondary btn-sm"
+                    @onclick="TestWebSearchAsync" disabled="@webSearchBusy">
+                @(webSearchBusy ? "Working…" : "Test")
+            </button>
+        </div>
+        <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
+            Automatic uses Custom when a URL is set, then Wizionic Search, then DuckDuckGo.
+            Choose Custom to edit its URL and key. Page reading always uses Jina Reader.
+        </p>
+
+        @if (webSearchProviderDraft == WebSearchProviderKind.WizionicSearch)
+        {
+            <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0.35rem 0 0;">
+                Uses the SearXNG instance configured on the Wizionic server. No key is needed here.
+            </p>
+        }
+        else if (webSearchProviderDraft == WebSearchProviderKind.DuckDuckGo)
+        {
+            <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0.35rem 0 0;">
+                Free, no key. Page reading uses Jina Reader.
+            </p>
+        }
+
+        @if (webSearchProviderDraft == WebSearchProviderKind.Custom)
+        {
+            <label style="margin-top: 0.75rem;">Custom search URL</label>
+            <input class="form-control form-control-sm"
+                   @bind="customSearchUrlDraft"
+                   @bind:event="oninput"
+                   placeholder="https://api.example.com/search?q={query}" />
+            <label style="margin-top: 0.5rem;">Custom API key (optional)</label>
+            <input type="password"
+                   class="form-control form-control-sm"
+                   @bind="customSearchApiKeyDraft"
+                   @bind:event="oninput"
+                   autocomplete="off"
+                   placeholder="Sent as X-API-Key" />
+            <div style="margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+                <button type="button" class="btn btn-primary btn-sm"
+                        @onclick="SaveCustomSearchAsync" disabled="@webSearchBusy">
+                    Save custom search
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                        @onclick="ClearCustomSearchAsync" disabled="@webSearchBusy">
+                    Clear
+                </button>
+            </div>
+            <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
+                HTTPS only. Use <code>{query}</code> where the search text goes; if omitted, <code>?q=</code> is appended.
+                The response should contain a <code>results</code> array with title, url, and content/snippet/description.
+            </p>
+        }
+
+        @if (!string.IsNullOrEmpty(webSearchStatus))
+        {
+            <div role="status"
+                 style="margin-top: 0.5rem; font-size: 0.9em; color: @(webSearchStatusIsError ? "var(--cf-error-fg, #c00)" : "var(--color-text-muted)");">
+                @webSearchStatus
             </div>
         }
     </div>
@@ -943,6 +1022,13 @@
     private string? maxOutputSaveMessage;
     private bool maxOutputSaveIsError;
 
+    private WebSearchProviderKind webSearchProviderDraft = WebSearchDefaults.Provider;
+    private string customSearchUrlDraft = "";
+    private string customSearchApiKeyDraft = "";
+    private string? webSearchStatus;
+    private bool webSearchStatusIsError;
+    private bool webSearchBusy;
+
     private string routingModeDraft = "Rules";
     private string routingModelDraft = "";
     private List<(string Id, string Label)> routingModelOptions = new();
@@ -1016,6 +1102,9 @@
         ChatHttpInspector.Changed += OnChatHttpInspectorLogChanged;
         RefreshChatHttpInspectorText();
         await KeyStore.LoadAsync();
+        webSearchProviderDraft = KeyStore.WebSearchProvider;
+        customSearchUrlDraft = KeyStore.CustomSearchUrl ?? "";
+        customSearchApiKeyDraft = KeyStore.CustomSearchApiKey ?? "";
         systemPromptDraft = KeyStore.GetCustomInstructions();
         profileDraft = KeyStore.GetUserProfile();
         notesSttDraft = profileDraft.NotesSttModelId ?? "";
@@ -1357,6 +1446,138 @@
 
     private static string? EmptyToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private async Task OnWebSearchProviderChangedAsync(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<WebSearchProviderKind>(e.Value?.ToString(), true, out var provider))
+            provider = WebSearchDefaults.Provider;
+
+        webSearchProviderDraft = provider;
+        await KeyStore.SetWebSearchProviderAsync(provider);
+        await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Tools);
+
+        webSearchStatus = provider switch
+        {
+            WebSearchProviderKind.WizionicSearch =>
+                "Wizionic Search will use the server's SearXNG instance.",
+            WebSearchProviderKind.DuckDuckGo =>
+                "DuckDuckGo + Jina Reader selected.",
+            WebSearchProviderKind.Custom =>
+                "Custom selected. Enter an HTTPS URL and optional key, then Save or Test.",
+            _ =>
+                "Automatic uses Custom when set, then Wizionic Search, then DuckDuckGo."
+        };
+        webSearchStatusIsError = false;
+        StateHasChanged();
+    }
+
+    private async Task SaveCustomSearchAsync()
+    {
+        var url = (customSearchUrlDraft ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            var probe = url.Replace(WebSearchDefaults.CustomQueryPlaceholder, "test", StringComparison.OrdinalIgnoreCase);
+            if (!Uri.TryCreate(probe, UriKind.Absolute, out var uri)
+                || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                webSearchStatus = "Custom search URL must be a valid https:// URL.";
+                webSearchStatusIsError = true;
+                return;
+            }
+        }
+        else
+        {
+            // No URL means no custom search; do not keep a dangling key.
+            customSearchApiKeyDraft = "";
+        }
+
+        webSearchBusy = true;
+        webSearchStatus = "Saving…";
+        webSearchStatusIsError = false;
+        StateHasChanged();
+        try
+        {
+            await KeyStore.SetCustomSearchAsync(customSearchUrlDraft, customSearchApiKeyDraft);
+            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Tools);
+            customSearchUrlDraft = KeyStore.CustomSearchUrl ?? "";
+            customSearchApiKeyDraft = KeyStore.CustomSearchApiKey ?? "";
+
+            webSearchStatus = string.IsNullOrWhiteSpace(customSearchUrlDraft)
+                ? "Custom search cleared."
+                : "Custom search saved.";
+            webSearchStatusIsError = false;
+        }
+        catch (Exception ex)
+        {
+            webSearchStatus = $"Could not save custom search: {ex.Message}";
+            webSearchStatusIsError = true;
+        }
+        finally
+        {
+            webSearchBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ClearCustomSearchAsync()
+    {
+        customSearchUrlDraft = "";
+        customSearchApiKeyDraft = "";
+        await SaveCustomSearchAsync();
+    }
+
+    private async Task TestWebSearchAsync()
+    {
+        webSearchBusy = true;
+        webSearchStatus = "Testing…";
+        webSearchStatusIsError = false;
+        StateHasChanged();
+        try
+        {
+            // Custom tests the current fields (even before Save). Automatic tests the
+            // saved configuration so its result matches what chat will actually use.
+            var testUrl = webSearchProviderDraft == WebSearchProviderKind.Custom
+                ? customSearchUrlDraft
+                : KeyStore.CustomSearchUrl;
+            var testKey = webSearchProviderDraft == WebSearchProviderKind.Custom
+                ? customSearchApiKeyDraft
+                : KeyStore.CustomSearchApiKey;
+
+            var resp = await Http.PostAsJsonAsync("/api/tools/web-search/test", new
+            {
+                Provider = webSearchProviderDraft.ToString(),
+                CustomUrl = testUrl,
+                CustomApiKey = testKey
+            });
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                var body = (await resp.Content.ReadAsStringAsync()).Trim();
+                if (body.Length > 240)
+                    body = body[..240] + "…";
+
+                webSearchStatus = string.IsNullOrEmpty(body)
+                    ? $"Test failed: {resp.StatusCode}"
+                    : $"Test failed: {resp.StatusCode} — {body}";
+                webSearchStatusIsError = true;
+                return;
+            }
+
+            var result = await resp.Content.ReadFromJsonAsync<WebSearchTestResult>();
+            webSearchStatus = result?.Message ?? "Test failed.";
+            webSearchStatusIsError = result?.Ok != true;
+        }
+        catch (Exception ex)
+        {
+            webSearchStatus = $"Test failed: {ex.Message}";
+            webSearchStatusIsError = true;
+        }
+        finally
+        {
+            webSearchBusy = false;
+            StateHasChanged();
+        }
+    }
 
     private async Task SaveToolRouting()
     {

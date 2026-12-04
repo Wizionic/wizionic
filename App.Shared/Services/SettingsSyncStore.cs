@@ -4,6 +4,7 @@ using App.Core.Lemonade;
 using App.Core.Skills;
 using App.Core.Storage;
 using App.Core.Sync;
+using App.Core.Tools;
 using App.Core.UI;
 using Microsoft.JSInterop;
 
@@ -314,7 +315,10 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
             _keys.GetCustomConnectors().ToList(),
             oauth,
             _keys.DisabledBuiltinToolIds.ToList(),
-            _keys.BuiltinToolsConfigured);
+            _keys.BuiltinToolsConfigured,
+            _keys.WebSearchProvider.ToString(),
+            _keys.CustomSearchUrl,
+            _keys.CustomSearchApiKey);
         return JsonSerializer.Serialize(dto, JsonOpts);
     }
 
@@ -509,6 +513,22 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (dto.BuiltinToolsConfigured.HasValue)
             await _keys.SetBuiltinToolsConfiguredAsync(dto.BuiltinToolsConfigured.Value, ct);
 
+        if (!string.IsNullOrWhiteSpace(dto.WebSearchProvider)
+            && Enum.TryParse<WebSearchProviderKind>(dto.WebSearchProvider, true, out var searchProvider))
+        {
+            await _keys.SetWebSearchProviderAsync(searchProvider, ct);
+        }
+
+        // Custom search is additive like MCP tokens: a peer that has values shares them;
+        // absent fields never clear the local values. Clearing is a local action.
+        if (dto.CustomSearchUrl is not null || dto.CustomSearchApiKey is not null)
+        {
+            await _keys.SetCustomSearchAsync(
+                dto.CustomSearchUrl ?? _keys.CustomSearchUrl,
+                dto.CustomSearchApiKey ?? _keys.CustomSearchApiKey,
+                ct);
+        }
+
         if (dto.Tokens != null)
         {
             foreach (var (name, token) in dto.Tokens)
@@ -666,7 +686,10 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         List<CustomMcpConnector>? CustomConnectors,
         List<OAuthConnectorSyncDto>? OAuthConnectors = null,
         List<string>? DisabledBuiltinTools = null,
-        bool? BuiltinToolsConfigured = null);
+        bool? BuiltinToolsConfigured = null,
+        string? WebSearchProvider = null,
+        string? CustomSearchUrl = null,
+        string? CustomSearchApiKey = null);
 
     private sealed record OAuthConnectorSyncDto(
         string? ConnectorId,

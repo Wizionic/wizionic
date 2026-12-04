@@ -54,6 +54,12 @@ else if (File.Exists(homeserverSettingsPath))
         "Using project/appsettings connection string so dev runs do not touch the service database.");
 }
 
+// Optional self-hosted SearXNG. The Docker env var wins over appsettings so
+// deployments can point at http://searxng-core:8081 without editing the image.
+App.Services.Tools.AppTools.ConfigureSearXng(
+    Environment.GetEnvironmentVariable(App.Core.Tools.WebSearchDefaults.SearXngBaseUrlEnvVar)
+    ?? builder.Configuration["SearXNG:BaseUrl"]);
+
 // Allow running as a Windows Service or Linux systemd unit
 // (no-op when started interactively / in Docker).
 builder.Host.UseWindowsService();

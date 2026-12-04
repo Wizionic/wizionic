@@ -10,6 +10,7 @@
 @inject App.Core.Connectors.IOpenApiConnectorRefresher? OpenApiRefresher
 @inject App.Shared.Services.Tools.IToolProvider ToolProvider
 @inject App.Shared.Services.Tools.BuiltinToolGate ToolGate
+@using System.Net.Http.Json
 @using App.Core.Tools
 @using App.Core.Connectors
 @using App.Core.Sync
@@ -92,7 +93,7 @@
     <section class="cf-conn-section cf-builtin-section">
         <div class="cf-conn-section-head">
             <h2 class="cf-conn-section-title">Built-in</h2>
-            <span class="cf-builtin-hint">Only enabled tools are offered to chat</span>
+            <span class="cf-builtin-hint">Only enabled tools are offered to chat · Search provider in Settings</span>
         </div>
         <div class="cf-builtin-tool-grid">
             @{ var activeModules = ActiveModuleNames; }
