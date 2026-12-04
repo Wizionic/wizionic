@@ -73,7 +73,7 @@ WebRTC DataChannels carry encrypted chats, notes, gallery, calendar, bookmarks, 
 
 ## Home Assistant and tools
 
-The Home Assistant URL and long-lived access token stay in the on-device key store. Wizionic talks to your HA instance; HA data is not stored on wizionic.com. Built-in web search / URL summarize and MCP/OAuth tools only run when invoked; tool-proxy logs on the host apply only when the host proxy is used.
+The Home Assistant URL and long-lived access token stay in the on-device key store. Wizionic talks to your HA instance; HA data is not stored on wizionic.com. Built-in web search / URL summarize (Wizionic Search, DuckDuckGo, a Custom HTTPS endpoint, or Jina Reader, depending on your setting) and MCP/OAuth tools only run when invoked; tool-proxy logs on the host apply only when the host proxy is used. An optional Custom search URL and API key stay in the on-device key store; the key is sent to the host only to proxy a request.
 
 ## Microphone
 

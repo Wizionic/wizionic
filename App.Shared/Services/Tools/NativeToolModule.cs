@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Net.Http.Json;
+using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
 
@@ -12,15 +13,17 @@ public sealed class NativeToolModule : IToolModule
 {
     private readonly HttpClient _http;
     private readonly IToolExecutionTrace _trace;
+    private readonly IKeyStore _keys;
     private readonly IReadOnlyList<AITool> _tools;
 
     public string ModuleName => "Native";
     public bool IsAvailable => true;
 
-    public NativeToolModule(HttpClient http, IToolExecutionTrace trace)
+    public NativeToolModule(HttpClient http, IToolExecutionTrace trace, IKeyStore keys)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _trace = trace ?? throw new ArgumentNullException(nameof(trace));
+        _keys = keys ?? throw new ArgumentNullException(nameof(keys));
 
         _tools =
         [
@@ -43,11 +46,26 @@ public sealed class NativeToolModule : IToolModule
             return "No query provided.";
 
         maxResults = Math.Clamp(maxResults, 1, 10);
-        _trace.Record($"🔎 web_search(query=\"{query}\", maxResults={maxResults})");
+        var provider = _keys.WebSearchProvider;
+        var customUrl = provider is WebSearchProviderKind.Automatic or WebSearchProviderKind.Custom
+            ? _keys.CustomSearchUrl
+            : null;
+        var customApiKey = provider is WebSearchProviderKind.Automatic or WebSearchProviderKind.Custom
+            ? _keys.CustomSearchApiKey
+            : null;
+        var traceProvider = provider == WebSearchProviderKind.Automatic ? "Automatic" : provider.ToString();
+        _trace.Record($"🔎 web_search(query=\"{query}\", maxResults={maxResults}, provider={traceProvider})");
 
         try
         {
-            var resp = await _http.PostAsJsonAsync("/api/tools/web-search", new { Query = query, MaxResults = maxResults });
+            var resp = await _http.PostAsJsonAsync("/api/tools/web-search", new
+            {
+                Query = query,
+                MaxResults = maxResults,
+                Provider = provider.ToString(),
+                CustomUrl = customUrl,
+                CustomApiKey = customApiKey
+            });
             if (!resp.IsSuccessStatusCode)
             {
                 string err = $"Web search proxy failed: {resp.StatusCode}";

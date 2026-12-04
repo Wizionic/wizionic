@@ -1,5 +1,6 @@
 using App.Core.Auth;
 using App.Core.Storage;
+using App.Core.Tools;
 using App.Data;
 using App.Services;
 using Microsoft.AspNetCore.Http;
@@ -772,19 +773,41 @@ public static class WasmApiEndpoints
         // Tool proxies for WASM agentic mode.
         // These allow the browser (WASM) to use web search and page summarization
         // without CORS errors (the browser would otherwise be blocked when calling
-        // DuckDuckGo or Jina directly). The real HTTP work happens on the server
-        // (using the exact same AppTools code as the interactive server chat).
+        // DuckDuckGo, Jina, or a Custom endpoint directly). The real HTTP work happens
+        // on the server (using the exact same AppTools code as the interactive server chat).
+        // The client sends its Settings → Web search provider choice and optional Custom
+        // URL/key per request; the host uses the key only for that call and does not save it.
         // Results flow back to the model through the normal tool-calling loop.
         // 
-        toolsGroup.MapPost("/web-search", async (WebSearchRequest req) =>
+        toolsGroup.MapPost("/web-search", async ([FromBody] WebSearchRequest req, CancellationToken ct) =>
         {
-            return await App.Services.Tools.AppTools.SearchWeb(req.Query, req.MaxResults ?? 5);
-        });
+            var provider = Enum.TryParse<WebSearchProviderKind>(req.Provider, true, out var parsed)
+                ? parsed
+                : WebSearchDefaults.Provider;
 
-        toolsGroup.MapPost("/summarize-url", async (SummarizeUrlRequest req) =>
+            return await App.Services.Tools.AppTools.SearchWebAsync(
+                req.Query,
+                req.MaxResults ?? 5,
+                provider,
+                req.CustomUrl,
+                req.CustomApiKey,
+                ct);
+        }).DisableAntiforgery();
+
+        toolsGroup.MapPost("/summarize-url", ([FromBody] SummarizeUrlRequest req) =>
         {
-            return await App.Services.Tools.AppTools.SummarizeUrl(req.Url);
-        });
+            return App.Services.Tools.AppTools.SummarizeUrl(req.Url);
+        }).DisableAntiforgery();
+
+        toolsGroup.MapPost("/web-search/test", async ([FromBody] WebSearchTestRequest req, CancellationToken ct) =>
+        {
+            var provider = Enum.TryParse<WebSearchProviderKind>(req.Provider, true, out var parsed)
+                ? parsed
+                : WebSearchDefaults.Provider;
+
+            return Results.Ok(await App.Services.Tools.AppTools.TestWebSearchAsync(
+                provider, req.CustomUrl, req.CustomApiKey, ct));
+        }).DisableAntiforgery();
 
         toolsGroup.MapPost("/get-current-weather", async (WeatherRequest req) =>
         {
@@ -872,8 +895,19 @@ public static class WasmApiEndpoints
     }
 
     // Request shapes for the tool proxy endpoints.
-    public record WebSearchRequest(string Query, int? MaxResults = 5);
+    public record WebSearchRequest(
+        string Query,
+        int? MaxResults = 5,
+        string? Provider = null,
+        string? CustomUrl = null,
+        string? CustomApiKey = null);
     public record SummarizeUrlRequest(string Url);
+    public sealed class WebSearchTestRequest
+    {
+        public string? Provider { get; set; }
+        public string? CustomUrl { get; set; }
+        public string? CustomApiKey { get; set; }
+    }
     public record WeatherRequest(double Latitude, double Longitude, string? Units = "celsius", int? ForecastDays = 0);
 
     /// <summary>

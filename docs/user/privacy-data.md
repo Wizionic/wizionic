@@ -11,6 +11,7 @@ Full legal text: [Privacy](/privacy) and [Terms](/terms).
 
 - Chat, notes, gallery, and calendar **content** (AES-256-GCM before write)
 - Your cloud API keys (on-device key store; they can sync between your devices over WebRTC)
+- Your optional Custom search URL and API key (on-device key store; they can sync like other tool credentials)
 - Connector access tokens and MCP tokens
 - Device-local workflows
 - Agent receipts (the orchestrator’s copy of a remote skill run) and the “this device is the orchestrator” choice

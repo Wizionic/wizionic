@@ -9,6 +9,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Web search provider settings moved to **Settings → Web search**. Providers: **Automatic**, **Wizionic Search**, **DuckDuckGo**, and **Custom**. A **Test** button next to the dropdown checks the selected configuration; Automatic reports which provider actually answered. Automatic uses Custom when a URL is set, then Wizionic Search, then DuckDuckGo. Page reading always uses Jina Reader.
+- Custom search accepts an HTTPS URL template with `{query}` and an optional API key sent as `X-API-Key`; responses may use a `results` array with `title`, `url`, and `content`/`snippet`/`description` (plus `web.results`/`organic_results`). The URL is stored on-device and the key is encrypted at rest.
+- Wizionic Search: set `SEARXNG_BASE_URL` (or `SearXNG:BaseUrl`) on the Wizionic host to use a private SearXNG instance. It stays on the server-side Docker network; the app never receives its URL or a key. Enable `json` under `search.formats` in SearXNG's `settings.yml`.
 - Projects: linked notes open in the side preview and can be edited there. Every entry in a whole-notebook link is editable with the basic formatting toolbar; single-entry links show just that entry, and saves sync through Notes.
 - Projects: drag the divider beside the preview to resize it; double-click the divider to reset. The width is remembered for the signed-in user on this device.
 - Notes and Projects now share `NoteEntryEditor` and `NoteEntryContent`, so note rendering, save behavior, and draft recovery stay consistent between the notebook page and the project sidebar.
@@ -19,6 +22,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Web search: the DuckDuckGo fallback now decodes redirect links, sends a normal browser user agent, and supplements the instant-answer API with the HTML results page when it returns fewer than the requested number of results.
 - Dark theme: user message bubbles use the previous assistant surface, and assistant replies now share the page background so they blend into the canvas. Chat Markdown accents were retuned to a more vivid purple, orange, green, and blue closer to the OpenCode palette.
 
 ### Fixed
