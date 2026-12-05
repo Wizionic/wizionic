@@ -17,7 +17,8 @@ public interface IHomeserverInstallService
     void Decline();
 
     /// <summary>
-    /// Download, extract, and start the homeserver. Prefer Windows Service; fall back to user-session.
+    /// Download, extract, and start the homeserver. On Windows this is always a Windows Service;
+    /// on Linux systemd is preferred with a user-session fallback.
     /// </summary>
     Task<HomeserverInstallResult> InstallAsync(
         IProgress<string>? progress = null,
@@ -47,6 +48,12 @@ public interface IHomeserverInstallService
     Task<HomeserverInstallResult> EnsureLanAccessAsync(CancellationToken cancellationToken = default);
 
     bool IsRunning();
+
+    /// <summary>True when the installed Home Server answers <c>/api/auth/setup-status</c> on localhost.</summary>
+    Task<bool> IsRespondingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Installer/start log path for diagnostics, or null when not applicable.</summary>
+    string? DiagnosticsLogPath { get; }
 
     HomeserverListenAddresses GetListenAddresses();
 

@@ -41,6 +41,11 @@ public sealed class NullHomeserverInstallService : IHomeserverInstallService
 
     public bool IsRunning() => false;
 
+    public Task<bool> IsRespondingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    public string? DiagnosticsLogPath => null;
+
     public HomeserverListenAddresses GetListenAddresses() => HomeserverListenAddresses.LocalOnly();
 
     public bool IsLoginServerThisHomeserver(string? baseUrl) => false;

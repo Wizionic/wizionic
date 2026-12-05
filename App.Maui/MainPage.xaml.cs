@@ -77,12 +77,21 @@ public partial class MainPage : ContentPage
             var state = homeserver.GetState();
             if (state.IsInstalled)
             {
-                Console.WriteLine("[Homeserver] Ensuring LAN bind and firewall…");
-                var lan = await homeserver.EnsureLanAccessAsync();
-                Console.WriteLine($"[Homeserver] {lan.Message}");
+                // Ensure LAN bind/firewall, repair a stale service path, start it when stopped,
+                // and verify localhost:5150 actually answers. No-op when everything is healthy.
+                Console.WriteLine("[Homeserver] Ensuring Home Server service is running…");
+                var start = await homeserver.StartAsync();
+                Console.WriteLine($"[Homeserver] {start.Message}");
             }
 
-            if (!(homeserver.PendingUpdateCheck || File.Exists(HomeserverPaths.PendingUpdateFlagPath)))
+            var packaged = false;
+#if WINDOWS
+            packaged = App.Maui.WindowsPackageInfo.IsPackaged;
+#endif
+
+            if (!(homeserver.PendingUpdateCheck
+                  || File.Exists(HomeserverPaths.PendingUpdateFlagPath)
+                  || packaged))
                 return;
 
             if (state.IsInstalled)

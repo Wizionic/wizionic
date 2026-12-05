@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,7 +19,7 @@ namespace App.Maui.Services;
 
 /// <summary>
 /// Downloads, installs, updates, starts, stops, and uninstalls the optional Wizionic Home Server
-/// (Windows Service / Linux systemd, with user-session fallback).
+/// (Windows Service / Linux systemd; Linux falls back to a user session when elevation is denied).
 /// Updates replace binaries only; uninstall deletes login data under ProgramData.
 /// </summary>
 public sealed class HomeserverInstallService : IHomeserverInstallService
@@ -83,7 +85,12 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
                 await ClearStaleInstallAsync(cancellationToken);
             }
 
+#if WINDOWS
+            await StopWindowsServiceIfRunningAsync(cancellationToken);
             KillHostProcesses();
+#else
+            KillHostProcesses();
+#endif
             HomeserverPaths.ResetWindowsRootCache();
             AppendInstallLog($"Install start root={HomeserverPaths.RootDirectory}");
             progress?.Report("Checking for Home Server package…");
@@ -115,10 +122,15 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             WriteHomeserverAppsettings(HomeserverPaths.DefaultPort);
             TryDelete(zipPath);
 
-            progress?.Report("Starting Home Server …");
-            var mode = await StartAsServiceOrUserSessionAsync(cancellationToken);
+            progress?.Report("Starting Home Server service…");
+            HomeserverInstallMode mode;
+#if WINDOWS
+            mode = await InstallWindowsServiceAsync(progress, cancellationToken);
+#else
+            mode = await StartAsServiceOrUserSessionAsync(cancellationToken);
             if (mode == HomeserverInstallMode.UserSession)
                 await EnsureLanFirewallAsync(cancellationToken);
+#endif
 
             var state = HomeserverState.Load();
             state.InstallMode = mode;
@@ -191,7 +203,9 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             }
 
             progress?.Report($"Updating Home Server to {manifest.Version}…");
+            AppendInstallLog($"Update start version={manifest.Version} root={HomeserverPaths.RootDirectory}");
             await StopHostAsync(state.InstallMode, cancellationToken);
+            KillHostProcesses();
 
             var zipPath = await DownloadPackageAsync(manifest, cancellationToken);
             ExtractPackage(zipPath, HomeserverPaths.AppDirectory);
@@ -199,10 +213,25 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             WriteHomeserverAppsettings(state.Port);
             TryDelete(zipPath);
 
+#if WINDOWS
+            var started = await StartWindowsServiceAsync(progress, cancellationToken);
+            if (!started)
+            {
+                state.Save();
+                AppendInstallLog($"Update failed: service did not start version={manifest.Version}");
+                return HomeserverInstallResult.Fail(
+                    $"Home Server {manifest.Version} was installed but the Windows Service did not start. " +
+                    $"Diagnostics: {InstallLogPath}");
+            }
+
+            state.InstallMode = HomeserverInstallMode.WindowsService;
+#else
             await StartHostAsync(state.InstallMode, cancellationToken);
+#endif
 
             state.InstalledVersion = manifest.Version;
             state.Save();
+            AppendInstallLog($"Update ok version={manifest.Version}");
 
             return HomeserverInstallResult.Ok(
                 $"Home Server updated to {manifest.Version}.",
@@ -229,6 +258,27 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         try
         {
             await EnsureLanAccessAsync(cancellationToken);
+
+#if WINDOWS
+            // Validate the service path, repair it when it points at another install,
+            // start it when stopped, and probe localhost:5150. No-op when healthy.
+            var started = await StartWindowsServiceAsync(null, cancellationToken);
+            if (!started)
+            {
+                return HomeserverInstallResult.Fail(
+                    $"Home Server did not start. Diagnostics: {InstallLogPath}");
+            }
+
+            state.InstallMode = HomeserverInstallMode.WindowsService;
+            state.Save();
+            var restartRequired = await RetargetMauiToLocalHomeserverAsync(state.BaseUrl);
+            return HomeserverInstallResult.Ok(
+                "Home Server is running.",
+                state.InstallMode,
+                state.BaseUrl,
+                state.InstalledVersion,
+                restartRequired: restartRequired);
+#else
             if (IsRunning())
             {
                 return HomeserverInstallResult.Ok(
@@ -248,6 +298,7 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
                 state.InstallMode,
                 state.BaseUrl,
                 state.InstalledVersion);
+#endif
         }
         catch (Exception ex)
         {
@@ -300,11 +351,13 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         var retarget = IsLoginServerThisHomeserver(_serverEndpoint?.BaseUrl);
         try
         {
+#if WINDOWS
+            await StopWindowsServiceIfRunningAsync(cancellationToken);
+#endif
             await StopHostAsync(state.InstallMode, cancellationToken);
             await Task.Delay(800, cancellationToken);
 #if WINDOWS
-            if (state.InstallMode == HomeserverInstallMode.WindowsService)
-                await DeleteWindowsServiceAsync(cancellationToken);
+            await DeleteWindowsServiceAsync(cancellationToken);
 #endif
             if (state.InstallMode == HomeserverInstallMode.Systemd)
                 await DeleteSystemdUnitAsync(cancellationToken);
@@ -312,6 +365,10 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             RemoveUserStartupShortcut();
             await RemoveLanFirewallAsync(cancellationToken);
             DeleteInstallRoot();
+#if WINDOWS
+            if (Directory.Exists(HomeserverPaths.RootDirectory))
+                await RemoveInstallRootElevatedAsync(cancellationToken);
+#endif
 
             var restartRequired = false;
             if (retarget && _serverEndpoint is not null)
@@ -416,7 +473,8 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             return false;
 
 #if WINDOWS
-        if (state.InstallMode == HomeserverInstallMode.WindowsService)
+        // Windows is service-only; check the service even if state.json is stale.
+        if (WindowsServiceExists())
         {
             try
             {
@@ -428,6 +486,8 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
                 return false;
             }
         }
+
+        return false;
 #endif
 
         if (state.InstallMode == HomeserverInstallMode.Systemd)
@@ -435,6 +495,24 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
 
         return IsHostProcessRunning();
     }
+
+    public async Task<bool> IsRespondingAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(4));
+            using var resp = await _http.GetAsync(
+                $"{HomeserverPaths.DefaultBaseUrl}/api/auth/setup-status", cts.Token);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public string? DiagnosticsLogPath => InstallLogPath;
 
     public HomeserverListenAddresses GetListenAddresses()
     {
@@ -677,13 +755,12 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
 #if WINDOWS
         if (OperatingSystem.IsWindows())
         {
-            if (await TryInstallAndStartWindowsServiceAsync(ct))
-                return HomeserverInstallMode.WindowsService;
+            var started = await StartWindowsServiceAsync(null, ct);
+            if (!started)
+                throw new InvalidOperationException(
+                    "The Windows Service did not start. Home Server must run as a Windows Service.");
 
-            _logger.LogWarning("[Homeserver] Service install failed or elevation denied — using user-session fallback.");
-            StartUserSessionHost();
-            InstallUserStartupShortcut();
-            return HomeserverInstallMode.UserSession;
+            return HomeserverInstallMode.WindowsService;
         }
 #endif
 
@@ -704,66 +781,299 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
     }
 
 #if WINDOWS
-    private async Task<bool> TryInstallAndStartWindowsServiceAsync(CancellationToken ct)
+    /// <summary>
+    /// Install/extract is done; provision the Windows Service, start it, and verify it answers.
+    /// No user-session fallback: the Home Server is a service on Windows.
+    /// </summary>
+    private async Task<HomeserverInstallMode> InstallWindowsServiceAsync(
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        AppendInstallLog("Installing Windows Service (service only)");
+        await StopWindowsServiceIfRunningAsync(ct);
+        KillHostProcesses();
+
+        if (!await WaitForPortFreeAsync(HomeserverPaths.DefaultPort, TimeSpan.FromSeconds(45), ct))
+        {
+            int.TryParse(HomeserverPaths.DefaultPort, out var portNumber);
+            IsPortFree(portNumber, out var portError);
+            throw new InvalidOperationException(
+                portError ?? $"TCP {HomeserverPaths.DefaultPort} is still in use. Stop the program using it and try again.");
+        }
+
+        if (!await ProvisionWindowsServiceAsync(ct))
+            throw new InvalidOperationException(
+                $$"""
+                The Windows Service could not be installed. Windows may have blocked the elevation prompt.
+                Diagnostics: {{InstallLogPath}}
+                """);
+
+        if (!await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct))
+        {
+            AppendWindowsServiceDiagnostics("service not running after install");
+            await StartWindowsServiceProcessAsync(ct);
+            if (!await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct))
+            {
+                AppendWindowsServiceDiagnostics("service not running after retry");
+                throw new InvalidOperationException(
+                    $"The Windows Service did not stay running. Diagnostics: {InstallLogPath}");
+            }
+        }
+
+        progress?.Report("Waiting for Home Server to answer…");
+        if (await WaitForReadyAsync(TimeSpan.FromSeconds(120), progress, ct))
+        {
+            AppendInstallLog("Windows Service ready");
+            return HomeserverInstallMode.WindowsService;
+        }
+
+        // A cold first start can need a second attempt (DB creation / antivirus scan).
+        AppendWindowsServiceDiagnostics("not answering after install");
+        await StartWindowsServiceProcessAsync(ct);
+        if (await WaitForReadyAsync(TimeSpan.FromSeconds(90), progress, ct))
+        {
+            AppendInstallLog("Windows Service ready after retry");
+            return HomeserverInstallMode.WindowsService;
+        }
+
+        AppendWindowsServiceDiagnostics("not answering after retry");
+        throw new InvalidOperationException(
+            $$"""
+            The Windows Service is running but the Home Server is not answering on http://localhost:{{HomeserverPaths.DefaultPort}}.
+            Diagnostics: {{InstallLogPath}}
+            """);
+    }
+
+    /// <summary>Start an existing install, repairing the service definition when needed.</summary>
+    private async Task<bool> StartWindowsServiceAsync(IProgress<string>? progress, CancellationToken ct)
     {
         try
         {
-            var destRoot = HomeserverPaths.WindowsProgramDataRoot;
-            var srcRoot = HomeserverPaths.RootDirectory;
-            var destExe = Path.Combine(destRoot, "app", "App.exe");
-            var copyFiles = !PathsEqual(srcRoot, destRoot);
-            var script = BuildWindowsServiceInstallScript(srcRoot, destRoot, destExe, copyFiles);
-            AppendInstallLog($"One-shot elevated service install copy={copyFiles} src={srcRoot} dest={destRoot}");
-            var ok = await RunElevatedCmdScriptAsync(script, ct);
-            if (!ok)
+            AppendInstallLog($"Start requested root={HomeserverPaths.RootDirectory}");
+
+            var machineRoot = PathsEqual(
+                HomeserverPaths.RootDirectory, HomeserverPaths.WindowsProgramDataRoot);
+            if (!machineRoot || !ServiceDefinitionMatchesInstall())
             {
-                AppendInstallLog("Elevated Home Server service install was cancelled or failed.");
-                return false;
+                AppendInstallLog(
+                    $"Windows Service is missing, points at another install, or uses a per-user root " +
+                    $"(machineRoot={machineRoot}); provisioning it again.");
+                if (!await ProvisionWindowsServiceAsync(ct))
+                    return false;
+
+                progress?.Report("Waiting for Home Server to answer…");
+                if (await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct) &&
+                    await WaitForReadyAsync(TimeSpan.FromSeconds(90), progress, ct))
+                {
+                    AppendInstallLog("Windows Service ready after provisioning");
+                    return true;
+                }
             }
 
-            if (copyFiles && File.Exists(destExe))
-                HomeserverPaths.ResetWindowsRootCache();
+            if (await IsRespondingAsync(ct))
+            {
+                AppendInstallLog("Home Server already answering");
+                return true;
+            }
 
-            await Task.Delay(1500, ct);
-            using var sc = new ServiceController(HomeserverPaths.ServiceName);
-            sc.Refresh();
-            var running = sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending;
-            AppendInstallLog($"Service status after one-shot install: {sc.Status}");
-            return running;
+            await StopWindowsServiceIfRunningAsync(ct);
+            KillHostProcesses();
+            if (!await WaitForPortFreeAsync(HomeserverPaths.DefaultPort, TimeSpan.FromSeconds(30), ct))
+            {
+                AppendInstallLog($"TCP {HomeserverPaths.DefaultPort} is still in use; starting anyway");
+            }
+
+            await StartWindowsServiceProcessAsync(ct);
+
+            if (!await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct))
+            {
+                AppendWindowsServiceDiagnostics("service not running after start");
+                if (!await ProvisionWindowsServiceAsync(ct) ||
+                    !await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct))
+                {
+                    AppendWindowsServiceDiagnostics("service not running after rebuild");
+                    return false;
+                }
+            }
+
+            progress?.Report("Waiting for Home Server to answer…");
+            if (await WaitForReadyAsync(TimeSpan.FromSeconds(120), progress, ct))
+            {
+                AppendInstallLog("Windows Service ready");
+                return true;
+            }
+
+            AppendWindowsServiceDiagnostics("service not answering after start");
+            await StartWindowsServiceProcessAsync(ct);
+            if (await WaitForReadyAsync(TimeSpan.FromSeconds(90), progress, ct))
+            {
+                AppendInstallLog("Windows Service ready after retry");
+                return true;
+            }
+
+            AppendWindowsServiceDiagnostics("service not answering after retry");
+            return false;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[Homeserver] Windows service path failed");
-            AppendInstallLog("Windows service path failed", ex);
+            _logger.LogWarning(ex, "[Homeserver] Windows service start failed");
+            AppendInstallLog("Windows Service start failed", ex);
             return false;
         }
     }
 
-    private static string BuildWindowsServiceInstallScript(
-        string srcRoot, string destRoot, string destExe, bool copyFiles)
+    /// <summary>
+    /// Stops the existing service (if any), deletes it, recreates it with the current install path,
+    /// applies ACLs so this user can read logs/write state and delete data on uninstall, then starts it.
+    /// </summary>
+    private async Task<bool> ProvisionWindowsServiceAsync(CancellationToken ct)
     {
-        var binPath = "\"" + destExe + "\"";
+        var root = HomeserverPaths.RootDirectory;
+        var destRoot = HomeserverPaths.WindowsProgramDataRoot;
+        var destExe = Path.Combine(destRoot, "app", "App.exe");
+        var copyFiles = !PathsEqual(root, destRoot);
+        var script = BuildWindowsServiceInstallScript(root, destRoot, destExe, copyFiles, startService: !copyFiles);
+
+        AppendInstallLog(
+            $"Provisioning service copy={copyFiles} src={root} dest={destRoot} exe={destExe}");
+        var result = await RunElevatedCmdScriptAsync(script, ct);
+        AppendInstallLog($"Service script marker={result.Ok} code={result.ExitCode}");
+        if (!string.IsNullOrWhiteSpace(result.Output))
+            AppendInstallLog(result.Output);
+
+        if (!result.Ok)
+        {
+            AppendInstallLog("Elevated service install was cancelled, failed, or produced no result.");
+            return false;
+        }
+
+        if (ParseScriptResult(result.Output) != 0)
+        {
+            AppendInstallLog("Service script reported an error; see the lines above.");
+            return false;
+        }
+
+        if (copyFiles && File.Exists(destExe))
+        {
+            HomeserverPaths.ResetWindowsRootCache();
+            AppendInstallLog($"Install root moved to {HomeserverPaths.RootDirectory}");
+        }
+        else if (copyFiles)
+        {
+            AppendInstallLog($"Service copy did not produce {destExe}; cannot start it.");
+            return false;
+        }
+
+        // Write the config from the final root so the service account's DB path is correct.
+        WriteHomeserverAppsettings(HomeserverPaths.DefaultPort);
+
+        if (copyFiles)
+            await StartWindowsServiceProcessAsync(ct);
+
+        return true;
+    }
+
+    private static int ParseScriptResult(string output)
+    {
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (line.StartsWith("result=", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(line["result=".Length..], out var code))
+            {
+                return code;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string BuildWindowsServiceInstallScript(
+        string srcRoot, string destRoot, string destExe, bool copyFiles, bool startService)
+    {
+        var userSid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        var aclBlock = string.IsNullOrWhiteSpace(userSid)
+            ? ""
+            : $$"""
+                icacls "{{destRoot}}" /grant *{{userSid}}:(OI)(CI)F /t /c /q >nul 2>&1
+                if errorlevel 1 echo warn=acl>>"%WIZIONIC_RESULT%"
+                """;
         var copyBlock = copyFiles
-            ? $"""
-                takeown /f "{destRoot}" /r /d y
-                icacls "{destRoot}" /grant *S-1-5-32-544:F /t /c
-                rmdir /s /q "{destRoot}"
-                mkdir "{destRoot}"
-                robocopy "{srcRoot}" "{destRoot}" /E /NFL /NDL /NJH /NJS /nc /ns /np
+            ? $$"""
+                takeown /f "{{destRoot}}" /r /d y >nul 2>&1
+                icacls "{{destRoot}}" /grant *S-1-5-32-544:(OI)(CI)F /t /c /q >nul 2>&1
+                rmdir /s /q "{{destRoot}}"
+                if exist "{{destRoot}}" goto failrmdir
+                mkdir "{{destRoot}}"
+                robocopy "{{srcRoot}}" "{{destRoot}}" /E /NFL /NDL /NJH /NJS /nc /ns /np
                 """
             : "";
-        return $"""
-            sc.exe stop {HomeserverPaths.ServiceName}
-            sc.exe delete {HomeserverPaths.ServiceName}
-            {copyBlock}
-            sc.exe create {HomeserverPaths.ServiceName} binPath= {binPath} start= auto DisplayName= "{HomeserverPaths.ServiceDisplayName}"
-            sc.exe description {HomeserverPaths.ServiceName} "Wizionic local login server and website"
-            sc.exe config {HomeserverPaths.ServiceName} binPath= {binPath} start= auto
-            reg.exe add "HKLM\SYSTEM\CurrentControlSet\Services\{HomeserverPaths.ServiceName}" /v Environment /t REG_MULTI_SZ /d "ASPNETCORE_URLS=http://0.0.0.0:{HomeserverPaths.DefaultPort}\0APP_HOMESERVER=1" /f
-            netsh advfirewall firewall delete rule name="{HomeserverPaths.FirewallRuleName}"
-            netsh advfirewall firewall add rule name="{HomeserverPaths.FirewallRuleName}" dir=in action=allow protocol=TCP localport={HomeserverPaths.DefaultPort} profile=any enable=yes
-            sc.exe start {HomeserverPaths.ServiceName}
+        var startBlock = startService
+            ? """
+                sc.exe start "%SVC%"
+                echo startExit=%ERRORLEVEL%>>"%WIZIONIC_RESULT%"
+                """
+            : """
+                rem start deferred until appsettings is rewritten for the final root
+                """;
+
+        // No `exit /b` in this body: the helper appends the marker line after it.
+        var body = $$"""
+            setlocal EnableExtensions
+            set "SVC={{HomeserverPaths.ServiceName}}"
+            set "EXE={{destExe}}"
+            set "CODE=0"
+            > "%WIZIONIC_RESULT%" echo begin
+
+            sc.exe query "%SVC%" >nul 2>&1
+            if errorlevel 1 goto create
+            echo existing=yes>>"%WIZIONIC_RESULT%"
+            sc.exe stop "%SVC%" >nul 2>&1
+            set /a tries=0
+            :deleteloop
+            sc.exe delete "%SVC%" >nul 2>&1
+            sc.exe query "%SVC%" >nul 2>&1
+            if errorlevel 1 goto create
+            set /a tries+=1
+            if %tries% GEQ 60 goto faildelete
+            ping -n 2 127.0.0.1 >nul
+            goto deleteloop
+
+            :create
+            {{copyBlock}}
+            {{aclBlock}}
+            sc.exe create "%SVC%" binPath= "%EXE%" start= auto DisplayName= "{{HomeserverPaths.ServiceDisplayName}}"
+            if errorlevel 1 goto failcreate
+            sc.exe description "%SVC%" "Wizionic local login server and website" >nul 2>&1
+            reg.exe add "HKLM\SYSTEM\CurrentControlSet\Services\%SVC%" /v Environment /t REG_MULTI_SZ /d "ASPNETCORE_URLS=http://0.0.0.0:{{HomeserverPaths.DefaultPort}}\0APP_HOMESERVER=1" /f >nul 2>&1
+            if errorlevel 1 echo warn=reg-env>>"%WIZIONIC_RESULT%"
+            netsh advfirewall firewall delete rule name="{{HomeserverPaths.FirewallRuleName}}" >nul 2>&1
+            netsh advfirewall firewall add rule name="{{HomeserverPaths.FirewallRuleName}}" dir=in action=allow protocol=TCP localport={{HomeserverPaths.DefaultPort}} profile=any enable=yes >nul 2>&1
+            if errorlevel 1 echo warn=firewall>>"%WIZIONIC_RESULT%"
+            {{startBlock}}
+            goto done
+
+            :faildelete
+            set "CODE=3"
+            echo error=delete-timeout>>"%WIZIONIC_RESULT%"
+            goto done
+            :failcreate
+            set "CODE=4"
+            echo error=create>>"%WIZIONIC_RESULT%"
+            goto done
+            :failrmdir
+            set "CODE=5"
+            echo error=rmdir>>"%WIZIONIC_RESULT%"
+            goto done
+
+            :done            echo result=%CODE%>>"%WIZIONIC_RESULT%"
             """;
+
+        // Batch labels must start in the first column; strip the C# indentation and
+        // normalize line endings so we never emit a stray CR before the CRLF.
+        return string.Join(
+            Environment.NewLine,
+            body.Replace("\r\n", "\n")
+                .Split('\n')
+                .Select(static line => line.TrimStart().TrimEnd('\r')));
     }
 
     private static bool PathsEqual(string a, string b) =>
@@ -772,15 +1082,287 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
             StringComparison.OrdinalIgnoreCase);
 
-    private async Task DeleteWindowsServiceAsync(CancellationToken ct)
+    private static bool ServiceDefinitionMatchesInstall()
     {
         try
         {
-            await RunElevatedWindowsAsync("sc.exe", $"stop {HomeserverPaths.ServiceName}", ct);
-        }
-        catch { /* ignore */ }
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "reg.exe",
+                Arguments =
+                    $"query \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\{HomeserverPaths.ServiceName}\" /v ImagePath",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            });
+            if (proc is null)
+                return false;
 
-        await RunElevatedWindowsAsync("sc.exe", $"delete {HomeserverPaths.ServiceName}", ct);
+            var output = proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(5000);
+            return proc.ExitCode == 0 &&
+                   output.Contains(HomeserverPaths.HostExecutablePath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool WindowsServiceExists()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "reg.exe",
+                Arguments = $"query \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\{HomeserverPaths.ServiceName}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            });
+            if (proc is null)
+                return false;
+
+            proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(5000);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> WaitForWindowsServiceRunningAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        do
+        {
+            try
+            {
+                using var sc = new ServiceController(HomeserverPaths.ServiceName);
+                sc.Refresh();
+                if (sc.Status == ServiceControllerStatus.Running)
+                    return true;
+            }
+            catch
+            {
+                return false;
+            }
+
+            await Task.Delay(1000, ct);
+        } while (DateTimeOffset.UtcNow < deadline);
+
+        return false;
+    }
+
+    private async Task<bool> StartWindowsServiceProcessAsync(CancellationToken ct)
+    {
+        var ok = await RunElevatedWindowsAsync("sc.exe", $"start {HomeserverPaths.ServiceName}", ct);
+        AppendInstallLog($"sc start ok={ok}");
+        return ok;
+    }
+
+    private async Task StopWindowsServiceIfRunningAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var sc = new ServiceController(HomeserverPaths.ServiceName);
+            if (sc.Status is ServiceControllerStatus.Running
+                or ServiceControllerStatus.StartPending
+                or ServiceControllerStatus.StopPending)
+            {
+                AppendInstallLog($"Stopping Windows Service (status={sc.Status})");
+                await RunElevatedWindowsAsync("sc.exe", $"stop {HomeserverPaths.ServiceName}", ct);
+                await Task.Delay(500, ct);
+            }
+        }
+        catch
+        {
+            // Not installed / inaccessible — nothing to stop.
+        }
+    }
+
+    private async Task DeleteWindowsServiceAsync(CancellationToken ct)
+    {
+        AppendInstallLog("Deleting Windows Service");
+        await StopWindowsServiceIfRunningAsync(ct);
+
+        if (WindowsServiceExists())
+        {
+            // Delete once; the service disappears asynchronously. Do not re-prompt every second.
+            await RunElevatedWindowsAsync(
+                "sc.exe",
+                $"delete {HomeserverPaths.ServiceName}",
+                ct,
+                acceptAnyExitCode: true);
+        }
+
+        for (var attempt = 1; attempt <= 30 && WindowsServiceExists(); attempt++)
+            await Task.Delay(1000, ct);
+
+        var existsAfterDelete = WindowsServiceExists();
+        AppendInstallLog($"Service exists after delete={existsAfterDelete}");
+        if (existsAfterDelete)
+        {
+            throw new InvalidOperationException(
+                "The Windows Service could not be deleted. Stop it in Services and try again.");
+        }
+    }
+
+    private async Task RemoveInstallRootElevatedAsync(CancellationToken ct)
+    {
+        var root = HomeserverPaths.RootDirectory;
+        if (!Directory.Exists(root))
+            return;
+
+        var script = $$"""
+            setlocal EnableExtensions
+            rmdir /s /q "{{root}}"
+            echo result=%ERRORLEVEL%>>"%WIZIONIC_RESULT%"
+            """;
+        var result = await RunElevatedCmdScriptAsync(script, ct);
+        AppendInstallLog($"Elevated root cleanup root={root} marker={result.Ok} code={result.ExitCode}");
+        HomeserverPaths.ResetWindowsRootCache();
+    }
+
+    private async Task<bool> WaitForPortFreeAsync(string port, TimeSpan timeout, CancellationToken ct)
+    {
+        if (!int.TryParse(port, out var portNumber))
+            portNumber = 5150;
+
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        do
+        {
+            if (IsPortFree(portNumber, out _))
+                return true;
+            await Task.Delay(1000, ct);
+        } while (DateTimeOffset.UtcNow < deadline);
+
+        return false;
+    }
+
+    private static bool IsPortFree(int port, out string? error)
+    {
+        try
+        {
+            var listener = new TcpListener(IPAddress.Any, port);
+            listener.Server.SetSocketOption(
+                SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            listener.Start();
+            listener.Stop();
+            error = null;
+            return true;
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AccessDenied)
+        {
+            error = $"TCP {port} is reserved or blocked by Windows. If Hyper-V/WSL/Docker is installed, " +
+                    $"run 'netsh int ipv4 show excludedportrange protocol=tcp' and free the range.";
+            return false;
+        }
+        catch (SocketException)
+        {
+            error = $"TCP {port} is already in use by another program.";
+            return false;
+        }
+    }
+
+    private async Task<bool> WaitForReadyAsync(
+        TimeSpan timeout, IProgress<string>? progress, CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        var attempt = 0;
+        do
+        {
+            ct.ThrowIfCancellationRequested();
+            attempt++;
+            if (await IsRespondingAsync(ct))
+            {
+                AppendInstallLog($"Home Server answered after {attempt} probe(s)");
+                return true;
+            }
+
+            progress?.Report($"Waiting for Home Server… ({attempt * 2}s)");
+            await Task.Delay(2000, ct);
+        } while (DateTimeOffset.UtcNow < deadline);
+
+        AppendInstallLog($"Home Server did not answer within {timeout.TotalSeconds:0}s");
+        return false;
+    }
+
+    private void AppendWindowsServiceDiagnostics(string reason)
+    {
+        AppendInstallLog($"--- Windows Service diagnostics: {reason} ---");
+        AppendProcessOutput("sc.exe", $"queryex {HomeserverPaths.ServiceName}");
+        AppendProcessOutput("sc.exe", $"qc {HomeserverPaths.ServiceName}");
+        AppendProcessOutput(
+            "wevtutil",
+            "qe System /q:\"*[System[(Provider[@Name='Service Control Manager'])]]\" /c:12 /rd:true /f:text",
+            maxChars: 6000);
+        AppendProcessOutput(
+            "wevtutil",
+            "qe Application /q:\"*[System[TimeCreated[timediff(@SystemTime) <= 1800000]]]\" /c:20 /rd:true /f:text",
+            maxChars: 8000);
+        AppendHostLogTail();
+    }
+
+    private void AppendProcessOutput(string fileName, string arguments, int timeoutMs = 5000, int maxChars = 4000)
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            });
+            if (proc is null)
+                return;
+
+            var output = proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(timeoutMs);
+            if (string.IsNullOrWhiteSpace(output))
+                output = proc.StandardError.ReadToEnd();
+
+            if (output.Length > maxChars)
+                output = output[^maxChars..];
+
+            AppendInstallLog($"$ {fileName} {arguments}{Environment.NewLine}{output}");
+        }
+        catch (Exception ex)
+        {
+            AppendInstallLog($"Could not run {fileName} {arguments}", ex);
+        }
+    }
+
+    private void AppendHostLogTail()
+    {
+        try
+        {
+            var path = Path.Combine(HomeserverPaths.DataDirectory, "logs", "host.log");
+            if (!File.Exists(path))
+            {
+                AppendInstallLog($"Host log not found: {path}");
+                return;
+            }
+
+            using var fs = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var length = (int)Math.Min(fs.Length, 16000);
+            fs.Seek(-length, SeekOrigin.End);
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            AppendInstallLog($"--- {path} (tail) ---{Environment.NewLine}{reader.ReadToEnd()}");
+        }
+        catch (Exception ex)
+        {
+            AppendInstallLog("Could not read host log", ex);
+        }
     }
 #endif
 
@@ -882,11 +1464,9 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
     private async Task StartHostAsync(HomeserverInstallMode mode, CancellationToken ct)
     {
 #if WINDOWS
-        if (mode == HomeserverInstallMode.WindowsService)
-        {
-            await RunElevatedWindowsAsync("sc.exe", $"start {HomeserverPaths.ServiceName}", ct);
-            return;
-        }
+        // Windows is service-only; ignore a stale state mode from an older per-user install.
+        await RunElevatedWindowsAsync("sc.exe", $"start {HomeserverPaths.ServiceName}", ct);
+        return;
 #endif
         if (mode == HomeserverInstallMode.Systemd)
         {
@@ -903,7 +1483,7 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
     private async Task StopHostAsync(HomeserverInstallMode mode, CancellationToken ct)
     {
 #if WINDOWS
-        if (mode == HomeserverInstallMode.WindowsService)
+        if (WindowsServiceExists())
         {
             try
             {
@@ -918,8 +1498,10 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             {
                 _logger.LogDebug(ex, "[Homeserver] Stop service note");
             }
-            return;
         }
+
+        KillHostProcesses();
+        return;
 #endif
         if (mode == HomeserverInstallMode.Systemd)
         {
@@ -1107,13 +1689,19 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
     // ── elevation helpers ────────────────────────────────────────────────
 
 #if WINDOWS
-    private async Task<bool> RunElevatedCmdScriptAsync(string scriptBody, CancellationToken ct)
+    private sealed record ElevatedScriptResult(bool Ok, int ExitCode, string Output);
+
+    private async Task<ElevatedScriptResult> RunElevatedCmdScriptAsync(
+        string scriptBody, CancellationToken ct)
     {
         var marker = Path.Combine(Path.GetTempPath(), $"wizionic-elev-{Guid.NewGuid():N}.exit");
+        var resultPath = Path.Combine(Path.GetTempPath(), $"wizionic-elev-{Guid.NewGuid():N}.log");
         TryDelete(marker);
+        TryDelete(resultPath);
         var bat = Path.Combine(Path.GetTempPath(), $"wizionic-elev-{Guid.NewGuid():N}.cmd");
         var batBody = $"""
             @echo off
+            set "WIZIONIC_RESULT={resultPath}"
             {scriptBody}
             echo %ERRORLEVEL%> "{marker}"
             """;
@@ -1130,18 +1718,31 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             };
             using var proc = Process.Start(psi);
             if (proc is null)
-                return false;
+                return new ElevatedScriptResult(false, -1, "Elevated process did not start.");
+
             await proc.WaitForExitAsync(ct);
-            return File.Exists(marker);
+            var output = File.Exists(resultPath)
+                ? await File.ReadAllTextAsync(resultPath, ct)
+                : "";
+            var markerText = File.Exists(marker)
+                ? (await File.ReadAllTextAsync(marker, ct)).Trim()
+                : null;
+            var code = int.TryParse(markerText, out var parsed) ? parsed : -1;
+            return new ElevatedScriptResult(markerText is not null, code, output);
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception ex)
         {
-            return false;
+            return new ElevatedScriptResult(false, -1, "Elevation was cancelled: " + ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return new ElevatedScriptResult(false, -1, "Elevated process failed: " + ex.Message);
         }
         finally
         {
             TryDelete(bat);
             TryDelete(marker);
+            TryDelete(resultPath);
         }
     }
 

@@ -25,6 +25,51 @@ using App.Services.OAuth;
 // paths and Development config match the source layout.
 var isHomeserverHost = IsRunningAsHomeserverHost();
 var contentRoot = ResolveContentRoot(isHomeserverHost);
+
+// Installed Home Server writes startup/migration/crash details where the desktop app can read them.
+// A Windows Service has no visible console, so this file is the only diagnostic trail.
+var hostLogPath = isHomeserverHost
+    ? Path.Combine(HomeserverPaths.DataDirectory, "logs", "host.log")
+    : null;
+
+void HostLog(string message)
+{
+    if (hostLogPath is null)
+        return;
+
+    try
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(hostLogPath)!);
+        var info = new FileInfo(hostLogPath);
+        if (info.Exists && info.Length > 2 * 1024 * 1024)
+        {
+            var previous = hostLogPath + ".1";
+            try { File.Delete(previous); } catch { /* best effort */ }
+            try { File.Move(hostLogPath, previous); } catch { /* best effort */ }
+        }
+
+        File.AppendAllText(hostLogPath, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+    }
+    catch
+    {
+        // Logging must never break startup.
+    }
+}
+
+if (hostLogPath is not null)
+{
+    HostLog("=== Home Server host start ===");
+    HostLog($"contentRoot={contentRoot} baseDir={AppContext.BaseDirectory} cwd={Directory.GetCurrentDirectory()}");
+    HostLog($"root={HomeserverPaths.RootDirectory} config={HomeserverPaths.AppsettingsPath}");
+    AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        HostLog("UNHANDLED " + e.ExceptionObject);
+    TaskScheduler.UnobservedTaskException += (_, e) =>
+    {
+        HostLog("UNOBSERVED " + e.Exception);
+        e.SetObserved();
+    };
+}
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
@@ -74,6 +119,7 @@ builder.Services.AddRazorComponents()
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 // Ensure SQLite parent directory exists (e.g. "data/homeserver.db" for local/dev).
 EnsureSqliteDirectory(connectionString);
+HostLog($"db connection={connectionString}");
 
 // Homeserver / HTTP-only: cookie Secure=Always breaks login on plain http://localhost.
 // Installed Home Server is always HTTP on :5150 — never require Secure / __Host- cookies.
@@ -462,6 +508,7 @@ if (isHomeserverHost)
 
     builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(port));
     Console.WriteLine($"[Homeserver] Kestrel ListenAnyIP({port})");
+    HostLog($"Kestrel ListenAnyIP({port})");
 }
 
 var app = builder.Build();
@@ -515,16 +562,24 @@ using (var scope = app.Services.CreateScope())
     var dbPath = ResolveSqlitePath(connectionString) ?? Path.GetFullPath("homeserver.db");
     try
     {
+        HostLog($"migrate start db={dbPath}");
         db.Database.Migrate();
+        HostLog($"migrate ok db={dbPath}");
     }
     catch (Exception ex) when (ex.Message.Contains("readonly", StringComparison.OrdinalIgnoreCase)
                             || (ex.InnerException?.Message.Contains("readonly", StringComparison.OrdinalIgnoreCase) == true))
     {
+        HostLog("FATAL migrate: readonly database " + ex);
         Console.WriteLine(
             $"[DB] FATAL: SQLite cannot write to '{dbPath}'. " +
             "If this is a local Home Server DB under ProgramData, it is likely owned by the Windows Service " +
             "and not writable from `dotnet run`. Dev builds should use appsettings (data/homeserver.db), not the service DB. " +
             "Do not delete production/homeserver homeserver.db — it holds user login + DataProtection keys.");
+        throw;
+    }
+    catch (Exception ex)
+    {
+        HostLog("FATAL migrate " + ex);
         throw;
     }
 
@@ -763,7 +818,16 @@ app.MapRazorComponents<AppRoot>()
     .AddAdditionalAssemblies(typeof(App.Client.WasmMarker).Assembly);
 
 
-app.Run();
+HostLog("app.Run starting");
+try
+{
+    app.Run();
+}
+catch (Exception ex)
+{
+    HostLog("FATAL app.Run " + ex);
+    throw;
+}
 
 /// <summary>
 /// True when this process is the installed Home Server host (published under
