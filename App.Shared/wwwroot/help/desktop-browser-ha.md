@@ -65,6 +65,8 @@ The Home Server runs as the **Wizionic Home Server** Windows Service (systemd on
 
 After Home Server is installed, if it has no users yet, the wizard asks for a **username and password**. That is the first account. No email code. Create it on this PC; phones on the LAN cannot. If you were signed in to wizionic.com, **Done** signs you out and restarts onto `localhost:5150`. Sign in with that username and password (Password tab).
 
+When the wizard closes, the sign-in page re-checks the Home Server. If the first account was just created, it switches to **Password** with the username filled in and shows **Account created. Sign in with your password.** You do not need to restart Wizionic to see the normal sign-in form.
+
 **Microsoft Store installs:** uninstalling the app does not remove the Home Server service or its login data. Use **Settings → Home Server → Uninstall** first. Reinstalling the Store app adopts the existing service and starts it.
 
 Local AI can install Lemonade and/or Ollama and pull a small default set (Wizionic3.5 0.8B Router — a Wizionic fine-tune of Qwen3.5 — for routing, LFM2.5 1.2B for chat; Lemonade also Whisper Small and Kokoro). Larger models are optional. After you sign in, Wizionic refreshes the Lemonade/Ollama model list from the local server.

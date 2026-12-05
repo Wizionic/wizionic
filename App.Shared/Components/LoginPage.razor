@@ -1,10 +1,13 @@
 @using App.Core.Auth
 @using App.Core.Configuration
 @using App.Core.Homeserver
+@using App.Core.Setup
 @inject IAuthService Auth
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject IHomeserverInstallService Homeserver
+@inject ISetupWizardHost SetupWizard
+@implements IDisposable
 
 <div class="settings-content" style="max-width: 520px; margin: 2rem auto; padding: 0 1rem;">
     <div class="login-brand">
@@ -509,6 +512,12 @@
     }
     else
     {
+        @if (!string.IsNullOrEmpty(loginNotice))
+        {
+            <div class="login-notice">
+                @loginNotice
+            </div>
+        }
         @if (!string.IsNullOrEmpty(error))
         {
             <div style="color: var(--cf-error-fg); margin: 0.25rem 0 0.5rem; font-size:0.9em;">@error</div>
@@ -517,7 +526,9 @@
         @if (showFirstAdmin)
         {
             <h3 style="font-size:1.05rem; margin:0.5rem 0 0.35rem 0;">Create the first account</h3>
-            <FirstAdminForm BaseUrl="@Auth.ServerBaseUrl" OnCreated="OnFirstAdminCreated" />
+            <FirstAdminForm BaseUrl="@Auth.ServerBaseUrl"
+                            OnCreated="OnFirstAdminCreated"
+                            OnExistingAccount="OnFirstAdminExisting" />
         }
         else
         {
@@ -729,7 +740,10 @@
     string? error;
     string? passwordError;
     string? passwordMessage;
+    string? loginNotice;
     LoginMode loginMode = LoginMode.Code;
+    bool _wizardWasVisible;
+    int _setupStatusEpoch;
 
     bool enableTwoFactorOnSave;
     bool _confirmDisableTwoFactor;
@@ -824,6 +838,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        SetupWizard.OnChanged += OnWizardChanged;
+        _wizardWasVisible = SetupWizard.IsVisible;
+
         await Auth.LoadAsync();
 
         var uri = Nav.ToAbsoluteUri(Nav.Uri);
@@ -896,18 +913,58 @@
             return;
         }
 
+        var epoch = ++_setupStatusEpoch;
         var status = await Auth.GetSetupStatusAsync();
+        if (epoch != _setupStatusEpoch)
+            return;
+
         showFirstAdmin = status?.CanBootstrap == true;
+    }
+
+    private void OnWizardChanged()
+    {
+        var visible = SetupWizard.IsVisible;
+        if (_wizardWasVisible && !visible)
+            _ = InvokeAsync(RefreshAfterWizardAsync);
+        _wizardWasVisible = visible;
+    }
+
+    private async Task RefreshAfterWizardAsync()
+    {
+        if (Auth.IsAuthenticated)
+            return;
+
+        await RefreshSetupStatusAsync();
+        if (IsLocalHomeserverLogin)
+            loginMode = LoginMode.Password;
+        StateHasChanged();
     }
 
     private void OnFirstAdminCreated(string username)
     {
+        _setupStatusEpoch++;
         showFirstAdmin = false;
         loginMode = LoginMode.Password;
         if (!string.IsNullOrWhiteSpace(username))
             email = username.Trim();
         error = null;
+        loginNotice = "Account created. Sign in with your password.";
     }
+
+    private async Task OnFirstAdminExisting(string username)
+    {
+        _setupStatusEpoch++;
+        showFirstAdmin = false;
+        loginMode = LoginMode.Password;
+        if (!string.IsNullOrWhiteSpace(username))
+            email = username.Trim();
+        passwordLogin = "";
+        error = null;
+        loginNotice = "Account created. Sign in with your password.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => SetupWizard.OnChanged -= OnWizardChanged;
 
     async Task SendLoginCode()
     {
@@ -998,6 +1055,7 @@
     {
         loginMode = mode;
         error = null;
+        loginNotice = null;
         if (mode != LoginMode.Code)
             resettingPassword = false;
         if (mode == LoginMode.Code)

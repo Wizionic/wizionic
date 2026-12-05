@@ -53,6 +53,8 @@
     [Parameter] public string SubmitLabel { get; set; } = "Create account";
     [Parameter] public bool HideSubmit { get; set; }
     [Parameter] public EventCallback<string> OnCreated { get; set; }
+    /// <summary>Raised when the server already has a user (setup-status was stale).</summary>
+    [Parameter] public EventCallback<string> OnExistingAccount { get; set; }
 
     private string Username { get; set; } = "";
     private string Password { get; set; } = "";
@@ -95,6 +97,12 @@
             if (!ok)
             {
                 Error = err;
+                if (!string.IsNullOrWhiteSpace(err)
+                    && err.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+                {
+                    await OnExistingAccount.InvokeAsync(Username.Trim());
+                }
+
                 return false;
             }
 

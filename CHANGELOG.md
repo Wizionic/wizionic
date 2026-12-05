@@ -30,6 +30,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- The sign-in page now refreshes its first-account status when the setup wizard closes. If the Home Server already has the account (a stale "no users yet" page), creating it switches to password sign-in with the username filled in and shows "Account created. Sign in with your password." instead of a contradictory "already exists" error.
 - The setup wizard no longer skips the first account when the Home Server service does not answer. It starts/repairs the service, probes `localhost:5150`, and stays on the Home Server step with **Retry** and the log path instead of silently advancing.
 - A Home Server install that reported success while the service was stopped now fails visibly, and the service start is retried once (cold first start / antivirus scan) before reporting an error.
 - Reinstalling from the Microsoft Store adopts the existing `WizionicHomeServer` service instead of treating it as "already installed" without starting it.
