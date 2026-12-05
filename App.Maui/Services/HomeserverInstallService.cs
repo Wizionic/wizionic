@@ -802,10 +802,7 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
 
         if (!await ProvisionWindowsServiceAsync(ct))
             throw new InvalidOperationException(
-                $$"""
-                The Windows Service could not be installed. Windows may have blocked the elevation prompt.
-                Diagnostics: {{InstallLogPath}}
-                """);
+                "The Windows Service could not be installed. Windows may have blocked the elevation prompt.");
 
         if (!await WaitForWindowsServiceRunningAsync(TimeSpan.FromSeconds(60), ct))
         {
@@ -815,7 +812,7 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             {
                 AppendWindowsServiceDiagnostics("service not running after retry");
                 throw new InvalidOperationException(
-                    $"The Windows Service did not stay running. Diagnostics: {InstallLogPath}");
+                    "The Windows Service did not stay running.");
             }
         }
 
@@ -839,7 +836,6 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         throw new InvalidOperationException(
             $$"""
             The Windows Service is running but the Home Server is not answering on http://localhost:{{HomeserverPaths.DefaultPort}}.
-            Diagnostics: {{InstallLogPath}}
             """);
     }
 
@@ -946,10 +942,22 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             return false;
         }
 
-        if (ParseScriptResult(result.Output) != 0)
+        var scriptResult = ParseScriptResult(result.Output);
+        if (scriptResult != 0)
         {
-            AppendInstallLog("Service script reported an error; see the lines above.");
-            return false;
+            // Defensive: older generated scripts could omit the result line even after
+            // the service started. Let the readiness probe decide instead of failing.
+            if (scriptResult < 0 && IsWindowsServiceRunning())
+            {
+                AppendInstallLog(
+                    "Service script did not write a result line, but the Windows Service is Running; " +
+                    "continuing to the readiness probe.");
+            }
+            else
+            {
+                AppendInstallLog("Service script reported an error; see the lines above.");
+                return false;
+            }
         }
 
         if (copyFiles && File.Exists(destExe))
@@ -1064,7 +1072,8 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
             echo error=rmdir>>"%WIZIONIC_RESULT%"
             goto done
 
-            :done            echo result=%CODE%>>"%WIZIONIC_RESULT%"
+            :done
+            echo result=%CODE%>>"%WIZIONIC_RESULT%"
             """;
 
         // Batch labels must start in the first column; strip the C# indentation and
@@ -1136,22 +1145,27 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         }
     }
 
+    private static bool IsWindowsServiceRunning()
+    {
+        try
+        {
+            using var sc = new ServiceController(HomeserverPaths.ServiceName);
+            sc.Refresh();
+            return sc.Status == ServiceControllerStatus.Running;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static async Task<bool> WaitForWindowsServiceRunningAsync(TimeSpan timeout, CancellationToken ct)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;
         do
         {
-            try
-            {
-                using var sc = new ServiceController(HomeserverPaths.ServiceName);
-                sc.Refresh();
-                if (sc.Status == ServiceControllerStatus.Running)
-                    return true;
-            }
-            catch
-            {
-                return false;
-            }
+            if (IsWindowsServiceRunning())
+                return true;
 
             await Task.Delay(1000, ct);
         } while (DateTimeOffset.UtcNow < deadline);
