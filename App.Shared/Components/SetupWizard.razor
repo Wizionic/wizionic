@@ -59,6 +59,7 @@
                         @if (hs.IsInstalled)
                         {
                             <p class="setup-ok">Already installed: <strong>@Homeserver.GetServiceStatusText()</strong></p>
+                            <p>Continue starts the Home Server service and verifies that <code>http://localhost:5150</code> answers. If it cannot start, you stay on this step with the log path.</p>
                             <p>This app uses <code>http://localhost:5150</code>. Other devices use the network URL under Settings → Home Server.</p>
                         }
                         else
@@ -89,6 +90,20 @@
                     @if (!string.IsNullOrEmpty(firstAdminMessage))
                     {
                         <div class="setup-msg @(firstAdminOk ? "is-ok" : "is-err")">@firstAdminMessage</div>
+                    }
+                    @if (IsFirstAdminNetworkError)
+                    {
+                        <div class="setup-msg is-err">
+                            The Home Server is not answering. Start the service and try again.
+                            @if (!string.IsNullOrWhiteSpace(Homeserver.DiagnosticsLogPath))
+                            {
+                                <text> Log: <code>@Homeserver.DiagnosticsLogPath</code></text>
+                            }
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                @onclick="RetryStartHomeserver" disabled="@busy">
+                            @(busy ? "Starting…" : "Start Home Server and retry")
+                        </button>
                     }
                 }
                 else if (step == 3)
@@ -439,6 +454,7 @@
     private string lemonadeDoneLabel = "skipped";
     private string ollamaDoneLabel = "skipped";
     private bool homeserverInstalledThisRun;
+    private bool homeserverTried;
     private int? progressPercent;
     private int progressEpoch;
 
@@ -446,8 +462,16 @@
         Homeserver.IsSupported
         && Homeserver.GetState().IsInstalled
         && AppRestart.CanRestart
-        && (homeserverInstalledThisRun
-            || (Auth.IsAuthenticated && !Homeserver.IsLoginServerThisHomeserver(Auth.ServerBaseUrl)));
+        && !Homeserver.IsLoginServerThisHomeserver(Auth.ServerBaseUrl);
+
+    /// <summary>
+    /// The wizard must not leave the Home Server step when the server it needs is not answering.
+    /// Once installed, "want" is irrelevant — it has to start.
+    /// </summary>
+    private bool HomeserverStepFailed =>
+        Homeserver.IsSupported
+        && (Homeserver.GetState().IsInstalled || wantHomeserver)
+        && !homeserverOk;
 
     protected override async Task OnInitializedAsync()
     {
@@ -517,6 +541,7 @@
 
     private string ContinueLabel => step switch
     {
+        1 when homeserverTried && !homeserverOk => "Retry",
         2 => "Create account",
         3 => "Finish",
         _ => "Continue"
@@ -543,7 +568,13 @@
             if (step == 1)
             {
                 await RunHomeserverStepAsync();
+                if (HomeserverStepFailed)
+                    return;
+
                 needFirstAccount = await ShouldShowFirstAccountAsync();
+                if (HomeserverStepFailed)
+                    return;
+
                 step = needFirstAccount ? 2 : 3;
                 return;
             }
@@ -610,36 +641,67 @@
         if (!Homeserver.IsSupported || !Homeserver.GetState().IsInstalled)
             return false;
 
-        // A Home Server installed in this wizard must always offer the first-account form.
-        // Leftover users from an incomplete uninstall used to skip this step (green "done").
-        if (homeserverInstalledThisRun)
-        {
-            await WaitForHomeserverReadyAsync();
-            return true;
-        }
-
         var status = await WaitForHomeserverReadyAsync();
         if (status is null)
         {
-            firstAdminMessage = "Home Server is installed but not answering yet. You can create the first account on the login page after Done.";
-            firstAdminOk = false;
-            firstAdminDoneLabel = "pending";
+            homeserverOk = false;
+            homeserverDoneLabel = "not answering";
+            homeserverMessage =
+                "Home Server is installed but is not answering on http://localhost:5150. " +
+                "Choose Retry, or use Settings → Home Server." + LogHint();
             return false;
         }
 
+        // A Home Server installed or started in this wizard must always offer the first-account form.
+        // Leftover users from an incomplete uninstall used to skip this step (green "done").
+        if (homeserverInstalledThisRun)
+            return true;
+
         return status.CanBootstrap || status.FirstAdminRequired;
+    }
+
+    private string LogHint() =>
+        string.IsNullOrWhiteSpace(Homeserver.DiagnosticsLogPath)
+            ? ""
+            : $" Log: {Homeserver.DiagnosticsLogPath}";
+
+    private bool IsFirstAdminNetworkError =>
+        firstAdminForm?.LastError?.StartsWith("Network error", StringComparison.OrdinalIgnoreCase) == true;
+
+    private async Task RetryStartHomeserver()
+    {
+        busy = true;
+        progressLine = "Starting Home Server…";
+        StateHasChanged();
+        try
+        {
+            var started = await Homeserver.StartAsync();
+            homeserverOk = started.Success;
+            homeserverMessage = started.Message;
+            if (started.Success)
+            {
+                await WaitForHomeserverReadyAsync();
+                firstAdminMessage = null;
+            }
+        }
+        finally
+        {
+            EndProgress();
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task<AuthSetupStatus?> WaitForHomeserverReadyAsync()
     {
         busy = true;
-        progressLine = "Waiting for Home Server…";
-        progressPercent = null;
-        StateHasChanged();
-
         AuthSetupStatus? last = null;
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < 10; i++)
         {
+            progressLine = $"Waiting for Home Server… ({(i + 1) * 2}s)";
+            progressPercent = null;
+            StateHasChanged();
+
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -652,7 +714,7 @@
                 // not listening yet
             }
 
-            await Task.Delay(500);
+            await Task.Delay(1500);
         }
 
         return last;
@@ -661,8 +723,10 @@
     private async Task RunHomeserverStepAsync()
     {
         homeserverMessage = null;
+        homeserverOk = false;
         if (!Homeserver.IsSupported)
         {
+            homeserverOk = true;
             homeserverDoneLabel = "not available";
             return;
         }
@@ -670,15 +734,30 @@
         var state = Homeserver.GetState();
         if (state.IsInstalled)
         {
-            homeserverDoneLabel = "already installed";
-            homeserverOk = true;
-            homeserverMessage = Homeserver.GetServiceStatusText();
+            busy = true;
+            progressLine = "Starting Home Server…";
+            StateHasChanged();
+            try
+            {
+                var started = await Homeserver.StartAsync();
+                homeserverOk = started.Success;
+                homeserverMessage = started.Message;
+                homeserverDoneLabel = started.Success ? "running" : "not running";
+                homeserverInstalledThisRun = started.Success;
+            }
+            finally
+            {
+                EndProgress();
+                homeserverTried = true;
+            }
+
             return;
         }
 
         if (!wantHomeserver)
         {
             Homeserver.Decline();
+            homeserverOk = true;
             homeserverDoneLabel = "skipped";
             return;
         }
@@ -697,6 +776,7 @@
         finally
         {
             EndProgress();
+            homeserverTried = true;
         }
     }
 

@@ -17,9 +17,11 @@ The website always uses its own origin.
 
 ## Home Server (desktop only) {#home-server}
 
-Optional login website on this PC (Windows Service or systemd when possible). Install asks for confirmation. **This PC** stays on `http://localhost:5150`. Other phones, PCs, and browsers use the network name or IP shown after install.
+Optional login website on this PC (Windows Service, or systemd on Linux). Install asks for confirmation. **This PC** stays on `http://localhost:5150`. Other phones, PCs, and browsers use the network name or IP shown after install.
 
-**Stop** pauses the website; login accounts stay on disk. **Uninstall** deletes those login accounts and keys on this PC. Chats and notes already on each device stay on those devices.
+The Windows Service starts at boot. **Start** repairs the service definition when needed and waits until `http://localhost:5150` answers; **Stop** pauses the website. Starting or stopping from a normal terminal fails with access denied — the app elevates, or use **Services** / an elevated terminal.
+
+**Uninstall** removes the service and deletes those login accounts and keys on this PC. Chats and notes already on each device stay on those devices. Uninstalling the Microsoft Store app does not remove the Home Server; run **Uninstall** here first.
 
 You cannot Stop or Uninstall while this app is signed in through this Home Server. Switch Login server to wizionic.com (or another Home Server) first.
 

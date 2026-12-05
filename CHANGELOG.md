@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Home Server startup diagnostics: the installed host writes `data/logs/host.log` (content root, listen URL, database path, migrations, and startup exceptions), and the installer records service status, SCM output, recent event-log entries, and the host-log tail when a start fails.
 - Web search provider settings moved to **Settings → Web search**. Providers: **Automatic**, **Wizionic Search**, **DuckDuckGo**, and **Custom**. A **Test** button next to the dropdown checks the selected configuration; Automatic reports which provider actually answered. Automatic uses Custom when a URL is set, then Wizionic Search, then DuckDuckGo. Page reading always uses Jina Reader.
 - Custom search accepts an HTTPS URL template with `{query}` and an optional API key sent as `X-API-Key`; responses may use a `results` array with `title`, `url`, and `content`/`snippet`/`description` (plus `web.results`/`organic_results`). The URL is stored on-device and the key is encrypted at rest.
 - Wizionic Search: set `SEARXNG_BASE_URL` (or `SearXNG:BaseUrl`) on the Wizionic host to use a private SearXNG instance. It stays on the server-side Docker network; the app never receives its URL or a key. Enable `json` under `search.formats` in SearXNG's `settings.yml`.
@@ -22,11 +23,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Home Server on Windows is service-only again: the setup wizard and **Start** install, repair, and start the **Wizionic Home Server** service (including from the Microsoft Store build) and wait for `http://localhost:5150` to answer. There is no per-user fallback.
+- Starting an existing Home Server repairs a service that points at another install root, waits for a previous process to release port 5150, and retries once on a cold first start. Install/update writes the database path only after the final install root is known.
 - Web search: the DuckDuckGo fallback now decodes redirect links, sends a normal browser user agent, and supplements the instant-answer API with the HTML results page when it returns fewer than the requested number of results.
 - Dark theme: user message bubbles use the previous assistant surface, and assistant replies now share the page background so they blend into the canvas. Chat Markdown accents were retuned to a more vivid purple, orange, green, and blue closer to the OpenCode palette.
 
 ### Fixed
 
+- The setup wizard no longer skips the first account when the Home Server service does not answer. It starts/repairs the service, probes `localhost:5150`, and stays on the Home Server step with **Retry** and the log path instead of silently advancing.
+- A Home Server install that reported success while the service was stopped now fails visibly, and the service start is retried once (cold first start / antivirus scan) before reporting an error.
+- Reinstalling from the Microsoft Store adopts the existing `WizionicHomeServer` service instead of treating it as "already installed" without starting it.
+- Home Server uninstall now removes the service even when the recorded install mode is missing, waits for it to disappear, and deletes machine-owned login data with elevation.
+- The desktop app restarts by package activation after a Microsoft Store install instead of trying to launch its WindowsApps executable directly.
 - Chat tables now wrap their cells and long values instead of being clipped, and a reply containing a table widens the message column (up to 1320 px) so wide tables stay readable. The composer keeps its normal width.
 - Notes: read-only HTML entries now keep the same line breaks and blank lines the Quill editor shows, including pasted/imported notes whose lines end with `<br>` plus a source newline.
 - Notes: entering edit mode keeps the current scroll position instead of jumping past the note and into the next entry.

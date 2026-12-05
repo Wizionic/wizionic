@@ -36,6 +36,21 @@ public sealed class MauiAppRestartService : IAppRestartService
             if (string.IsNullOrWhiteSpace(path))
                 path = Environment.ProcessPath;
 
+#if WINDOWS
+            if (App.Maui.WindowsPackageInfo.IsPackaged)
+            {
+                // Relaunching the package-internal exe directly is blocked for MSIX.
+                // Activate the package through the shell instead.
+                var aumid = Windows.ApplicationModel.Package.Current.Id.FamilyName + "!App";
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"shell:AppsFolder\\{aumid}",
+                    UseShellExecute = true
+                });
+            }
+            else
+#endif
             if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
             {
                 Process.Start(new ProcessStartInfo

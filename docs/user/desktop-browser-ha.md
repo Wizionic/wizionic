@@ -15,7 +15,7 @@ Open the browser icon in the top bar (if shown). Chat can navigate, read the pag
 
 Open **Home Assistant** from the desktop icons (house). This page talks to your Home Assistant instance on the local network. Control does not run in the website tab.
 
-Enter the **Base URL** you use in a browser (example: `http://192.168.4.23:8123`). The right pane embeds the Home Assistant dashboard on desktop.
+Enter the **Base URL** you use in a browser (example: `http://192.168.4.23:8123`). The right pane embeds that dashboard on desktop (Home Assistant blocks iframes in a normal browser).
 
 Then paste a **long-lived access token** (see below). Save or **Test connection**. **Refresh devices** reloads the list. **Disconnect** removes the URL and token from this device.
 
@@ -61,7 +61,11 @@ If you turn Home Assistant off under **Tools → Built-in**, chat says the tool 
 
 On first run (or Settings → **Run setup wizard**), the Windows or Linux app can install a Home Server (local login site), Lemonade, and/or Ollama on this PC.
 
+The Home Server runs as the **Wizionic Home Server** Windows Service (systemd on Linux), so it starts at boot and serves other devices even when the desktop app is closed. The wizard installs or starts that service and waits for `http://localhost:5150` to answer. If it cannot start, it stays on the Home Server step with **Retry** and the log path instead of skipping the first account.
+
 After Home Server is installed, if it has no users yet, the wizard asks for a **username and password**. That is the first account. No email code. Create it on this PC; phones on the LAN cannot. If you were signed in to wizionic.com, **Done** signs you out and restarts onto `localhost:5150`. Sign in with that username and password (Password tab).
+
+**Microsoft Store installs:** uninstalling the app does not remove the Home Server service or its login data. Use **Settings → Home Server → Uninstall** first. Reinstalling the Store app adopts the existing service and starts it.
 
 Local AI can install Lemonade and/or Ollama and pull a small default set (Wizionic3.5 0.8B Router — a Wizionic fine-tune of Qwen3.5 — for routing, LFM2.5 1.2B for chat; Lemonade also Whisper Small and Kokoro). Larger models are optional. After you sign in, Wizionic refreshes the Lemonade/Ollama model list from the local server.
 
