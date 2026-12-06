@@ -1404,7 +1404,7 @@
             .ToList();
 
         profileVideoOptions = KeyStore.LemonadeModelSettingsList
-            .Where(m => m.IsVideo)
+            .Where(LemonadeVideoModelKind.IsVideoModel)
             .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, "Video")))
             .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -1487,6 +1487,9 @@
         profileMusicDraft = p?.MusicModelId ?? "";
         profileSfxDraft = p?.SfxModelId ?? "";
         profileVideoDraft = p?.VideoModelId ?? "";
+        if (!string.IsNullOrWhiteSpace(profileVideoDraft)
+            && !profileVideoOptions.Any(o => string.Equals(o.Id, profileVideoDraft, StringComparison.OrdinalIgnoreCase)))
+            profileVideoDraft = "";
         profileTtsDraft = p?.TtsModelId ?? "";
         profileSttDraft = p?.SttModelId ?? "";
         profileVoiceDraft = p?.Voice ?? "";

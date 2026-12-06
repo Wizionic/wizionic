@@ -26,7 +26,7 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
 
     public IReadOnlyList<string> ModelNames =>
         _keyStore.LemonadeModelSettingsList
-            .Where(m => m.IsVideo)
+            .Where(LemonadeVideoModelKind.IsVideoModel)
             .Select(m => m.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -148,7 +148,18 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
             using var resp = await SharedHttp.SendAsync(req, ct);
             var respText = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
-                return LemonadeVideoStartResult.Fail(FormatHttpError(resp.StatusCode, respText));
+            {
+                var error = FormatHttpError(resp.StatusCode, respText);
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound
+                    && (respText.Contains("endpoint", StringComparison.OrdinalIgnoreCase)
+                        || respText.Contains("does not exist", StringComparison.OrdinalIgnoreCase)))
+                {
+                    error = "Lemonade does not expose the video job API at /v1/videos. " +
+                            "Update Lemonade to a version with video support, and install a model labeled Video " +
+                            "(a custom chat GGUF cannot generate video through this endpoint).";
+                }
+                return LemonadeVideoStartResult.Fail(error);
+            }
 
             using var doc = JsonDocument.Parse(respText);
             var root = doc.RootElement;

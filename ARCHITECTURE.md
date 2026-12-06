@@ -245,7 +245,7 @@ Models labeled `audio-generation` (`ace-step`, `thinksound`, `openmoss` recipes)
 | **Poll** | Same service | `GET /v1/videos/{id}` (`queued`, `running`, `completed`, `failed`, `canceled`, `paused`) | Chat trace reports status changes; cancel uses `POST /v1/videos/{id}/cancel` |
 | **Content** | Same service | `GET /v1/videos/{id}/content` → raw bytes + media type | `VideoBlobPlayer.razor` (blob URL); Gallery → Videos album |
 
-Video models are modality-only (`IsVideo`) and never chat-eligible. The chat tool starts the job, polls until terminal, then buffers the clip as a media **artifact** and auto-saves through `ILemonadeVideoCreationStore` into the **Videos** Gallery album (`ContentType=video/mp4` or `video/webm`). Image-to-video requires a model with the `image-to-video` label. Video defaults to a 4-second chat clip (max 20s) and can take minutes; “animate this image” uses the latest chat image when the request is image-to-video.
+Video models are modality-only (`IsVideo`) and never chat-eligible. Detection requires the `video` or `image-to-video` label; name heuristics are not used because custom chat GGUFs often contain names like Wan or Animate. The chat tool starts the job, polls until terminal, then buffers the clip as a media **artifact** and auto-saves through `ILemonadeVideoCreationStore` into the **Videos** Gallery album (`ContentType=video/mp4` or `video/webm`). Image-to-video requires a model with the `image-to-video` label. Video defaults to a 4-second chat clip (max 20s) and can take minutes; “animate this image” uses the latest chat image when the request is image-to-video.
 
 ### Speech-to-text (STT)
 

@@ -153,22 +153,13 @@ public static class LemonadeModelCatalogResolver
             || recipe.Equals("thinksound", StringComparison.OrdinalIgnoreCase)
             || (recipe.Equals("openmoss", StringComparison.OrdinalIgnoreCase)
                 && (model.Id ?? "").Contains("sound", StringComparison.OrdinalIgnoreCase));
-        var idKey = model.Id ?? "";
-        bool isVideo = has("video")
-            || idKey.Contains("video", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("Wan", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("LTX", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("T2V", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("I2V", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("SVD", StringComparison.OrdinalIgnoreCase);
+        bool isVideo = has("video") || has("image-to-video");
         bool is3D = has("3d")
                     || (!isVideo && (recipe.Equals("trellis", StringComparison.OrdinalIgnoreCase)
                                      || recipe.Equals("thenoise", StringComparison.OrdinalIgnoreCase)));
         bool isImage = (has("image") || recipe.Equals("sd-cpp", StringComparison.OrdinalIgnoreCase))
                        && !isVideo;
-        bool supportsImageToVideo = has("image-to-video")
-            || idKey.Contains("image-to-video", StringComparison.OrdinalIgnoreCase)
-            || idKey.Contains("I2V", StringComparison.OrdinalIgnoreCase);
+        bool supportsImageToVideo = has("image-to-video");
         bool isEmbeddings = has("embeddings");
         bool isReranking = has("reranking");
         bool isVision = has("vision");

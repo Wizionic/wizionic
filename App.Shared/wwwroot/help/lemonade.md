@@ -60,6 +60,8 @@ These tools generate new audio. “Play music” or “turn the music down” st
 
 When Lemonade has a model labeled **Video** (for example Wan2.1-T2V or an image-to-video model), chat can generate a short clip. Ask for a video — “make a 5-second video of a cat walking through tall grass” — for text-to-video. Ask to animate an image — “animate this image” or “turn this into a video” — and the tool uses the latest chat image when the model supports image-to-video. The clip appears in chat with an inline player and a download button, and is saved automatically to **Gallery → Videos**.
 
+Only models that Lemonade reports with the **Video** or **image-to-video** label are used. A custom chat GGUF whose name happens to contain “Wan” or “Animate” is not a video model, even if it loads through `/v1/chat/completions`. Install a video model through Lemonade’s supported video backend, and update Lemonade if `/v1/videos` is missing.
+
 Video generation runs as a Lemonade job and can take minutes; it is GPU-heavy. The active model profile can pin a **Video** model; an empty slot uses the first installed video model. A video request is routed to the video tool, not image generation or playback.
 
 ## Make it 3D

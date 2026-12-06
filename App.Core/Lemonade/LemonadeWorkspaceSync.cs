@@ -23,10 +23,16 @@ public static class LemonadeWorkspaceSync
         p.RoutingModelId = Keep(p.RoutingModelId) ?? PickRouting(models);
         p.ImageModelId = Keep(p.ImageModelId) ?? Qualify(Pick(models, m => m.IsImage));
         p.EditModelId = Keep(p.EditModelId) ?? Qualify(Pick(models, m => m.IsEdit));
-        p.Model3DId = Keep(p.Model3DId) ?? Qualify(Pick(models, m => m.Is3D));
-        p.MusicModelId = Keep(p.MusicModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m)));
-        p.SfxModelId = Keep(p.SfxModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m)));
-        p.VideoModelId = Keep(p.VideoModelId) ?? Qualify(Pick(models, m => m.IsVideo));
+        p.Model3DId = KeepValid(p.Model3DId, models, m => m.Is3D)
+                      ?? Qualify(Pick(models, m => m.Is3D));
+        p.MusicModelId = KeepValid(p.MusicModelId, models,
+                             m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m))
+                         ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m)));
+        p.SfxModelId = KeepValid(p.SfxModelId, models,
+                             m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m))
+                         ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m)));
+        p.VideoModelId = KeepValid(p.VideoModelId, models, LemonadeVideoModelKind.IsVideoModel)
+                         ?? Qualify(Pick(models, m => LemonadeVideoModelKind.IsVideoModel(m)));
         p.TtsModelId = Keep(p.TtsModelId) ?? Qualify(Pick(models, m => m.IsTts));
         p.SttModelId = Keep(p.SttModelId) ?? Qualify(Pick(models, m => m.IsTranscription));
         if (string.IsNullOrWhiteSpace(p.Voice) && !string.IsNullOrWhiteSpace(p.TtsModelId))
@@ -76,4 +82,22 @@ public static class LemonadeWorkspaceSync
 
     private static string? Keep(string? current) =>
         string.IsNullOrWhiteSpace(current) ? null : current.Trim();
+
+    private static string? KeepValid(
+        string? current,
+        IReadOnlyList<LemonadeModelSettings> models,
+        Func<LemonadeModelSettings, bool> predicate)
+    {
+        var value = Keep(current);
+        if (value is null)
+            return null;
+
+        var bare = value.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase)
+            ? value.Split('/', 2)[1].Trim()
+            : value;
+
+        return models.Any(m => m.Name.Equals(bare, StringComparison.OrdinalIgnoreCase) && predicate(m))
+            ? value
+            : null;
+    }
 }
