@@ -204,7 +204,7 @@ Capabilities live on the model, independent of how a profile selects it:
 
 ---
 
-## Lemonade modalities (image, speech, Omni)
+## Lemonade modalities (image, 3D, speech, Omni)
 
 Beyond chat, Lemonade exposes modality-specific APIs used from `ChatPage` and optional client tools.
 
@@ -217,6 +217,15 @@ Beyond chat, Lemonade exposes modality-specific APIs used from `ChatPage` and op
 | **Upscale** | Optional post-step (e.g. RealESRGAN variants) | After generate/edit | Panel upscale selector |
 
 Results are stored as **attachments** on assistant messages (PNG base64). Copy / download via JS interop (`chatInterop.js` / `App.razor`).
+
+### 3D reconstruction ("Make it 3D")
+
+| Capability | Service | API (typical) | UI |
+|------------|---------|---------------|-----|
+| **Image → mesh** | `ILemonade3DService` / `Lemonade3DService` | `POST /v1/3d/generations` with base64 `image`, `model`, optional `resolution`/`bg_removal`/`uv` (TRELLIS) or `octree_resolution`/`triangles` (TheNoise); returns GLB (STL/OBJ for TheNoise) | **Make 3D** on chat image attachments; model/advanced dialog; interactive GLB viewer; **Add to chat** |
+| **Viewer** | `Lemonade3DViewer.razor` | Blob URL from raw GLB (`modelViewerInterop.js`) | Vendored `model-viewer` (`wwwroot/vendor/model-viewer`) |
+
+Lemonade models labeled `3d` are modality-only (`Is3D`), never chat-eligible. The resulting GLB is stored as an assistant **attachment** (`model/gltf-binary`) and encrypted with the conversation like images; the viewer only holds a short-lived blob URL.
 
 ### Speech-to-text (STT)
 

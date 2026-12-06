@@ -40,6 +40,18 @@ public sealed class LemonadeModelSettings
     /// <summary>Deployment: speech-to-text transcription.</summary>
     public bool IsTranscription { get; set; }
 
+    /// <summary>Deployment: text-to-audio generation (music / sound effects).</summary>
+    public bool IsAudioGeneration { get; set; }
+
+    /// <summary>Deployment: image-to-3D mesh generation.</summary>
+    public bool Is3D { get; set; }
+
+    /// <summary>Deployment: video generation (asynchronous job).</summary>
+    public bool IsVideo { get; set; }
+
+    /// <summary>Lemonade <c>image-to-video</c> capability (start image).</summary>
+    public bool SupportsImageToVideo { get; set; }
+
     /// <summary>Deployment: embeddings (not a chat model).</summary>
     public bool IsEmbeddings { get; set; }
 
@@ -95,7 +107,8 @@ public sealed class LemonadeModelSettings
     /// </summary>
     public bool IsChatEligible =>
         SupportsChat ??
-        (IsOmniCollection || !(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking));
+        (IsOmniCollection || !(IsImage || IsEdit || IsTts || IsTranscription
+            || IsAudioGeneration || Is3D || IsVideo || IsEmbeddings || IsReranking));
 
     public LemonadeModelSettings Clone() => new()
     {
@@ -114,6 +127,10 @@ public sealed class LemonadeModelSettings
         IsEdit = IsEdit,
         IsTts = IsTts,
         IsTranscription = IsTranscription,
+        IsAudioGeneration = IsAudioGeneration,
+        Is3D = Is3D,
+        IsVideo = IsVideo,
+        SupportsImageToVideo = SupportsImageToVideo,
         IsEmbeddings = IsEmbeddings,
         IsReranking = IsReranking,
         IsOmniCollection = IsOmniCollection,

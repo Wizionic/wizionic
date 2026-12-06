@@ -48,6 +48,12 @@ When those services are enabled, chat can generate or edit images and use text-t
 
 For an Omni collection, Lemonade can also return spoken audio inside the reply. Wizionic extracts that audio and shows it with the message.
 
+## Make it 3D
+
+When Lemonade has a model labeled **3D** (for example TRELLIS-3D or TheNoise/Hunyuan3D), images in chat show a **Make 3D** button. The mesh is reconstructed locally from that image. TRELLIS returns a textured GLB; TheNoise returns geometry (and can return STL/OBJ from its API).
+
+The result appears in an interactive viewer — drag to orbit, scroll to zoom. **Download** the GLB, or **Add to chat** to keep it with the conversation. 3D reconstruction runs on the GPU and can take minutes; if no 3D model is installed, install one in Lemonade and refresh models here.
+
 ## What leaves the device
 
 Requests go to your Lemonade URL. They are not sent to wizionic.com unless you pick a hosted/proxied model instead.

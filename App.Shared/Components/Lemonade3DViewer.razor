@@ -1,0 +1,109 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (!string.IsNullOrWhiteSpace(Base64))
+{
+    <div class="lemonade-3d-viewer">
+        <div class="lemonade-3d-viewer-head">
+            <span class="lemonade-3d-viewer-title" title="@FileName">
+                <i class="bi bi-box" aria-hidden="true"></i>
+                @(string.IsNullOrWhiteSpace(FileName) ? "3D model" : FileName)
+            </span>
+            <div class="lemonade-3d-viewer-actions">
+                @if (!string.IsNullOrWhiteSpace(_url))
+                {
+                    <a class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
+                       href="@_url" download="@DownloadName" title="Download 3D model">
+                        <i class="bi bi-download"></i> Download
+                    </a>
+                }
+            </div>
+        </div>
+
+        @if (_supported && !string.IsNullOrWhiteSpace(_url))
+        {
+            <model-viewer src="@_url"
+                          alt="@(string.IsNullOrWhiteSpace(FileName) ? "Generated 3D model" : FileName)"
+                          camera-controls
+                          auto-rotate
+                          touch-action="pan-y"
+                          interaction-prompt="auto"
+                          environment-image="neutral"
+                          shadow-intensity="1"
+                          exposure="1"
+                          style="width:100%;height:@(Height)px;background:var(--cf-bg-subtle);border-radius:8px;">
+            </model-viewer>
+            <div class="lemonade-3d-viewer-hint">Drag to orbit · scroll to zoom</div>
+        }
+        else if (_supported)
+        {
+            <div class="lemonade-3d-viewer-empty" role="status">Preparing 3D preview…</div>
+        }
+        else
+        {
+            <div class="lemonade-3d-viewer-empty" role="status">
+                3D preview is not available in this browser. Use Download to open the GLB in a 3D viewer.
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Base64 { get; set; }
+    [Parameter] public string? ContentType { get; set; }
+    [Parameter] public string? FileName { get; set; }
+    [Parameter] public int Height { get; set; } = 320;
+
+    private string? _url;
+    private bool _supported;
+    private string? _renderedFor;
+    private bool _jsFailed;
+
+    private string DownloadName =>
+        string.IsNullOrWhiteSpace(FileName)
+            ? "lemonade-model." + Extension
+            : FileName!;
+
+    private string Extension =>
+        (ContentType ?? "").Contains("stl", StringComparison.OrdinalIgnoreCase) ? "stl"
+        : (ContentType ?? "").Contains("obj", StringComparison.OrdinalIgnoreCase) ? "obj"
+        : "glb";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = (Base64?.Length ?? 0) + "|" + (ContentType ?? "") + "|" + (FileName ?? "");
+        if (string.IsNullOrWhiteSpace(Base64) || _renderedFor == key || _jsFailed)
+            return;
+
+        _renderedFor = key;
+
+        try
+        {
+            // Load model-viewer lazily the first time a 3D result is shown.
+            _supported = await JS.InvokeAsync<bool>("wizionicModelViewer.ensureLoaded");
+
+            await RevokeAsync();
+            _url = await JS.InvokeAsync<string?>("wizionicModelViewer.createUrl", Base64, ContentType ?? "model/gltf-binary");
+            StateHasChanged();
+        }
+        catch
+        {
+            _jsFailed = true;
+        }
+    }
+
+    private async Task RevokeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_url))
+            return;
+        try { await JS.InvokeVoidAsync("wizionicModelViewer.revoke", _url); }
+        catch { /* ignore */ }
+        _url = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await RevokeAsync();
+    }
+}

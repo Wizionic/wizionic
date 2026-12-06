@@ -78,6 +78,13 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
             DisplayName = "Nemotron 3 Nano 4B",
             Description = "Larger NVIDIA Nano GGUF.",
             Larger = true
+        },
+        new()
+        {
+            Id = "TRELLIS-3D",
+            DisplayName = "TRELLIS 3D",
+            Description = "Image → textured 3D mesh (GLB). Large; GPU reconstruction.",
+            Larger = true
         }
     ];
 

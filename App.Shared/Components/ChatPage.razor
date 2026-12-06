@@ -35,6 +35,7 @@
 @inject IToolExecutionTrace ToolTrace
 @inject ILemonadeImageService LemonadeImages
 @inject ILemonadeSpeechService LemonadeSpeech
+@inject ILemonade3DService Lemonade3D
 @inject ICloudImageService CloudImages
 @inject ICloudSpeechService CloudSpeech
 @inject INoteStore NoteStore
@@ -241,7 +242,10 @@
                                         @foreach (var att in msg.Attachments)
                                         {
                                             var botThumb = AttachmentDataUrl(att);
-                                            <div style="max-width:min(320px,100%); border:1px solid var(--cf-border); border-radius:8px; overflow:hidden; background:var(--cf-bg-subtle);">
+                                            var is3DAttachment = att.ContentType != null
+                                                && att.ContentType.Contains("gltf", StringComparison.OrdinalIgnoreCase);
+                                            var attachmentMaxWidth = is3DAttachment ? "min(560px,100%)" : "min(320px,100%)";
+                                            <div style="max-width:@attachmentMaxWidth; border:1px solid var(--cf-border); border-radius:8px; overflow:hidden; background:var(--cf-bg-subtle);">
                                                 @if (botThumb != null)
                                                 {
                                                     <img src="@botThumb" alt="@att.Name"
@@ -261,6 +265,24 @@
                                                                 title="Save to Gallery" @onclick="() => OpenSaveToGallery(att)" @onclick:stopPropagation>
                                                             <i class="bi bi-images"></i> Save to Gallery
                                                         </button>
+                                                        @if (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
+                                                        {
+                                                            <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
+                                                                    title="Reconstruct a 3D model from this image with Lemonade"
+                                                                    @onclick="() => Open3DFromImage(att)" @onclick:stopPropagation>
+                                                                <i class="bi bi-box"></i> Make 3D
+                                                            </button>
+                                                        }
+                                                    </div>
+                                                }
+                                                else if (att.ContentType != null &&
+                                                         att.ContentType.Contains("gltf", StringComparison.OrdinalIgnoreCase))
+                                                {
+                                                    <div style="padding:6px; min-width:260px;">
+                                                        <Lemonade3DViewer Base64="@att.DataBase64"
+                                                                          ContentType="@att.ContentType"
+                                                                          FileName="@att.Name"
+                                                                          Height="300" />
                                                     </div>
                                                 }
                                                 else if (att.ContentType != null && att.ContentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase))
@@ -950,6 +972,14 @@
                     @onclick="OpenSaveToGalleryFromPreview">
                 <i class="bi bi-images"></i> Save to Gallery
             </button>
+            @if ((Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
+                 && !string.IsNullOrWhiteSpace(imagePreviewBase64))
+            {
+                <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);"
+                        @onclick="Open3DFromPreview">
+                    <i class="bi bi-box"></i> Make 3D
+                </button>
+            }
             <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);" @onclick="() => imagePreviewUrl = null">Close</button>
         </div>
         @if (!string.IsNullOrEmpty(imageActionFeedback))
@@ -1111,6 +1141,12 @@
         </div>
 }
 
+<Lemonade3DDialog @bind-IsVisible="show3DDialog"
+                  SourceBase64="threeDSourceBase64"
+                  SourceContentType="threeDSourceContentType"
+                  SourceName="threeDSourceName"
+                  OnAddToChat="On3DAddedToChat" />
+
 @code {
     string currentUser = "LocalUser";
     string selectedModel = ""; // will be set to a valid model from the current list in OnInitializedAsync
@@ -1141,6 +1177,12 @@
     string saveToGalleryNewTitle = "";
     Attachment? saveToGalleryAttachment;
     List<LocalAlbum> saveToGalleryAlbums = new();
+
+    // Make it 3D (Lemonade image → GLB)
+    bool show3DDialog;
+    string? threeDSourceBase64;
+    string? threeDSourceContentType;
+    string? threeDSourceName;
 
     string? imagePreviewUrl;
     string? imagePreviewName;
@@ -4213,6 +4255,70 @@
         imagePreviewBase64 = base64;
         imagePreviewContentType = contentType ?? "image/png";
         imageActionFeedback = null;
+    }
+
+    void Open3DFromImage(Attachment att)
+    {
+        if (string.IsNullOrWhiteSpace(att.DataBase64))
+            return;
+
+        threeDSourceBase64 = att.DataBase64;
+        threeDSourceContentType = string.IsNullOrWhiteSpace(att.ContentType) ? "image/png" : att.ContentType;
+        threeDSourceName = att.Name;
+        show3DDialog = true;
+    }
+
+    void Open3DFromPreview()
+    {
+        if (string.IsNullOrWhiteSpace(imagePreviewBase64))
+            return;
+
+        threeDSourceBase64 = imagePreviewBase64;
+        threeDSourceContentType = string.IsNullOrWhiteSpace(imagePreviewContentType)
+            ? "image/png"
+            : imagePreviewContentType;
+        threeDSourceName = imagePreviewName;
+        imagePreviewUrl = null;
+        show3DDialog = true;
+    }
+
+    async Task On3DAddedToChat(Lemonade3DResult result)
+    {
+        if (!result.Success || result.Bytes is not { Length: > 0 })
+            return;
+
+        if (string.IsNullOrEmpty(activeConvoId))
+        {
+            activeConvoId = Guid.NewGuid().ToString();
+            await ConversationStore.SetLastConvoIdAsync(activeConvoId);
+        }
+
+        var now = DateTime.UtcNow;
+        var extension = string.IsNullOrWhiteSpace(result.Extension) ? "glb" : result.Extension;
+        var name = $"lemonade-3d-{now:yyyyMMdd-HHmmss}.{extension}";
+        var contentType = string.IsNullOrWhiteSpace(result.ContentType)
+            ? "model/gltf-binary"
+            : result.ContentType;
+        var attachment = new Attachment(
+            name,
+            contentType,
+            Convert.ToBase64String(result.Bytes),
+            result.Bytes.LongLength);
+
+        messages.Add(new ChatMessage(
+            Role: "assistant",
+            Content: $"3D model generated with {result.Model ?? "Lemonade"}. Drag to orbit; download the GLB to open it in a 3D viewer.",
+            ModelUsed: result.Model,
+            Timestamp: now,
+            Attachments: new List<Attachment> { attachment },
+            ToolTrace: "🍋 lemonade_3d_generate",
+            ItemId: Guid.NewGuid().ToString("N"),
+            ModifiedAt: now));
+
+        RequestScrollToBottom();
+        messages[^1] = await SaveProjectOutputs(messages[^1]);
+        await SaveCurrentConvo();
+        StateHasChanged();
     }
 
     static string LibraryKey(Attachment att) => att.Name + "|" + att.Size;

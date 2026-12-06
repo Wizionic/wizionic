@@ -149,11 +149,17 @@ public static class LemonadeModelCatalogResolver
         bool isEdit = has("edit");
         bool isTts = has("tts") || recipe.Equals("kokoro", StringComparison.OrdinalIgnoreCase);
         bool isTranscription = has("transcription") || recipe.Equals("whispercpp", StringComparison.OrdinalIgnoreCase);
+        bool isAudioGeneration = has("audio-generation");
+        bool is3D = has("3d") || recipe.Equals("trellis", StringComparison.OrdinalIgnoreCase)
+                    || recipe.Equals("thenoise", StringComparison.OrdinalIgnoreCase);
+        bool isVideo = has("video");
+        bool supportsImageToVideo = has("image-to-video");
         bool isEmbeddings = has("embeddings");
         bool isReranking = has("reranking");
         bool isVision = has("vision");
 
-        bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isEmbeddings || isReranking;
+        bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isAudioGeneration
+                              || is3D || isVideo || isEmbeddings || isReranking;
 
         // Chat LLMs and omni collections support tools by default; pure modality models do not.
         bool supportsTools = !isModalityOnly || isOmni;
@@ -204,6 +210,10 @@ public static class LemonadeModelCatalogResolver
             IsEdit = isEdit || componentHas(c => c.IsEdit),
             IsTts = isTts || componentHas(c => c.IsTts),
             IsTranscription = isTranscription || componentHas(c => c.IsTranscription),
+            IsAudioGeneration = isAudioGeneration,
+            Is3D = is3D,
+            IsVideo = isVideo,
+            SupportsImageToVideo = supportsImageToVideo,
             IsEmbeddings = isEmbeddings,
             IsReranking = isReranking,
             IsOmniCollection = isOmni,
@@ -235,7 +245,8 @@ public static class LemonadeModelCatalogResolver
         bool isTranscription = has("transcription") || recipe.Equals("whispercpp", StringComparison.OrdinalIgnoreCase);
         bool isEmbeddings = has("embeddings");
         bool isReranking = has("reranking");
-        bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isEmbeddings || isReranking;
+        bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isEmbeddings || isReranking
+                              || has("audio-generation") || has("3d") || has("video");
 
         var defaults = ResolveImageDefaults(model.Id ?? "", model.ImageDefaults, isImage || isEdit);
 
@@ -352,6 +363,10 @@ public static class LemonadeModelCatalogResolver
             IsEdit = discovered.IsEdit,
             IsTts = discovered.IsTts,
             IsTranscription = discovered.IsTranscription,
+            IsAudioGeneration = discovered.IsAudioGeneration,
+            Is3D = discovered.Is3D,
+            IsVideo = discovered.IsVideo,
+            SupportsImageToVideo = discovered.SupportsImageToVideo,
             IsEmbeddings = discovered.IsEmbeddings,
             IsReranking = discovered.IsReranking,
             IsOmniCollection = discovered.IsOmniCollection,

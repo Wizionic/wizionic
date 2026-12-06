@@ -44,6 +44,8 @@ If you selected a **cloud chat** model (e.g. Grok 4.6) and asked it to draw some
 
 A **direct** image (palette, or Send with an image model selected) never goes through that tool loop. The collapse then shows a single provenance line, for example `🎨 Image generate · xAI · grok-imagine-image`. Gallery `save_to_gallery` after that is a later chat turn.
 
+Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. The GLB opens in an interactive viewer; download it or add it back to the chat. See [Lemonade](/help/lemonade).
+
 ## PDF documents
 
 Ask for a PDF — "make a PDF report about…", "turn this into a PDF", "export this note as PDF" — and a tool-capable model calls `generate_pdf`. The PDF is rendered **on your device** and appears under the reply as a card with a **Download** button. Click **Save to Documents** to keep it in the device-local [Documents](/documents) library (or ask the model to save it). Headings, lists, bold/italic, code blocks, quotes, and links are supported; tables and images are not rendered yet. The file is stored encrypted with the conversation like any attachment.

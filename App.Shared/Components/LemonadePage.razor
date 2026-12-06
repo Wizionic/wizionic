@@ -498,6 +498,9 @@
         if (m.IsEdit) yield return "Edit";
         if (m.IsTts) yield return "TTS";
         if (m.IsTranscription) yield return "STT";
+        if (m.IsAudioGeneration) yield return "Audio";
+        if (m.Is3D) yield return "3D";
+        if (m.IsVideo) yield return "Video";
         if (m.IsEmbeddings) yield return "Embed";
         if (m.IsReranking) yield return "Rerank";
     }

@@ -1,0 +1,400 @@
+@using System.Diagnostics
+@using App.Core.Lemonade
+@using App.Core.Storage
+@inject ILemonade3DService ThreeD
+@inject IKeyStore KeyStore
+@inject HttpClient Http
+
+@if (IsVisible)
+{
+    <div class="newnote-overlay" @onclick="Close">
+        <div class="newnote-modal" @onclick:stopPropagation
+             role="dialog" aria-modal="true" aria-labelledby="lemonade-3d-title"
+             style="max-width:780px;width:calc(100vw - 2rem);max-height:90vh;overflow:auto;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+                <div style="min-width:0;">
+                    <h4 id="lemonade-3d-title" style="margin:0 0 4px 0;font-size:1.1rem;">
+                        <i class="bi bi-box" aria-hidden="true"></i> Make it 3D
+                    </h4>
+                    <p style="margin:0;font-size:0.85rem;color:var(--color-text-muted);">
+                        Reconstruct a mesh from @(string.IsNullOrWhiteSpace(SourceName) ? "this image" : SourceName).
+                        Lemonade runs locally and may take a few minutes.
+                    </p>
+                </div>
+                <button type="button" class="btn btn-link-style" @onclick="Close" title="Close" aria-label="Close">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <div style="display:flex;gap:0.85rem;flex-wrap:wrap;margin-top:0.85rem;align-items:flex-start;">
+                <div style="flex:0 0 auto;">
+                    @if (!string.IsNullOrWhiteSpace(SourceBase64))
+                    {
+                        <img src="@SourceDataUrl" alt="3D source"
+                             style="width:150px;height:150px;object-fit:contain;border:1px solid var(--cf-border);border-radius:8px;background:var(--cf-bg-subtle);" />
+                    }
+                </div>
+                <div style="flex:1 1 280px;min-width:240px;display:flex;flex-direction:column;gap:0.5rem;">
+                    <label style="font-size:0.8rem;margin:0;">
+                        Model
+                        <select class="form-control" @bind="_selectedModel" disabled="@(_busy || _refreshingModels)" style="margin-top:2px;">
+                            @foreach (var model in _models)
+                            {
+                                <option value="@model.Name">@(string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label)</option>
+                            }
+                        </select>
+                    </label>
+                    <div style="font-size:0.75rem;color:var(--color-text-muted);margin-top:-0.25rem;">
+                        @if (_refreshingModels)
+                        {
+                            <span role="status">Refreshing Lemonade models…</span>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-link-style" style="padding:0;font-size:0.75rem;"
+                                    @onclick="RefreshModelsAsync" disabled="@_busy">
+                                Refresh models
+                            </button>
+                        }
+                    </div>
+
+                    @if (string.IsNullOrWhiteSpace(_selectedModel))
+                    {
+                        <div class="cf-info-box" style="font-size:0.82rem;">
+                            No 3D model is available. In Lemonade, install a model labeled <strong>3D</strong>
+                            (for example TRELLIS-3D), then refresh models on the
+                            <a href="/lemonade">Lemonade page</a>.
+                        </div>
+                    }
+
+                    <details style="font-size:0.82rem;">
+                        <summary style="cursor:pointer;color:var(--color-text-muted);">Advanced options</summary>
+                        <div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin-top:0.5rem;">
+                            @if (IsTrellis)
+                            {
+                                <label style="flex:1 1 130px;">
+                                    Resolution
+                                    <select class="form-control" @bind="_resolution" disabled="@_busy">
+                                        <option value="512">512</option>
+                                        <option value="1024">1024</option>
+                                        <option value="1536">1536 (slow)</option>
+                                    </select>
+                                </label>
+                                <label style="flex:1 1 130px;">
+                                    Background
+                                    <select class="form-control" @bind="_bgRemoval" disabled="@_busy">
+                                        <option value="auto">Model default</option>
+                                        <option value="threshold">Threshold</option>
+                                        <option value="birefnet">BiRefNet (photos)</option>
+                                    </select>
+                                </label>
+                                <label style="flex:1 1 130px;">
+                                    UV atlas
+                                    <select class="form-control" @bind="_uv" disabled="@_busy">
+                                        <option value="auto">Model default</option>
+                                        <option value="xatlas">xatlas (quality)</option>
+                                        <option value="box">box (fast)</option>
+                                    </select>
+                                </label>
+                            }
+                            else if (IsTheNoise)
+                            {
+                                <label style="flex:1 1 130px;">
+                                    Octree
+                                    <select class="form-control" @bind="_octree" disabled="@_busy">
+                                        <option value="96">96</option>
+                                        <option value="192">192</option>
+                                        <option value="384">384</option>
+                                        <option value="768">768 (slow)</option>
+                                    </select>
+                                </label>
+                                <label style="flex:1 1 130px;">
+                                    Triangles
+                                    <select class="form-control" @bind="_triangles" disabled="@_busy">
+                                        <option value="0.05">5% (smaller)</option>
+                                        <option value="0.25">25%</option>
+                                        <option value="1">100% (raw)</option>
+                                    </select>
+                                </label>
+                            }
+                            <label style="flex:1 1 110px;">
+                                Seed
+                                <input type="number" class="form-control" @bind="_seedText" disabled="@_busy" placeholder="random" />
+                            </label>
+                        </div>
+                    </details>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="setup-msg is-err" style="margin-top:0.75rem;white-space:pre-wrap;">@_error</div>
+            }
+
+            @if (_busy)
+            {
+                <div class="setup-progress" aria-live="polite" style="margin-top:0.85rem;">
+                    <div>@_progressText</div>
+                    <div style="font-size:0.75em;color:var(--color-text-muted);margin-top:2px;">
+                        Elapsed @_elapsed.ToString(@"m\:ss") — 3D reconstruction runs on the GPU.
+                    </div>
+                    <div class="setup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+                        <div class="setup-progress-bar is-indeterminate"></div>
+                    </div>
+                </div>
+            }
+
+            @if (_result is { Success: true })
+            {
+                <div style="margin-top:0.85rem;">
+                    <Lemonade3DViewer Base64="@_resultBase64"
+                                      ContentType="@_result.ContentType"
+                                      FileName="@ResultFileName"
+                                      Height="340" />
+                </div>
+            }
+
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:1rem;">
+                @if (_result is { Success: true })
+                {
+                    @if (OnAddToChat.HasDelegate)
+                    {
+                        <button type="button" class="btn btn-primary" @onclick="AddToChat">
+                            <i class="bi bi-chat-left-text"></i> Add to chat
+                        </button>
+                    }
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Close</button>
+                }
+                else if (_busy)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Cancel</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
+                    <button type="button" class="btn btn-primary"
+                            @onclick="Generate"
+                            disabled="@(string.IsNullOrWhiteSpace(SourceBase64) || string.IsNullOrWhiteSpace(_selectedModel) || _refreshingModels)">
+                        <i class="bi bi-box"></i> Generate 3D
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
+    [Parameter] public string? SourceBase64 { get; set; }
+    [Parameter] public string? SourceContentType { get; set; }
+    [Parameter] public string? SourceName { get; set; }
+    [Parameter] public EventCallback<Lemonade3DResult> OnAddToChat { get; set; }
+
+    private readonly List<LemonadeModelSettings> _models = new();
+    private string? _selectedModel;
+    private int _resolution = 512;
+    private string _bgRemoval = "auto";
+    private string _uv = "auto";
+    private int _octree = 384;
+    private double _triangles = 0.05;
+    private string _seedText = "";
+    private bool _busy;
+    private bool _refreshingModels;
+    private string? _error;
+    private string? _progressText;
+    private Lemonade3DResult? _result;
+    private string? _resultBase64;
+    private CancellationTokenSource? _cts;
+    private readonly Stopwatch _stopwatch = new();
+    private TimeSpan _elapsed => _stopwatch.Elapsed;
+    private bool _wasVisible;
+    private bool _tickerRunning;
+
+    private string SourceDataUrl =>
+        string.IsNullOrWhiteSpace(SourceBase64)
+            ? ""
+            : $"data:{(string.IsNullOrWhiteSpace(SourceContentType) ? "image/png" : SourceContentType)};base64,{SourceBase64}";
+
+    private LemonadeModelSettings? SelectedSettings =>
+        _models.FirstOrDefault(m => m.Name.Equals(_selectedModel, StringComparison.OrdinalIgnoreCase));
+
+    private bool IsTrellis =>
+        (SelectedSettings?.Recipe ?? "").Contains("trellis", StringComparison.OrdinalIgnoreCase)
+        || (_selectedModel ?? "").Contains("trellis", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsTheNoise =>
+        (SelectedSettings?.Recipe ?? "").Contains("thenoise", StringComparison.OrdinalIgnoreCase)
+        || (_selectedModel ?? "").Contains("thenoise", StringComparison.OrdinalIgnoreCase)
+        || (_selectedModel ?? "").Contains("hunyuan", StringComparison.OrdinalIgnoreCase);
+
+    private string ResultFileName =>
+        "lemonade-3d-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "." + (_result?.Extension ?? "glb");
+
+    protected override void OnParametersSet()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _result = null;
+            _resultBase64 = null;
+            _error = null;
+            _progressText = null;
+            _busy = false;
+            _seedText = "";
+            LoadModelsFromKeyStore();
+            _ = RefreshModelsAsync();
+        }
+
+        _wasVisible = IsVisible;
+    }
+
+    private void LoadModelsFromKeyStore()
+    {
+        var previous = _selectedModel;
+        _models.Clear();
+        _models.AddRange(KeyStore.LemonadeModelSettingsList
+            .Where(m => m.Is3D)
+            .OrderBy(m => m.Label ?? m.Name, StringComparer.OrdinalIgnoreCase));
+
+        _selectedModel = _models.Any(m => m.Name.Equals(previous, StringComparison.OrdinalIgnoreCase))
+            ? previous
+            : _models.FirstOrDefault()?.Name;
+    }
+
+    private async Task RefreshModelsAsync()
+    {
+        if (_refreshingModels)
+            return;
+
+        _refreshingModels = true;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await KeyStore.RefreshLemonadeModelsFromServerAsync(
+                Http, KeyStore.LemonadeBaseUrl, KeyStore.LemonadeApiKey, cts.Token);
+        }
+        catch
+        {
+            // Keep the local list; the server may be offline. The no-model message explains the next step.
+        }
+        finally
+        {
+            LoadModelsFromKeyStore();
+            _refreshingModels = false;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Generate()
+    {
+        if (string.IsNullOrWhiteSpace(SourceBase64) || string.IsNullOrWhiteSpace(_selectedModel))
+            return;
+
+        _busy = true;
+        _error = null;
+        _result = null;
+        _resultBase64 = null;
+        _progressText = "Generating 3D model…";
+        _stopwatch.Restart();
+        StartTicker();
+        _cts = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+        StateHasChanged();
+
+        try
+        {
+            var request = new Lemonade3DRequest(
+                ImageBase64: SourceBase64,
+                Model: _selectedModel,
+                Resolution: IsTrellis ? _resolution : null,
+                BgRemoval: IsTrellis ? _bgRemoval : null,
+                Uv: IsTrellis ? _uv : null,
+                OctreeResolution: IsTheNoise ? _octree : null,
+                Triangles: IsTheNoise ? _triangles : null,
+                Seed: long.TryParse(_seedText, out var seed) ? seed : null,
+                OutputFormat: "glb");
+
+            var progress = new Progress<string>(message =>
+            {
+                _progressText = message;
+                _ = InvokeAsync(StateHasChanged);
+            });
+
+            var result = await ThreeD.GenerateAsync(request, progress, _cts.Token);
+            if (!result.Success || result.Bytes is not { Length: > 0 })
+            {
+                _error = result.Error ?? "3D generation failed.";
+                return;
+            }
+
+            _result = result;
+            _resultBase64 = result.ToBase64();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _stopwatch.Stop();
+            _cts?.Dispose();
+            _cts = null;
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void StartTicker()
+    {
+        if (_tickerRunning)
+            return;
+        _tickerRunning = true;
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        try
+        {
+            while (_busy)
+            {
+                await Task.Delay(1000);
+                if (!_busy)
+                    break;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch
+        {
+            // component disposed
+        }
+        finally
+        {
+            _tickerRunning = false;
+        }
+    }
+
+    private void Cancel() => _cts?.Cancel();
+
+    private async Task AddToChat()
+    {
+        if (_result is { Success: true })
+            await OnAddToChat.InvokeAsync(_result);
+        await CloseAsync();
+    }
+
+    private async Task Close()
+    {
+        if (_busy)
+            _cts?.Cancel();
+        await CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _stopwatch.Stop();
+        _busy = false;
+        _wasVisible = false;
+        await IsVisibleChanged.InvokeAsync(false);
+    }
+}

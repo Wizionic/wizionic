@@ -9097,6 +9097,57 @@ body.note-list-reordering {
     max-width: 52rem;
 }
 
+/* Lemonade "Make it 3D" viewer */
+.lemonade-3d-viewer {
+    border: 1px solid var(--cf-border, #e5e5e5);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--cf-bg-subtle);
+    max-width: 100%;
+}
+
+.lemonade-3d-viewer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--cf-border, #e5e5e5);
+    background: var(--cf-bg, #fff);
+}
+
+.lemonade-3d-viewer-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.lemonade-3d-viewer-actions {
+    display: flex;
+    gap: 0.25rem;
+    flex-shrink: 0;
+}
+
+.lemonade-3d-viewer-hint {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.72rem;
+    color: var(--color-text-muted, #666);
+    border-top: 1px solid var(--cf-border, #e5e5e5);
+}
+
+.lemonade-3d-viewer-empty {
+    padding: 1.5rem 1rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--color-text-muted, #666);
+}
+
 .lemonade-page-split,
 .embed-split-body {
     display: flex;
