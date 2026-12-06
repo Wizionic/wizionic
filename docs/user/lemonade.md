@@ -35,7 +35,7 @@ Click the pencil on a model to edit it:
 
 - **Chat** — show the model in the Chat picker.
 - **Vision / Tools** — chat capabilities.
-- **Image / Edit / TTS / STT / Audio** — modality roles. A model can have several roles at once.
+- **Image / Edit / 3D / Audio / Video / TTS / STT** — modality roles. A model can have several roles at once.
 - **Omni bundle** — an Omni collection lists its planner, image, ASR, and TTS components. Speech output points at `kokoro-v1`, speech input at `Whisper-Tiny`, and image generation at the image component.
 
 Omni runs Lemonade's server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled when Omni is the chat model, raw or inside a profile. Use a regular chat model for app tools; Omni can still generate images and speak on its own.
@@ -55,6 +55,12 @@ When Lemonade has a model labeled **Audio** (for example ACE-Step-Music for musi
 The clip appears in chat with an inline player and a download button, and is saved automatically to **Gallery → Audio**. Music defaults to 30 seconds and caps at 180; sound effects default to 5 seconds and cap at 30. Generation runs on the GPU; vocal tracks take longer than instrumentals. Audio is its own **Lemonade audio** toggle under **Tools → Built-in**, and a skill can list `LemonadeAudio`, `lemonade_generate_music`, or `lemonade_generate_sound_effect` in `allowed-tools`. The active model profile can pin a **Music** model and a **Sound effects** model; empty slots auto-pick the best installed audio model.
 
 These tools generate new audio. “Play music” or “turn the music down” stays a Home Assistant media command.
+
+## Video
+
+When Lemonade has a model labeled **Video** (for example Wan2.1-T2V or an image-to-video model), chat can generate a short clip. Ask for a video — “make a 5-second video of a cat walking through tall grass” — for text-to-video. Ask to animate an image — “animate this image” or “turn this into a video” — and the tool uses the latest chat image when the model supports image-to-video. The clip appears in chat with an inline player and a download button, and is saved automatically to **Gallery → Videos**.
+
+Video generation runs as a Lemonade job and can take minutes; it is GPU-heavy. The active model profile can pin a **Video** model; an empty slot uses the first installed video model. A video request is routed to the video tool, not image generation or playback.
 
 ## Make it 3D
 

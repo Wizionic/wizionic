@@ -115,6 +115,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
         // 3D reconstruction must win over image generation: "make this image 3D"
         // otherwise looks like an image intent and routes to Cloud/Lemonade image tools.
         var audioIntent = MessageSuggestsAudioTools(message);
+        var videoIntent = MessageSuggestsVideoTools(message);
         var threeDIntent = MessageSuggests3DTools(message);
         if (threeDIntent)
         {
@@ -122,6 +123,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             if (Has("Gallery")) modules.Add("Gallery");
             if (Has("Native")) modules.Add("Native");
             if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+            if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
             // "create an image and make it 3D" also needs the image module for the source.
             if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
                 modules.Add("Gallery");
@@ -159,6 +161,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                     if (Has("Gallery")) modules.Add("Gallery");
                 }
                 if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+                if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
 
                 return RequestRoute.WithModules(
                     modules,
@@ -177,6 +180,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 if (MessageSuggestsNativeUtility(message, HasNative))
                     modules.Add("Native");
                 if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+                if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
                 return RequestRoute.WithModules(
                     modules,
                     "Home Assistant device intent",
@@ -197,6 +201,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 if (MessageSuggestsNativeUtility(message, HasNative))
                     modules.Add("Native");
                 if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+                if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
                 return RequestRoute.WithModules(
                     modules,
                     "Home Assistant follow-up (active session)",
@@ -204,6 +209,23 @@ public sealed class ContextualRequestRouter : IRequestRouter
                     includeMcp: MessageSuggestsConnectorTools(message),
                     source: "Rules");
             }
+        }
+
+        // Video generation is distinct from playback; “animate this image” uses the latest image.
+        if (videoIntent)
+        {
+            var modules = new List<string> { "LemonadeVideo" };
+            if (Has("Gallery")) modules.Add("Gallery");
+            if (Has("Native")) modules.Add("Native");
+            if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+            if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
+                modules.Add("Gallery");
+            return Has("LemonadeVideo")
+                ? RequestRoute.WithModules(modules, "video intent", source: "Rules")
+                : RequestRoute.WithModules(
+                    modules.Where(m => !m.Equals("LemonadeVideo", StringComparison.OrdinalIgnoreCase)),
+                    "video intent (no video model installed)",
+                    source: "Rules");
         }
 
         // Audio generation is distinct from HA playback (“make a song” vs “play music”).
@@ -673,6 +695,60 @@ public sealed class ContextualRequestRouter : IRequestRouter
     }
 
     /// <summary>
+    /// User wants a new video/animation generated ("make a video", "animate this image").
+    /// Plain playback and “video game/call” talk stay out.
+    /// </summary>
+    public static bool MessageSuggestsVideoTools(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant().Trim();
+
+        if (m.Contains("video game") || m.Contains("video call") || m.Contains("video player")
+            || m.Contains("video quality") || m.Contains("video settings") || m.Contains("video editing"))
+            return false;
+
+        if (MessageSuggestsImageToVideo(m))
+            return true;
+
+        if (m.StartsWith("video of ") || m.Contains(" video of ")
+            || m.StartsWith("clip of ") || m.Contains(" clip of "))
+            return true;
+
+        var target = @"(?:video|clip|movie|animation)";
+        var verb = @"(?:make|create|generate|produce|render)";
+        return Regex.IsMatch(m, $@"\b{verb}\b(?:\s+\w+){{0,3}}\s+{target}\b");
+    }
+
+    /// <summary>Strong language for animating an existing image rather than text-to-video.</summary>
+    public static bool MessageSuggestsImageToVideo(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant();
+        return m.Contains("image to video") || m.Contains("image-to-video") || m.Contains("i2v")
+               || m.Contains("animate this image") || m.Contains("animate the image")
+               || m.Contains("animate that image") || m.Contains("animate this picture")
+               || m.Contains("animate the picture") || m.Contains("animate this photo")
+               || m.Contains("animate the photo") || m.Contains("animate it")
+               || m.Contains("animate the latest image") || m.Contains("animate the attached image")
+               || m.Contains("make this image move") || m.Contains("make the image move")
+               || m.Contains("make it move") || m.Contains("make this move")
+               || m.Contains("bring this image to life") || m.Contains("bring the image to life")
+               || m.Contains("this image into a video") || m.Contains("the image into a video")
+               || m.Contains("this image into a clip") || m.Contains("the image into a clip")
+               || m.Contains("latest image into a video") || m.Contains("latest image into a clip")
+               || m.Contains("from this image") || m.Contains("from the image")
+               || m.Contains("from this photo") || m.Contains("from the photo")
+               || m.Contains("from this picture") || m.Contains("from the picture")
+               || m.Contains("use this image") || m.Contains("use the image")
+               || m.Contains("use this photo") || m.Contains("use this picture")
+               || m.Contains("into a video") || m.Contains("into a clip");
+    }
+
+    /// <summary>
     /// User wants a PDF document created/exported ("make a PDF", "export as pdf", ".pdf").
     /// </summary>
     public static bool MessageSuggestsPdfTools(string message)
@@ -896,7 +972,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (MessageSuggestsNotesTools(m) || MessageSuggestsCalendarTools(m) ||
             MessageSuggestsGalleryTools(m) || MessageSuggestsPdfTools(m) ||
             MessageSuggestsImageTools(m) || MessageSuggests3DTools(m) || MessageSuggestsAudioTools(m) ||
-            MessageSuggestsUtilityTools(m) ||
+            MessageSuggestsVideoTools(m) || MessageSuggestsUtilityTools(m) ||
             MessageSuggestsConnectorTools(m))
             return false;
 

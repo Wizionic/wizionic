@@ -136,6 +136,14 @@
                                 <div class="gallery-lightbox-audio-name">@current?.Name</div>
                             </div>
                         }
+                        else if (current?.ContentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true
+                                 && !string.IsNullOrEmpty(lightboxBlobUrl))
+                        {
+                            <div class="gallery-lightbox-video">
+                                <video controls playsinline preload="metadata" src="@lightboxBlobUrl"></video>
+                                <div class="gallery-lightbox-audio-name">@current?.Name</div>
+                            </div>
+                        }
                         else if (!string.IsNullOrEmpty(lightboxBlobUrl))
                         {
                             <img src="@lightboxBlobUrl" alt="@(current?.Name ?? "Photo")" />
@@ -181,6 +189,10 @@
                                 {
                                     <text>No audio yet. Ask Chat to generate music or a sound effect.</text>
                                 }
+                                else if (string.Equals(activeAlbumId, LemonadeVideoCreationDefaults.AlbumId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <text>No videos yet. Ask Chat to generate a video or animate an image.</text>
+                                }
                                 else
                                 {
                                     <text>No images yet. Tap + to upload or add from chat.</text>
@@ -194,17 +206,19 @@
                             @foreach (var img in LiveImages)
                             {
                                 var captured = img;
+                                var capturedIsVideo = IsVideoAsset(captured);
+                                var capturedIsAudio = IsAudioAsset(captured);
                                 var aspect = captured.Width is > 0 && captured.Height is > 0
                                     ? $"aspect-ratio:{captured.Width}/{captured.Height};"
                                     : "";
                                 <div class="gallery-tile" style="@(layoutMode == LayoutMode.Masonry ? aspect : "")" @onclick="() => OpenLightbox(captured.Id)">
-                                    @if (IsAudioAsset(captured))
+                                    @if (capturedIsVideo || capturedIsAudio)
                                     {
-                                        <div class="gallery-tile-audio" title="@captured.Name">
-                                            <i class="bi bi-soundwave" aria-hidden="true"></i>
+                                        <div class="@(capturedIsVideo ? "gallery-tile-video" : "gallery-tile-audio")" title="@captured.Name">
+                                            <i class="bi @(capturedIsVideo ? "bi-camera-video" : "bi-soundwave")" aria-hidden="true"></i>
                                             <span>@captured.Name</span>
                                         </div>
-                                        <span class="gallery-tile-badge" title="Audio clip">Audio</span>
+                                        <span class="gallery-tile-badge" title="@(capturedIsVideo ? "Video clip" : "Audio clip")">@(capturedIsVideo ? "Video" : "Audio")</span>
                                     }
                                     else
                                     {
@@ -315,7 +329,7 @@
 
     @if (openTileMenuId != null)
     {
-        var tileIsNonImage = IsModelAsset(openTileMenuId) || IsAudioAsset(openTileMenuId);
+        var tileIsNonImage = IsModelAsset(openTileMenuId) || IsAudioAsset(openTileMenuId) || IsVideoAsset(openTileMenuId);
         <div class="menu-popup" style="@tilePopupStyle" @onclick:stopPropagation>
             @if (!tileIsNonImage)
             {
@@ -755,6 +769,13 @@
     private bool IsAudioAsset(string? imageId) =>
         !string.IsNullOrEmpty(imageId)
         && currentImages.Any(i => i.Id == imageId && IsAudioAsset(i));
+
+    private static bool IsVideoAsset(GalleryImage image) =>
+        image.ContentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true;
+
+    private bool IsVideoAsset(string? imageId) =>
+        !string.IsNullOrEmpty(imageId)
+        && currentImages.Any(i => i.Id == imageId && IsVideoAsset(i));
 
     private async Task On3DSaved(Lemonade3DCreationResult result)
     {
@@ -1701,7 +1722,7 @@
         sb.Append("<style>body{font-family:system-ui,sans-serif;margin:24px;background:#111;color:#eee}");
         sb.Append("h1,h2{margin:1.2rem 0 0.5rem} .grid{display:flex;flex-wrap:wrap;gap:8px}");
         sb.Append("img{max-width:240px;max-height:240px;object-fit:cover;border-radius:8px}");
-        sb.Append("audio{max-width:240px}</style></head><body>");
+        sb.Append("audio{max-width:240px}video{max-width:240px}</style></head><body>");
         sb.Append("<h1>Gallery Export</h1>");
 
         var any = false;
@@ -1755,7 +1776,7 @@
         sb.Append("<style>body{font-family:system-ui,sans-serif;margin:24px;background:#111;color:#eee}");
         sb.Append("h1{margin:0 0 1rem}.grid{display:flex;flex-wrap:wrap;gap:8px}");
         sb.Append("img{max-width:320px;max-height:320px;object-fit:cover;border-radius:8px}");
-        sb.Append("audio{max-width:320px}</style></head><body>");
+        sb.Append("audio{max-width:320px}video{max-width:320px}</style></head><body>");
         sb.Append("<h1>").Append(EncodeHtml(title)).Append("</h1><div class=\"grid\">");
         foreach (var img in images)
         {
@@ -1775,6 +1796,15 @@
 
     private static void AppendExportItem(StringBuilder sb, GalleryImage image)
     {
+        if (image.ContentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true
+            && !string.IsNullOrEmpty(image.DataBase64))
+        {
+            sb.Append("<video controls playsinline preload=\"metadata\" src=\"data:")
+              .Append(image.ContentType).Append(";base64,").Append(image.DataBase64)
+              .Append("\"></video>");
+            return;
+        }
+
         if (image.ContentType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
             && !string.IsNullOrEmpty(image.DataBase64))
         {

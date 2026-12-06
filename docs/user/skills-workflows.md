@@ -11,7 +11,7 @@ A skill is a short instruction pack (SKILL.md style) plus an allowed tool list. 
 
 Skills are stored on this device. They can sync if you enable the skills category on the Sync page.
 
-The example library includes **Create concept image**, **Make it 3D**, **Make a song**, and **Sound design**. A skill can list `Lemonade3D` / `lemonade_generate_3d` or `LemonadeAudio` / `lemonade_generate_music` / `lemonade_generate_sound_effect` in `allowed-tools`, so image, 3D, audio, Gallery, and Notes steps compose in one skill.
+The example library includes **Create concept image**, **Make it 3D**, **Make a song**, **Sound design**, and **Animate an image**. A skill can list `Lemonade3D` / `lemonade_generate_3d`, `LemonadeAudio` / `lemonade_generate_music` / `lemonade_generate_sound_effect`, or `LemonadeVideo` / `lemonade_generate_video` in `allowed-tools`, so image, 3D, audio, video, Gallery, and Notes steps compose in one skill.
 
 ## Skill versions and self-improvement
 

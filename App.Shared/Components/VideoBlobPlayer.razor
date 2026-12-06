@@ -1,0 +1,82 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<video src="@_url"
+       controls
+       playsinline
+       preload="metadata"
+       style="width:100%;max-width:560px;max-height:360px;border-radius:8px;background:#000;"></video>
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div role="status" style="font-size:0.72em;color:var(--cf-text-muted);">@_error</div>
+}
+
+@code {
+    [Parameter] public string? Base64 { get; set; }
+    [Parameter] public string? ContentType { get; set; }
+
+    private string? _url;
+    private string? _error;
+    private string? _loadedBase64;
+    private string? _loadedContentType;
+    private bool _needsLoad;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_loadedBase64, Base64)
+            && string.Equals(_loadedContentType, ContentType, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _loadedBase64 = Base64;
+        _loadedContentType = ContentType;
+        _needsLoad = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_needsLoad)
+            return;
+
+        _needsLoad = false;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        await RevokeAsync();
+        _error = null;
+
+        if (string.IsNullOrWhiteSpace(Base64))
+            return;
+
+        try
+        {
+            _url = await JS.InvokeAsync<string?>(
+                "galleryObjectUrlFromBase64",
+                Base64,
+                string.IsNullOrWhiteSpace(ContentType) ? "video/webm" : ContentType);
+            if (string.IsNullOrWhiteSpace(_url))
+                _error = "Video preview unavailable.";
+        }
+        catch
+        {
+            _error = "Video preview unavailable.";
+        }
+    }
+
+    private async Task RevokeAsync()
+    {
+        if (string.IsNullOrEmpty(_url))
+            return;
+
+        var old = _url;
+        _url = null;
+        try { await JS.InvokeVoidAsync("galleryRevokeObjectUrl", old); } catch { /* ignore */ }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await RevokeAsync();
+    }
+}

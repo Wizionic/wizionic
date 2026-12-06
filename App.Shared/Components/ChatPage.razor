@@ -258,7 +258,9 @@
                                                 && att.ContentType.Contains("gltf", StringComparison.OrdinalIgnoreCase);
                                             var isAudioAttachment = att.ContentType != null
                                                 && att.ContentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase);
-                                            var attachmentMaxWidth = is3DAttachment
+                                            var isVideoAttachment = att.ContentType != null
+                                                && att.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+                                            var attachmentMaxWidth = is3DAttachment || isVideoAttachment
                                                 ? "min(560px,100%)"
                                                 : isAudioAttachment ? "min(480px,100%)" : "min(320px,100%)";
                                             <div style="max-width:@attachmentMaxWidth; border:1px solid var(--cf-border); border-radius:8px; overflow:hidden; background:var(--cf-bg-subtle);">
@@ -327,6 +329,20 @@
                                                 {
                                                     <div style="padding:6px 8px; font-size:0.8em; min-width:260px; max-width:420px;">
                                                         <AudioBlobPlayer Base64="@att.DataBase64" ContentType="@att.ContentType" />
+                                                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px;">
+                                                            <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cf-text-muted);"
+                                                                  title="@att.Name">@att.Name · @ChatAttachmentClassifier.FormatSize(att.Size)</span>
+                                                            <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
+                                                                    title="Download" @onclick="() => DownloadAttachment(att)" @onclick:stopPropagation>
+                                                                <i class="bi bi-download"></i>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                }
+                                                else if (isVideoAttachment)
+                                                {
+                                                    <div style="padding:6px 8px; font-size:0.8em; min-width:260px; max-width:560px;">
+                                                        <VideoBlobPlayer Base64="@att.DataBase64" ContentType="@att.ContentType" />
                                                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px;">
                                                             <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cf-text-muted);"
                                                                   title="@att.Name">@att.Name · @ChatAttachmentClassifier.FormatSize(att.Size)</span>

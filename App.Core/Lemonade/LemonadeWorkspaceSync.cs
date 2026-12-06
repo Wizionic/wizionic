@@ -26,6 +26,7 @@ public static class LemonadeWorkspaceSync
         p.Model3DId = Keep(p.Model3DId) ?? Qualify(Pick(models, m => m.Is3D));
         p.MusicModelId = Keep(p.MusicModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m)));
         p.SfxModelId = Keep(p.SfxModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m)));
+        p.VideoModelId = Keep(p.VideoModelId) ?? Qualify(Pick(models, m => m.IsVideo));
         p.TtsModelId = Keep(p.TtsModelId) ?? Qualify(Pick(models, m => m.IsTts));
         p.SttModelId = Keep(p.SttModelId) ?? Qualify(Pick(models, m => m.IsTranscription));
         if (string.IsNullOrWhiteSpace(p.Voice) && !string.IsNullOrWhiteSpace(p.TtsModelId))

@@ -81,7 +81,7 @@ ChatCompletionService.CompleteAsync()  (Shared)
         │       ├── Notes / Gallery / Calendar tool modules (local stores)
         │       ├── OAuth OpenAPI connector tools (when installed)
         │       ├── MCP tools from McpToolSource
-        │       └── Lemonade client tools (image/3D/audio/STT/TTS) when configured
+        │       └── Lemonade client tools (image/3D/audio/video/STT/TTS) when configured
         └── ChatModelCatalogService.GetChatClientForModel()
                 ├── ollama/*     → direct to Ollama OpenAI-compat (default :11434/v1)
                 ├── lemonade/*   → direct to Lemonade OpenAI-compat (default :13305/v1)
@@ -196,7 +196,7 @@ Capabilities live on the model, independent of how a profile selects it:
 - `SupportsTools`, `SupportsVision`, `IsImage`, `IsEdit`, `IsTts`, `IsTranscription`, `IsAudioGeneration`, `Is3D`, `IsVideo`, `IsEmbeddings`, `IsReranking`.
 - Lemonade Omni collections store `ImageTargetModel`, `EditTargetModel`, `TtsTargetModel`, and `SttTargetModel`. `LemonadeModelCatalogResolver.ResolveTargetModel` maps the Omni entry to the concrete endpoint model (`kokoro-v1`, `Whisper-Tiny`, the image component).
 - Resolution order for palette/mic/Speak/Read aloud/3D/audio: **profile slot → selected chat model capability (image/edit) → best installed Lemonade model → off**.
-- `ModelProfile.Model3DId`, `MusicModelId`, and `SfxModelId` pin Lemonade media models for the profile. The native image tools resolve the profile Image/Edit slots first, so the composer and chat use the same model.
+- `ModelProfile.Model3DId`, `MusicModelId`, `SfxModelId`, and `VideoModelId` pin Lemonade media models for the profile. The native image tools resolve the profile Image/Edit slots first, so the composer and chat use the same model.
 - Profiles remain useful for pinning a stack across providers; they are no longer the only place a modality can exist.
 
 **Key files:** `LemonadeModelSettings.cs`, `CloudProviderConfig.cs`, `ChatModelInfo.cs`, `LemonadeModelCatalogResolver.cs`, `CloudModelCatalogResolver.cs`, `ChatModelCatalogService.cs`, `ChatPage.razor`, `SettingsPage.razor`, `ChatCompletionService.cs`
@@ -205,7 +205,7 @@ Capabilities live on the model, independent of how a profile selects it:
 
 ---
 
-## Lemonade modalities (image, 3D, audio, speech, Omni)
+## Lemonade modalities (image, 3D, audio, video, speech, Omni)
 
 Beyond chat, Lemonade exposes modality-specific APIs used from `ChatPage` and optional client tools.
 
@@ -236,6 +236,16 @@ Lemonade models labeled `3d` are modality-only (`Is3D`), never chat-eligible. Th
 | **Generate** | `ILemonadeAudioService` / `LemonadeAudioService` | `POST /v1/audio/generations` with `model`, `prompt`, optional `lyrics`/`vocal_language` (ACE-Step), `duration`, `steps`, `cfg` (ThinkSound), `seed`; returns WAV | `lemonade_generate_music` and `lemonade_generate_sound_effect`; inline audio player in chat; Gallery → Audio album |
 
 Models labeled `audio-generation` (`ace-step`, `thinksound`, `openmoss` recipes) are modality-only and never chat-eligible. The tool module picks ACE-Step for music and ThinkSound/OpenMOSS for SFX when both are installed. WAV bytes are buffered as a media **artifact** (never sent back through the model), attached to the chat turn, and auto-saved through `ILemonadeAudioCreationStore` into the **Audio** Gallery album (`ContentType=audio/wav`). Audio generation is synchronous and GPU-heavy; music defaults to 30s (max 180), SFX to 5s (max 30). “Play music” / volume commands stay with Home Assistant.
+
+### Video generation (text & image)
+
+| Capability | Service | API (typical) | UI |
+|------------|---------|---------------|-----|
+| **Job start** | `ILemonadeVideoService` / `LemonadeVideoService` | `POST /v1/videos` with `model`, optional `prompt`, `image` (raw base64), `duration`/`video_frames`, `fps`, `width`/`height`, `steps`, `cfg_scale`, `seed`, `output_format`; returns `202` + job id | `lemonade_generate_video`; text-to-video or image-to-video |
+| **Poll** | Same service | `GET /v1/videos/{id}` (`queued`, `running`, `completed`, `failed`, `canceled`, `paused`) | Chat trace reports status changes; cancel uses `POST /v1/videos/{id}/cancel` |
+| **Content** | Same service | `GET /v1/videos/{id}/content` → raw bytes + media type | `VideoBlobPlayer.razor` (blob URL); Gallery → Videos album |
+
+Video models are modality-only (`IsVideo`) and never chat-eligible. The chat tool starts the job, polls until terminal, then buffers the clip as a media **artifact** and auto-saves through `ILemonadeVideoCreationStore` into the **Videos** Gallery album (`ContentType=video/mp4` or `video/webm`). Image-to-video requires a model with the `image-to-video` label. Video defaults to a 4-second chat clip (max 20s) and can take minutes; “animate this image” uses the latest chat image when the request is image-to-video.
 
 ### Speech-to-text (STT)
 
@@ -275,13 +285,13 @@ Default: **every command needs the wake word** so AVR music / background noise i
 - Wizionic runs a normal streaming completion but **disables client function-invocation** for that turn so client tools do not compete with the collection planner.
 - Embedded data-URI images/audio in the reply are extracted by `OmniMediaExtractor` into `Attachment`s for the chat UI.
 
-### Lemonade client tools (`LemonadeToolModule`, `Lemonade3DToolModule`, `LemonadeAudioToolModule`)
+### Lemonade client tools (`LemonadeToolModule`, `Lemonade3DToolModule`, `LemonadeAudioToolModule`, `LemonadeVideoToolModule`)
 
-When Lemonade is configured, optional ME.AI tools can expose generate/edit/STT/TTS, image-to-3D, and audio generation to **tool-capable chat models** (subject to PureChat routing). Omni turns keep client tools off. 3D and audio live in separate `Lemonade3D` / `LemonadeAudio` modules so each has its own Tools toggle and `allowed-tools` token; skills and workflows can therefore combine images, 3D, audio, and video without enabling every Lemonade function.
+When Lemonade is configured, optional ME.AI tools can expose generate/edit/STT/TTS, image-to-3D, audio generation, and video generation to **tool-capable chat models** (subject to PureChat routing). Omni turns keep client tools off. 3D, audio, and video live in separate `Lemonade3D` / `LemonadeAudio` / `LemonadeVideo` modules so each has its own Tools toggle and `allowed-tools` token; skills and workflows can therefore combine images, 3D, audio, and video without enabling every Lemonade function.
 
 `IConversationMediaBuffer` keeps a per-conversation ring of images, documents, and media **artifacts**. ChatCompletionService buffers the latest chat image (including uploads) before the tool loop, then turns buffered 3D/audio/video artifacts into chat attachments after it. Tool results stay short (ids only), so multi-MB base64 never enters the model context.
 
-**Key files:** `LemonadeImageService.cs`, `LemonadeSpeechService.cs`, `Lemonade3DService.cs`, `LemonadeAudioService.cs`, `Lemonade3DCreationStore.cs`, `LemonadeAudioCreationStore.cs`, `OmniMediaExtractor.cs`, `LemonadeToolModule.cs`, `Lemonade3DToolModule.cs`, `LemonadeAudioToolModule.cs`, `ConversationMediaBuffer.cs`, `AudioBlobPlayer.razor`, `ChatPage.razor`, `chatInterop.js`, `App.razor` (mic + audio helpers)
+**Key files:** `LemonadeImageService.cs`, `LemonadeSpeechService.cs`, `Lemonade3DService.cs`, `LemonadeAudioService.cs`, `LemonadeVideoService.cs`, `Lemonade3DCreationStore.cs`, `LemonadeAudioCreationStore.cs`, `LemonadeVideoCreationStore.cs`, `OmniMediaExtractor.cs`, `LemonadeToolModule.cs`, `Lemonade3DToolModule.cs`, `LemonadeAudioToolModule.cs`, `LemonadeVideoToolModule.cs`, `ConversationMediaBuffer.cs`, `AudioBlobPlayer.razor`, `VideoBlobPlayer.razor`, `ChatPage.razor`, `chatInterop.js`, `App.razor` (mic + audio helpers)
 
 ---
 
@@ -343,7 +353,7 @@ flowchart TD
 
 `CompositeRequestRouter` is the app-wide `IRequestRouter`. `ChatCompletionService` records the route in tool traces (`🧭 Route: …`) and appends module-specific system instructions when needed.
 
-Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Lemonade3D`, `LemonadeAudio`, `Gallery`, `Calendar`, `Notes`, `Pdf`, `HomeAssistant`, `BrowserAgent` (plus MCP tools when utility/MCP path is open).
+Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Lemonade3D`, `LemonadeAudio`, `LemonadeVideo`, `Gallery`, `Calendar`, `Notes`, `Pdf`, `HomeAssistant`, `BrowserAgent` (plus MCP tools when utility/MCP path is open).
 
 **Configure:** Settings / chat tool-routing UI → mode + catalog model id. Stored in `WasmKeyStore` / `SqliteKeyStore` and can sync under settings categories (e.g. local-ai / related prefs).
 
@@ -438,6 +448,7 @@ Tools are composed by `CompositeToolProvider` from injectable **`IToolModule`** 
 | **Lemonade** (`LemonadeToolModule`) | Image generate/edit, STT, TTS helpers | Client → Lemonade base URL | When Lemonade models/services are configured; off for Omni turns |
 | **Lemonade3D** (`Lemonade3DToolModule`) | `lemonade_generate_3d` | Client → Lemonade `/v1/3d/generations`; saves through Gallery | When a Lemonade model has the `3d` label; separate Tools toggle; off for Omni turns |
 | **LemonadeAudio** (`LemonadeAudioToolModule`) | `lemonade_generate_music`, `lemonade_generate_sound_effect` | Client → Lemonade `/v1/audio/generations`; saves through Gallery | When a Lemonade model has the `audio-generation` label; separate Tools toggle; off for Omni turns |
+| **LemonadeVideo** (`LemonadeVideoToolModule`) | `lemonade_generate_video` | Client → Lemonade `/v1/videos` start/poll/content/cancel; saves through Gallery | When a Lemonade model has the `video` label; separate Tools toggle; off for Omni turns |
 | **OpenAPI OAuth connectors** (`OpenApiConnectorToolSource`) | Curated tools per installed connector (Gmail, GitHub, …) | Client → host `/api/connectors/*` proxy with user tokens | When user has connected OAuth connectors |
 | **MCP servers** (`McpToolSource`) | User-enabled remote MCP tools | Client → MCP HTTP/SSE remote URL | When servers installed + enabled (+ token if required) |
 | **HomeAssistant** (`HomeAssistantToolModule`) | `ListEntities`, `ListLights`, `ControlLight`, … | MAUI → direct LAN HTTP to HA | MAUI only, when HA configured |
@@ -1426,6 +1437,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Services/Tools/LemonadeToolModule.cs` | Client-side Lemonade modality tools for ME.AI |
  | `Services/Tools/Lemonade3DToolModule.cs` | Native `lemonade_generate_3d` (latest chat image → GLB) |
  | `Services/Tools/LemonadeAudioToolModule.cs` | Native `lemonade_generate_music` / `lemonade_generate_sound_effect` (WAV) |
+ | `Services/Tools/LemonadeVideoToolModule.cs` | Native `lemonade_generate_video` (async text/image → video) |
  | `Services/Tools/CompositeToolProvider.cs` | Composes `IToolModule` + MCP + connectors |
  | `Services/Tools/CompositeRequestRouter.cs` | Rules / AI / Hybrid entry point |
  | `Services/Tools/ContextualRequestRouter.cs` | Keyword / wake-word / panel heuristics |
@@ -1492,7 +1504,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  1. Read this doc and skim `wwwroot/ROADMAP.md` for direction (not current state).
  2. For **chat/AI** changes → `ChatPage.razor`, `ChatCompletionService` (Shared), `ChatModelCatalogService`.
  3. For **tool routing (Rules / AI / Hybrid)** → `CompositeRequestRouter`, `AiRequestRouter`, `ContextualRequestRouter`, `IKeyStore.ToolRoutingMode` / `ToolRoutingModelId`.
- 4. For **Lemonade (image / 3D / audio / STT / TTS / Omni)** → `LocalAiPage.razor`, `LemonadeImageService`, `Lemonade3DService`, `Lemonade3DCreationStore`, `LemonadeAudioService`, `LemonadeAudioCreationStore`, `LemonadeSpeechService`, `OmniMediaExtractor`, `LemonadeToolModule`, `Lemonade3DToolModule`, `LemonadeAudioToolModule`, `LemonadeModelCatalogResolver`.
+ 4. For **Lemonade (image / 3D / audio / video / STT / TTS / Omni)** → `LocalAiPage.razor`, `LemonadeImageService`, `Lemonade3DService`, `Lemonade3DCreationStore`, `LemonadeAudioService`, `LemonadeAudioCreationStore`, `LemonadeVideoService`, `LemonadeVideoCreationStore`, `LemonadeSpeechService`, `OmniMediaExtractor`, `LemonadeToolModule`, `Lemonade3DToolModule`, `LemonadeAudioToolModule`, `LemonadeVideoToolModule`, `LemonadeModelCatalogResolver`.
  5. For **streaming / stats / context compact** → `ChatCompletionService`, `ChatCompletionStats`, `ChatPage.razor` context button.
  6. For **Notes** → `NotesPage.razor`, `INoteStore`, `NotesToolModule`, `NoteSyncMerger` / `INotesSyncBridge`.
  7. For **Gallery** → `GalleryPage.razor`, `IGalleryStore`, `GalleryToolModule`, `IConversationMediaBuffer`, gallery sync kinds.

@@ -36,6 +36,12 @@ public static class SkillToolResolver
         ["generate_sound_effect"] = "LemonadeAudio",
         ["music"] = "LemonadeAudio",
         ["sfx"] = "LemonadeAudio",
+        ["lemonadevideo"] = "LemonadeVideo",
+        ["lemonade-video"] = "LemonadeVideo",
+        ["lemonade_generate_video"] = "LemonadeVideo",
+        ["generate_video"] = "LemonadeVideo",
+        ["video"] = "LemonadeVideo",
+        ["animate"] = "LemonadeVideo",
         ["native"] = "Native",
         ["pdf"] = "Pdf",
         ["generate_pdf"] = "Pdf",
@@ -96,7 +102,7 @@ public static class SkillToolResolver
     /// </summary>
     public static readonly string[] DefaultModules =
     [
-        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "Pdf", "HomeAssistant", "BrowserAgent"
+        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "LemonadeVideo", "Pdf", "HomeAssistant", "BrowserAgent"
     ];
 
     public static Resolution Resolve(string? allowedTools)
@@ -135,7 +141,7 @@ public static class SkillToolResolver
 
             // Pascal/camel module names as-is
             if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D"
-                or "LemonadeAudio" or "Native" or "Pdf"
+                or "LemonadeAudio" or "LemonadeVideo" or "Native" or "Pdf"
                 or "HomeAssistant" or "BrowserAgent" or "Skills")
             {
                 modules.Add(token);
@@ -183,6 +189,8 @@ public static class SkillToolResolver
         ("LemonadeAudio", "Lemonade audio (music/SFX)", "Local AI"),
         ("lemonade_generate_music", "lemonade_generate_music", "Local AI"),
         ("lemonade_generate_sound_effect", "lemonade_generate_sound_effect", "Local AI"),
+        ("LemonadeVideo", "Lemonade video (text/image → video)", "Local AI"),
+        ("lemonade_generate_video", "lemonade_generate_video", "Local AI"),
         ("Native", "Native (search, weather, time)", "Native"),
         ("search_web", "search_web", "Native"),
         ("get_current_weather", "get_current_weather", "Native"),

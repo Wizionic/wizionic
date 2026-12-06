@@ -14,6 +14,7 @@ public static class SkillSeedCatalog
             Make("make-it-3d", MakeIt3DMarkdown),
             Make("make-a-song", MakeASongMarkdown),
             Make("sound-design", SoundDesignMarkdown),
+            Make("animate-image", AnimateImageMarkdown),
             Make("random-house-lights", RandomHouseLightsMarkdown),
             Make("stock-snapshot-note", StockSnapshotNoteMarkdown),
             Make("github-morning-brief", GitHubMorningBriefMarkdown),
@@ -220,6 +221,43 @@ Create a short, descriptive sound effect and keep it in **Gallery → Audio**.
 ## Notes
 - One clip per request unless the user asks for variations.
 - If no SFX model is installed, point to the Lemonade page; do not substitute generated music.
+""";
+
+    private const string AnimateImageMarkdown = """
+---
+name: animate-image
+description: >
+  Animate the latest image in the conversation into a short video with Lemonade,
+  saved to Gallery → Videos. Use for "animate this image", "turn this into a video",
+  or /animate-image.
+license: MIT
+compatibility: Wizionic with Lemonade and a video model (image-to-video for start images)
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: lemonade,video,image,animation
+  trigger-phrases: animate this image, make a video, turn this into a video
+allowed-tools: LemonadeVideo Gallery lemonade_generate_video
+---
+
+# Animate an image
+
+## Purpose
+Turn the latest image in the conversation into a short video and keep it in **Gallery → Videos**.
+
+## Steps
+1. Use the latest image in this conversation. If the user names a `generation_id`, pass it.
+2. Call `lemonade_generate_video` with `use_latest_image=true` (or `generation_id`) and a short motion prompt. Use about 4 seconds unless the user asks for more (max 20).
+3. Do not paste base64. Tell the user the video is in chat and saved to Gallery → Videos.
+4. If the selected video model does not accept a start image, say an image-to-video model is needed.
+
+## Examples
+- "Animate this image"
+- /animate-image "slow camera push-in, gentle parallax"
+
+## Notes
+- Video generation runs as a Lemonade job and may take minutes.
+- If no video model is installed, point to the Lemonade page.
 """;
 
     private const string RandomHouseLightsMarkdown = """

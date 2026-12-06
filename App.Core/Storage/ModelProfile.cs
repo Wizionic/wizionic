@@ -19,6 +19,7 @@ public sealed class ModelProfile
     public string? Model3DId { get; set; }
     public string? MusicModelId { get; set; }
     public string? SfxModelId { get; set; }
+    public string? VideoModelId { get; set; }
     public string? TtsModelId { get; set; }
     public string? SttModelId { get; set; }
     public string? Voice { get; set; }
@@ -35,6 +36,7 @@ public sealed class ModelProfile
         Model3DId = Model3DId,
         MusicModelId = MusicModelId,
         SfxModelId = SfxModelId,
+        VideoModelId = VideoModelId,
         TtsModelId = TtsModelId,
         SttModelId = SttModelId,
         Voice = Voice,
@@ -120,6 +122,9 @@ public static class ModelProfileId
 
     public static string? ResolveSfxModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
         NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.SfxModelId);
+
+    public static string? ResolveVideoModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
+        NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.VideoModelId);
 
     public static string? ResolveTtsModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
         NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.TtsModelId);

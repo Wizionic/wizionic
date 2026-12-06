@@ -59,6 +59,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (ContextualRequestRouter.MessageSuggestsAudioTools(message))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (audio)" };
 
+        // Video generation is deterministic; keep it out of playback and image routing.
+        if (ContextualRequestRouter.MessageSuggestsVideoTools(message))
+            return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (video)" };
+
         // Clear Home Assistant action with HA turned off: no router call can add a tool.
         if (!rulesRoute.HasTools
             && !_gate.IsModuleEnabled("HomeAssistant")
@@ -108,6 +112,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (route.Reason?.StartsWith("audio intent", StringComparison.OrdinalIgnoreCase) == true)
             return true;
 
+        // And video: keep it off playback/image routing.
+        if (route.Reason?.StartsWith("video intent", StringComparison.OrdinalIgnoreCase) == true)
+            return true;
+
         // Wake word or browser panel (not sticky session — stickiness disabled for Hybrid).
         if (route.TargetModule is "HomeAssistant" or "BrowserAgent")
             return true;
@@ -120,8 +128,9 @@ public sealed class CompositeRequestRouter : IRequestRouter
                 m.Equals("Cloud", StringComparison.OrdinalIgnoreCase) ||
                 m.Equals("Lemonade", StringComparison.OrdinalIgnoreCase) ||
                 m.Equals("Lemonade3D", StringComparison.OrdinalIgnoreCase) ||
-                m.Equals("LemonadeAudio", StringComparison.OrdinalIgnoreCase)))
-            return true; // clear image, 3D, or audio path
+                m.Equals("LemonadeAudio", StringComparison.OrdinalIgnoreCase) ||
+                m.Equals("LemonadeVideo", StringComparison.OrdinalIgnoreCase)))
+            return true; // clear image, 3D, audio, or video path
 
         // Gallery-only or Native-only can miss multi-intent → AI
         return false;

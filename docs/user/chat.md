@@ -48,6 +48,8 @@ Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3
 
 Ask for music or a sound effect — “make a 30-second synthwave theme”, “sound effect of glass shattering” — and the model calls the native Lemonade audio tools. The clip appears with an inline player and is saved automatically to **Gallery → Audio**. See [Lemonade](/help/lemonade).
 
+Ask for a video — “make a 5-second video of a cat walking” or “animate this image” — and the model calls the native Lemonade video tool. The clip appears with an inline player and is saved automatically to **Gallery → Videos**. See [Lemonade](/help/lemonade).
+
 ## PDF documents
 
 Ask for a PDF — "make a PDF report about…", "turn this into a PDF", "export this note as PDF" — and a tool-capable model calls `generate_pdf`. The PDF is rendered **on your device** and appears under the reply as a card with a **Download** button. Click **Save to Documents** to keep it in the device-local [Documents](/documents) library (or ask the model to save it). Headings, lists, bold/italic, code blocks, quotes, and links are supported; tables and images are not rendered yet. The file is stored encrypted with the conversation like any attachment.

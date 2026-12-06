@@ -11,6 +11,9 @@ public interface IToolConversationContext
     /// <summary>Catalog model id for the current completion (provenance for drafts/facts).</summary>
     string? ModelId { get; set; }
 
+    /// <summary>The current user message, for tools that need intent context (e.g. animate an image).</summary>
+    string? LastUserMessage { get; set; }
+
     /// <summary>chat | manual | workflow | a2a.</summary>
     string? Source { get; set; }
 

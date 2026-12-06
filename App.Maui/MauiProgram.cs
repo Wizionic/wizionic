@@ -427,6 +427,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Shared.Services.Tools.LemonadeToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.Lemonade3DToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.LemonadeAudioToolModule>();
+		services.AddSingleton<App.Shared.Services.Tools.LemonadeVideoToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.CloudToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.GalleryToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.CalendarToolModule>();
@@ -439,6 +440,7 @@ public static class MauiProgram
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.Lemonade3DToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeAudioToolModule>());
+		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeVideoToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CloudToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.GalleryToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());
@@ -453,9 +455,11 @@ public static class MauiProgram
 		services.AddSingleton<App.Core.Lemonade.ILemonadeImageService, App.Shared.Services.Lemonade.LemonadeImageService>();
 		services.AddSingleton<App.Core.Lemonade.ILemonadeSpeechService, App.Shared.Services.Lemonade.LemonadeSpeechService>();
 		services.AddSingleton<App.Core.Lemonade.ILemonadeAudioService, App.Shared.Services.Lemonade.LemonadeAudioService>();
+		services.AddSingleton<App.Core.Lemonade.ILemonadeVideoService, App.Shared.Services.Lemonade.LemonadeVideoService>();
 		services.AddSingleton<App.Core.Lemonade.ILemonade3DService, App.Shared.Services.Lemonade.Lemonade3DService>();
 		services.AddScoped<App.Core.Lemonade.ILemonade3DCreationStore, App.Shared.Services.Lemonade.Lemonade3DCreationStore>();
 		services.AddScoped<App.Core.Lemonade.ILemonadeAudioCreationStore, App.Shared.Services.Lemonade.LemonadeAudioCreationStore>();
+		services.AddScoped<App.Core.Lemonade.ILemonadeVideoCreationStore, App.Shared.Services.Lemonade.LemonadeVideoCreationStore>();
 		services.AddSingleton<App.Core.Cloud.ICloudImageService, App.Shared.Services.Cloud.CloudImageService>();
 		services.AddSingleton<App.Core.Cloud.ICloudSpeechService, App.Shared.Services.Cloud.CloudSpeechService>();
 		services.AddSingleton<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();

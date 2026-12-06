@@ -148,6 +148,7 @@ public sealed class ChatCompletionService : IChatCompletionService
             int maxInlineChars = ResolveTextInlineCharBudget(contextLimit);
             var chatHistory = BuildChatHistory(effectiveMessages, currentUser, includeImagesInHistory, maxInlineChars);
             var lastUserMessage = ExtractLastUserMessage(messages);
+            _toolConvo.LastUserMessage = lastUserMessage;
             PrependSystemPrompt(chatHistory);
             if (context != null) AppendSystemInstruction(chatHistory, context.Content);
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
@@ -155,6 +156,8 @@ public sealed class ChatCompletionService : IChatCompletionService
                 AppendSystemInstruction(chatHistory, Build3DSetupPrompt(isOmniCollection));
             if (ContextualRequestRouter.MessageSuggestsAudioTools(lastUserMessage))
                 AppendSystemInstruction(chatHistory, BuildAudioSetupPrompt(isOmniCollection));
+            if (ContextualRequestRouter.MessageSuggestsVideoTools(lastUserMessage))
+                AppendSystemInstruction(chatHistory, BuildVideoSetupPrompt(isOmniCollection));
             AppendSystemInstruction(chatHistory, BuildToolHistoryPrompt(effectiveMessages, currentUser));
 
             if (!drafting && _browserPanel.IsOpen)
@@ -1206,6 +1209,32 @@ public sealed class ChatCompletionService : IChatCompletionService
         return "The user asked to generate music or a sound effect. No Lemonade audio-generation model is installed. " +
                "Say that ACE-Step-Music (music) or ThinkSound-SFX (sound effects) must be installed on the Lemonade " +
                "page and refreshed, and do not claim to have generated audio.";
+    }
+
+    /// <summary>
+    /// Explains video-generation setup instead of letting a “make a video” request
+    /// fall through to playback or image tools.
+    /// </summary>
+    private string BuildVideoSetupPrompt(bool isOmniCollection)
+    {
+        if (isOmniCollection)
+        {
+            return "The user asked to generate a video. Lemonade Omni runs server-side tools and disables " +
+                   "Wizionic client tools. Say that video generation needs a regular (non-Omni) chat model.";
+        }
+
+        if (IsModuleActive("LemonadeVideo"))
+            return "";
+
+        if (!_toolGate.IsToolEnabled(BuiltinToolCatalog.LocalVideo))
+        {
+            return "The user asked to generate a video. Lemonade video is turned off in Tools → Built-in. " +
+                   "Say that it can be re-enabled there.";
+        }
+
+        return "The user asked to generate a video. No Lemonade video model is installed. Say that a video model " +
+               "(for example Wan2.1-T2V-1.3B) must be installed on the Lemonade page and refreshed, and do not " +
+               "claim to have generated a video.";
     }
 
     private static readonly Regex TraceStampRegex =

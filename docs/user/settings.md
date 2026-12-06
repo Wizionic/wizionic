@@ -89,11 +89,11 @@ Optional. Settings toggle logs router, model-load, and chat request/response for
 
 ## Model profiles {#model-profiles}
 
-A **profile** is a named stack: optional routing override, chat, vision, image, edit, 3D, music, sound effects, TTS, STT, and voice. A profile slot overrides the chat model’s own role for that modality.
+A **profile** is a named stack: optional routing override, chat, vision, image, edit, 3D, music, sound effects, video, TTS, STT, and voice. A profile slot overrides the chat model’s own role for that modality.
 
-Chat lists profiles at the top of the model menu. The image panel, mic, Speak, 3D tool, and audio tools use the profile slots when they are set. If a slot is empty, they fall back to the selected chat model’s own capability or the best installed Lemonade model.
+Chat lists profiles at the top of the model menu. The image panel, mic, Speak, 3D tool, audio tools, and video tool use the profile slots when they are set. If a slot is empty, they fall back to the selected chat model’s own capability or the best installed Lemonade model.
 
-Create or edit profiles on Settings. Add keys and refresh models on [Cloud providers](/cloud-providers) or [Lemonade](/lemonade). Refreshing Lemonade fills blank slots on the **Lemonade** profile (chat, routing, STT, TTS, image, edit, 3D, music, sound effects) and selects that profile in Chat when you were not already on another stack. Pick a profile at the top of the Chat model menu.
+Create or edit profiles on Settings. Add keys and refresh models on [Cloud providers](/cloud-providers) or [Lemonade](/lemonade). Refreshing Lemonade fills blank slots on the **Lemonade** profile (chat, routing, STT, TTS, image, edit, 3D, music, sound effects, video) and selects that profile in Chat when you were not already on another stack. Pick a profile at the top of the Chat model menu.
 
 If you pick a raw model in Chat (not a profile), you get that model plus its own tools, vision, image/edit, TTS, and STT capabilities. A profile is only needed when you want to override those roles or pin a stack across providers.
 

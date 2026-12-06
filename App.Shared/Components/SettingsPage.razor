@@ -677,6 +677,16 @@
                 </select>
             </div>
             <div>
+                <label>Video</label>
+                <select class="form-select form-select-sm" @bind="profileVideoDraft">
+                    <option value="">Auto — first installed video model</option>
+                    @foreach (var m in profileVideoOptions)
+                    {
+                        <option value="@m.Id">@m.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
                 <label>Text-to-speech</label>
                 <select class="form-select form-select-sm" @bind="profileTtsDraft">
                     <option value="">— none —</option>
@@ -1096,6 +1106,7 @@
     private string profile3DDraft = "";
     private string profileMusicDraft = "";
     private string profileSfxDraft = "";
+    private string profileVideoDraft = "";
     private string profileTtsDraft = "";
     private string profileSttDraft = "";
     private string profileVoiceDraft = "";
@@ -1107,6 +1118,7 @@
     private List<(string Id, string Label)> profile3DOptions = new();
     private List<(string Id, string Label)> profileMusicOptions = new();
     private List<(string Id, string Label)> profileSfxOptions = new();
+    private List<(string Id, string Label)> profileVideoOptions = new();
     private List<(string Id, string Label)> profileTtsOptions = new();
     private List<(string Id, string Label)> profileSttOptions = new();
     private List<(string Id, string Label)> profileVisionOptions = new();
@@ -1391,6 +1403,12 @@
             .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        profileVideoOptions = KeyStore.LemonadeModelSettingsList
+            .Where(m => m.IsVideo)
+            .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, "Video")))
+            .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         profileVisionOptions = catalog
             .Where(m => m.SupportsVision && !m.IsImageGeneration)
             .Select(m => (m.Id, m.Label))
@@ -1468,6 +1486,7 @@
         profile3DDraft = p?.Model3DId ?? "";
         profileMusicDraft = p?.MusicModelId ?? "";
         profileSfxDraft = p?.SfxModelId ?? "";
+        profileVideoDraft = p?.VideoModelId ?? "";
         profileTtsDraft = p?.TtsModelId ?? "";
         profileSttDraft = p?.SttModelId ?? "";
         profileVoiceDraft = p?.Voice ?? "";
@@ -1486,6 +1505,7 @@
         profile3DDraft = "";
         profileMusicDraft = "";
         profileSfxDraft = "";
+        profileVideoDraft = "";
         profileTtsDraft = "";
         profileSttDraft = "";
         profileVoiceDraft = "";
@@ -1521,6 +1541,7 @@
                 Model3DId = EmptyToNull(profile3DDraft),
                 MusicModelId = EmptyToNull(profileMusicDraft),
                 SfxModelId = EmptyToNull(profileSfxDraft),
+                VideoModelId = EmptyToNull(profileVideoDraft),
                 TtsModelId = EmptyToNull(profileTtsDraft),
                 SttModelId = EmptyToNull(profileSttDraft),
                 Voice = EmptyToNull(profileVoiceDraft),

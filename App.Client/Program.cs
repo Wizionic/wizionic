@@ -69,9 +69,11 @@ builder.Services.AddScoped<IChatCompletionService>(sp => sp.GetRequiredService<C
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeImageService, App.Shared.Services.Lemonade.LemonadeImageService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeSpeechService, App.Shared.Services.Lemonade.LemonadeSpeechService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeAudioService, App.Shared.Services.Lemonade.LemonadeAudioService>();
+builder.Services.AddScoped<App.Core.Lemonade.ILemonadeVideoService, App.Shared.Services.Lemonade.LemonadeVideoService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DService, App.Shared.Services.Lemonade.Lemonade3DService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DCreationStore, App.Shared.Services.Lemonade.Lemonade3DCreationStore>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeAudioCreationStore, App.Shared.Services.Lemonade.LemonadeAudioCreationStore>();
+builder.Services.AddScoped<App.Core.Lemonade.ILemonadeVideoCreationStore, App.Shared.Services.Lemonade.LemonadeVideoCreationStore>();
 builder.Services.AddScoped<App.Core.Cloud.ICloudImageService, App.Shared.Services.Cloud.CloudImageService>();
 builder.Services.AddScoped<App.Core.Cloud.ICloudSpeechService, App.Shared.Services.Cloud.CloudSpeechService>();
 builder.Services.AddScoped<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();
@@ -174,6 +176,7 @@ builder.Services.AddScoped<NativeToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.LemonadeToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.Lemonade3DToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.LemonadeAudioToolModule>();
+builder.Services.AddScoped<App.Shared.Services.Tools.LemonadeVideoToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.CloudToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.GalleryToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.CalendarToolModule>();
@@ -184,6 +187,7 @@ builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<NativeToolMo
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.Lemonade3DToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeAudioToolModule>());
+builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeVideoToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CloudToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.GalleryToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());
