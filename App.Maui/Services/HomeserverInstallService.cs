@@ -931,6 +931,7 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
 
         AppendInstallLog(
             $"Provisioning service copy={copyFiles} src={root} dest={destRoot} exe={destExe}");
+        AppendInstallLog($"--- service script ---{Environment.NewLine}{script}");
         var result = await RunElevatedCmdScriptAsync(script, ct);
         AppendInstallLog($"Service script marker={result.Ok} code={result.ExitCode}");
         if (!string.IsNullOrWhiteSpace(result.Output))
@@ -943,21 +944,17 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         }
 
         var scriptResult = ParseScriptResult(result.Output);
-        if (scriptResult != 0)
+        if (scriptResult < 0)
         {
-            // Defensive: older generated scripts could omit the result line even after
-            // the service started. Let the readiness probe decide instead of failing.
-            if (scriptResult < 0 && IsWindowsServiceRunning())
-            {
-                AppendInstallLog(
-                    "Service script did not write a result line, but the Windows Service is Running; " +
-                    "continuing to the readiness probe.");
-            }
-            else
-            {
-                AppendInstallLog("Service script reported an error; see the lines above.");
-                return false;
-            }
+            // The script finished but did not write its result line. The service may
+            // still have been created/started; verify it directly instead of failing.
+            AppendInstallLog(
+                "Service script did not report a result line; verifying the service directly.");
+        }
+        else if (scriptResult != 0)
+        {
+            AppendInstallLog("Service script reported an error; see the lines above.");
+            return false;
         }
 
         if (copyFiles && File.Exists(destExe))
@@ -968,6 +965,13 @@ public sealed class HomeserverInstallService : IHomeserverInstallService
         else if (copyFiles)
         {
             AppendInstallLog($"Service copy did not produce {destExe}; cannot start it.");
+            return false;
+        }
+
+        if (!WindowsServiceExists() || !ServiceDefinitionMatchesInstall())
+        {
+            AppendInstallLog(
+                "The Windows Service was not created with the expected executable path.");
             return false;
         }
 

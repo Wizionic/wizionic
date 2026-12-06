@@ -641,6 +641,10 @@
         if (!Homeserver.IsSupported || !Homeserver.GetState().IsInstalled)
             return false;
 
+        // Already signed in through this Home Server: never ask for the first account again.
+        if (Auth.IsAuthenticated && Homeserver.IsLoginServerThisHomeserver(Auth.ServerBaseUrl))
+            return false;
+
         var status = await WaitForHomeserverReadyAsync();
         if (status is null)
         {
@@ -652,7 +656,7 @@
             return false;
         }
 
-        // A Home Server installed or started in this wizard must always offer the first-account form.
+        // A Home Server installed in this wizard must always offer the first-account form.
         // Leftover users from an incomplete uninstall used to skip this step (green "done").
         if (homeserverInstalledThisRun)
             return true;
@@ -743,7 +747,6 @@
                 homeserverOk = started.Success;
                 homeserverMessage = started.Message;
                 homeserverDoneLabel = started.Success ? "running" : "not running";
-                homeserverInstalledThisRun = started.Success;
             }
             finally
             {

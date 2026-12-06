@@ -69,6 +69,6 @@ When the wizard closes, the sign-in page re-checks the Home Server. If the first
 
 **Microsoft Store installs:** uninstalling the app does not remove the Home Server service or its login data. Use **Settings → Home Server → Uninstall** first. Reinstalling the Store app adopts the existing service and starts it.
 
-Local AI can install Lemonade and/or Ollama and pull a small default set (Wizionic3.5 0.8B Router — a Wizionic fine-tune of Qwen3.5 — for routing, LFM2.5 1.2B for chat; Lemonade also Whisper Small and Kokoro). Larger models are optional. After you sign in, Wizionic refreshes the Lemonade/Ollama model list from the local server.
+Local AI can install Lemonade and/or Ollama and pull a small default set (Wizionic3.5 0.8B Router — a Wizionic fine-tune of Qwen3.5 — for routing, LFM3 1.7B for Ollama chat, LFM2.5 1.2B for Lemonade chat; Lemonade also Whisper Small and Kokoro). Larger models are optional. After you sign in, Wizionic refreshes the Lemonade/Ollama model list from the local server.
 
 Other devices use the network URL under Settings → Home Server and the same username and password.

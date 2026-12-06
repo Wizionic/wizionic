@@ -33,8 +33,8 @@ public sealed class OllamaInstallService : IOllamaInstallService
         },
         new()
         {
-            Id = "lfm2.5-thinking:1.2b",
-            DisplayName = "LFM2.5 1.2B",
+            Id = "lfm3:1.7b",
+            DisplayName = "LFM3 1.7B",
             Description = "Chat and agentic tool use.",
             DefaultSelected = true
         },
