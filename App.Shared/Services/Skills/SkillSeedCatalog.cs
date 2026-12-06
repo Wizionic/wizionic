@@ -12,6 +12,8 @@ public static class SkillSeedCatalog
             Make("positive-inspiration-image", PositiveInspirationMarkdown),
             Make("create-concept-image", CreateConceptImageMarkdown),
             Make("make-it-3d", MakeIt3DMarkdown),
+            Make("make-a-song", MakeASongMarkdown),
+            Make("sound-design", SoundDesignMarkdown),
             Make("random-house-lights", RandomHouseLightsMarkdown),
             Make("stock-snapshot-note", StockSnapshotNoteMarkdown),
             Make("github-morning-brief", GitHubMorningBriefMarkdown),
@@ -146,6 +148,78 @@ Reconstruct a 3D mesh from an image already in the chat. The GLB is shown in an 
 ## Notes
 - 3D reconstruction runs on the GPU and may take minutes.
 - If no 3D model is installed, say so and point to the Lemonade page; do not offer Cloud image generation instead.
+""";
+
+    private const string MakeASongMarkdown = """
+---
+name: make-a-song
+description: >
+  Generate an original music track (with optional vocals) using Lemonade ACE-Step,
+  save it to Gallery → Audio, and share it in chat. Use for songs, jingles, or background music.
+license: MIT
+compatibility: Wizionic with Lemonade and an audio-generation model (ACE-Step-Music)
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: lemonade,audio,music,song
+  trigger-phrases: make a song, write a song, generate music, jingle
+  input-schema: '{"style":{"type":"string"},"lyrics":{"type":"string"},"duration":{"type":"integer","default":30}}'
+allowed-tools: LemonadeAudio Gallery lemonade_generate_music
+---
+
+# Make a song
+
+## Purpose
+Create a short original track and keep it in **Gallery → Audio**.
+
+## Steps
+1. Turn the request into a music style prompt: genre, mood, tempo, instruments, and voice (for example “warm acoustic folk ballad, fingerpicked guitar, gentle female vocals”).
+2. If the user supplies lyrics or asks for vocals, keep the line breaks and section tags (`[verse]`, `[chorus]`, `[bridge]`). Otherwise omit lyrics for an instrumental.
+3. Call `lemonade_generate_music`. Use a duration of 30 seconds unless the user asks for shorter or longer (max 180).
+4. Do not paste base64. Tell the user the track is in chat and saved to Gallery → Audio.
+
+## Examples
+- "Make a 30-second upbeat synthwave theme"
+- /make-a-song "gentle piano lullaby"
+
+## Notes
+- Vocal tracks take longer than instrumentals.
+- If no audio-generation model is installed, point to the Lemonade page; do not offer text-to-speech or video instead.
+""";
+
+    private const string SoundDesignMarkdown = """
+---
+name: sound-design
+description: >
+  Generate a short sound effect or ambience with Lemonade ThinkSound, save it to
+  Gallery → Audio, and share it in chat. Use for impacts, foley, UI sounds, or ambience.
+license: MIT
+compatibility: Wizionic with Lemonade and an audio-generation model (ThinkSound-SFX)
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: lemonade,audio,sfx,sound
+  trigger-phrases: sound effect, sfx, foley, ambience
+allowed-tools: LemonadeAudio Gallery lemonade_generate_sound_effect
+---
+
+# Sound design
+
+## Purpose
+Create a short, descriptive sound effect and keep it in **Gallery → Audio**.
+
+## Steps
+1. Describe the sound physically: source, material, action, and space (“glass shattering on a stone floor”, “heavy wooden door creaking in a quiet hallway”).
+2. Call `lemonade_generate_sound_effect`. Use 5 seconds by default; keep it under 30.
+3. Do not paste base64. Tell the user the clip is in chat and saved to Gallery → Audio.
+
+## Examples
+- "Sound effect of glass shattering"
+- /sound-design "sci-fi door opening with a hydraulic hiss"
+
+## Notes
+- One clip per request unless the user asks for variations.
+- If no SFX model is installed, point to the Lemonade page; do not substitute generated music.
 """;
 
     private const string RandomHouseLightsMarkdown = """

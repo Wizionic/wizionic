@@ -114,12 +114,14 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         // 3D reconstruction must win over image generation: "make this image 3D"
         // otherwise looks like an image intent and routes to Cloud/Lemonade image tools.
+        var audioIntent = MessageSuggestsAudioTools(message);
         var threeDIntent = MessageSuggests3DTools(message);
         if (threeDIntent)
         {
             var modules = new List<string> { "Lemonade3D" };
             if (Has("Gallery")) modules.Add("Gallery");
             if (Has("Native")) modules.Add("Native");
+            if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
             // "create an image and make it 3D" also needs the image module for the source.
             if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
                 modules.Add("Gallery");
@@ -156,6 +158,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 {
                     if (Has("Gallery")) modules.Add("Gallery");
                 }
+                if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
 
                 return RequestRoute.WithModules(
                     modules,
@@ -173,6 +176,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 var modules = new List<string> { "HomeAssistant" };
                 if (MessageSuggestsNativeUtility(message, HasNative))
                     modules.Add("Native");
+                if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
                 return RequestRoute.WithModules(
                     modules,
                     "Home Assistant device intent",
@@ -192,6 +196,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 var modules = new List<string> { "HomeAssistant" };
                 if (MessageSuggestsNativeUtility(message, HasNative))
                     modules.Add("Native");
+                if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
                 return RequestRoute.WithModules(
                     modules,
                     "Home Assistant follow-up (active session)",
@@ -199,6 +204,22 @@ public sealed class ContextualRequestRouter : IRequestRouter
                     includeMcp: MessageSuggestsConnectorTools(message),
                     source: "Rules");
             }
+        }
+
+        // Audio generation is distinct from HA playback (“make a song” vs “play music”).
+        if (audioIntent)
+        {
+            var modules = new List<string> { "LemonadeAudio" };
+            if (Has("Gallery")) modules.Add("Gallery");
+            if (Has("Native")) modules.Add("Native");
+            if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
+                modules.Add("Gallery");
+            return Has("LemonadeAudio")
+                ? RequestRoute.WithModules(modules, "audio intent", source: "Rules")
+                : RequestRoute.WithModules(
+                    modules.Where(m => !m.Equals("LemonadeAudio", StringComparison.OrdinalIgnoreCase)),
+                    "audio intent (no audio model installed)",
+                    source: "Rules");
         }
 
         // Hard route: browser panel open
@@ -615,6 +636,43 @@ public sealed class ContextualRequestRouter : IRequestRouter
     }
 
     /// <summary>
+    /// User wants new music or a sound effect generated ("make a song", "compose a jingle",
+    /// "generate a sound effect"). HA playback ("play music") stays on HomeAssistant.
+    /// </summary>
+    public static bool MessageSuggestsAudioTools(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant().Trim();
+
+        // Playback and volume commands belong to Home Assistant, not generation.
+        if (m.Contains("volume") || m.Contains("louder") || m.Contains("quieter") || m.Contains("softer")
+            || m.Contains("mute") || m.Contains("unmute") || m.Contains("pause") || m.Contains("resume")
+            || m.Contains("playlist") || m.Contains("turn it up") || m.Contains("turn it down")
+            || m.Contains("turn up the") || m.Contains("turn down the"))
+            return false;
+
+        // Narrative/report requests that merely mention music are not audio generation,
+        // unless the request clearly targets a song/soundtrack.
+        if ((m.Contains("poem") || m.Contains("essay") || m.Contains("story")
+             || m.Contains("article") || m.Contains("report") || m.Contains("homework"))
+            && !m.Contains("song") && !m.Contains("soundtrack") && !m.Contains("music track"))
+            return false;
+
+        // Explicit sound-effect requests often omit a verb.
+        if (m.StartsWith("sound effect of ") || m.StartsWith("sound effect for ")
+            || m.Contains("sfx") || m.Contains("foley")
+            || m.Contains("make the sound of") || m.Contains("create the sound of")
+            || m.Contains("generate the sound of"))
+            return true;
+
+        var target = @"(?:song|music|soundtrack|jingle|melody|tune|beat|sound effect|sfx|ambience|ambiance|soundscape|audio clip|audio track|track)";
+        var verb = @"(?:make|create|generate|compose|write|produce|give me|come up with)";
+        return Regex.IsMatch(m, $@"\b{verb}\b(?:\s+\w+){{0,3}}\s+{target}\b");
+    }
+
+    /// <summary>
     /// User wants a PDF document created/exported ("make a PDF", "export as pdf", ".pdf").
     /// </summary>
     public static bool MessageSuggestsPdfTools(string message)
@@ -837,7 +895,8 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         if (MessageSuggestsNotesTools(m) || MessageSuggestsCalendarTools(m) ||
             MessageSuggestsGalleryTools(m) || MessageSuggestsPdfTools(m) ||
-            MessageSuggestsImageTools(m) || MessageSuggests3DTools(m) || MessageSuggestsUtilityTools(m) ||
+            MessageSuggestsImageTools(m) || MessageSuggests3DTools(m) || MessageSuggestsAudioTools(m) ||
+            MessageSuggestsUtilityTools(m) ||
             MessageSuggestsConnectorTools(m))
             return false;
 

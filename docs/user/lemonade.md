@@ -35,7 +35,7 @@ Click the pencil on a model to edit it:
 
 - **Chat** — show the model in the Chat picker.
 - **Vision / Tools** — chat capabilities.
-- **Image / Edit / TTS / STT** — modality roles. A model can have several roles at once.
+- **Image / Edit / TTS / STT / Audio** — modality roles. A model can have several roles at once.
 - **Omni bundle** — an Omni collection lists its planner, image, ASR, and TTS components. Speech output points at `kokoro-v1`, speech input at `Whisper-Tiny`, and image generation at the image component.
 
 Omni runs Lemonade's server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled when Omni is the chat model, raw or inside a profile. Use a regular chat model for app tools; Omni can still generate images and speak on its own.
@@ -47,6 +47,14 @@ Capabilities live on the model. Selecting a raw model in Chat uses its own roles
 When those services are enabled, chat can generate or edit images and use text-to-speech. Images appear in the chat. Use **save to gallery** only if you want to keep one.
 
 For an Omni collection, Lemonade can also return spoken audio inside the reply. Wizionic extracts that audio and shows it with the message.
+
+## Music and sound effects
+
+When Lemonade has a model labeled **Audio** (for example ACE-Step-Music for music, ThinkSound-SFX for sound effects, or MOSS-SoundEffect), chat can generate original audio. Ask for music — “make a 30-second synthwave theme”, “write a short jingle”, or “compose background music” — and the model calls `lemonade_generate_music`. Add lyrics with `[verse]` / `[chorus]` tags for vocals, or leave them out for an instrumental. Ask for a sound effect or ambience — “glass shattering on a stone floor”, “sci-fi door opening” — and it calls `lemonade_generate_sound_effect`.
+
+The clip appears in chat with an inline player and a download button, and is saved automatically to **Gallery → Audio**. Music defaults to 30 seconds and caps at 180; sound effects default to 5 seconds and cap at 30. Generation runs on the GPU; vocal tracks take longer than instrumentals. Audio is its own **Lemonade audio** toggle under **Tools → Built-in**, and a skill can list `LemonadeAudio`, `lemonade_generate_music`, or `lemonade_generate_sound_effect` in `allowed-tools`.
+
+These tools generate new audio. “Play music” or “turn the music down” stays a Home Assistant media command.
 
 ## Make it 3D
 

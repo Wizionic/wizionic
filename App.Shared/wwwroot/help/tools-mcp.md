@@ -15,6 +15,8 @@ When listed for a chat, the model may call web search, URL summarize, time, weat
 
 The **Lemonade 3D** card turns image-to-3D on or off independently of Lemonade image and speech tools. It appears as **Needs setup** until a Lemonade model labeled 3D is installed. A request such as “make this image 3D” routes to that tool instead of image generation.
 
+The **Lemonade audio** card does the same for music and sound effects. It appears as **Needs setup** until an audio-generation model (ACE-Step-Music or ThinkSound-SFX) is installed.
+
 Search provider settings are in **Settings → Web search**. See [Web search](/help/web-search).
 
 `generate_pdf` creates a PDF from markdown entirely on your device — nothing is uploaded. The result appears under the reply as a downloadable card. See [Chat → PDF documents](/help/chat).

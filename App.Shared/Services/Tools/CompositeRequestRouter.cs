@@ -55,6 +55,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (ContextualRequestRouter.MessageSuggests3DTools(message))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (3D)" };
 
+        // Audio generation is deterministic; keep it out of HA playback / image routing.
+        if (ContextualRequestRouter.MessageSuggestsAudioTools(message))
+            return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (audio)" };
+
         // Clear Home Assistant action with HA turned off: no router call can add a tool.
         if (!rulesRoute.HasTools
             && !_gate.IsModuleEnabled("HomeAssistant")
@@ -100,6 +104,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (route.Reason?.StartsWith("3d intent", StringComparison.OrdinalIgnoreCase) == true)
             return true;
 
+        // Same for audio: do not let the AI router reinterpret it as HA playback.
+        if (route.Reason?.StartsWith("audio intent", StringComparison.OrdinalIgnoreCase) == true)
+            return true;
+
         // Wake word or browser panel (not sticky session — stickiness disabled for Hybrid).
         if (route.TargetModule is "HomeAssistant" or "BrowserAgent")
             return true;
@@ -111,8 +119,9 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (mods.Any(m =>
                 m.Equals("Cloud", StringComparison.OrdinalIgnoreCase) ||
                 m.Equals("Lemonade", StringComparison.OrdinalIgnoreCase) ||
-                m.Equals("Lemonade3D", StringComparison.OrdinalIgnoreCase)))
-            return true; // clear image or 3D path
+                m.Equals("Lemonade3D", StringComparison.OrdinalIgnoreCase) ||
+                m.Equals("LemonadeAudio", StringComparison.OrdinalIgnoreCase)))
+            return true; // clear image, 3D, or audio path
 
         // Gallery-only or Native-only can miss multi-intent → AI
         return false;

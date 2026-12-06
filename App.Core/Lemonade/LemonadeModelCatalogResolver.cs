@@ -149,7 +149,11 @@ public static class LemonadeModelCatalogResolver
         bool isEdit = has("edit");
         bool isTts = has("tts") || recipe.Equals("kokoro", StringComparison.OrdinalIgnoreCase);
         bool isTranscription = has("transcription") || recipe.Equals("whispercpp", StringComparison.OrdinalIgnoreCase);
-        bool isAudioGeneration = has("audio-generation");
+        bool isAudioGeneration = has("audio-generation")
+            || recipe.Equals("acestep", StringComparison.OrdinalIgnoreCase)
+            || recipe.Equals("thinksound", StringComparison.OrdinalIgnoreCase)
+            || (recipe.Equals("openmoss", StringComparison.OrdinalIgnoreCase)
+                && (model.Id ?? "").Contains("sound", StringComparison.OrdinalIgnoreCase));
         bool is3D = has("3d") || recipe.Equals("trellis", StringComparison.OrdinalIgnoreCase)
                     || recipe.Equals("thenoise", StringComparison.OrdinalIgnoreCase);
         bool isVideo = has("video");
@@ -328,6 +332,9 @@ public static class LemonadeModelCatalogResolver
                 : null,
             LemonadeModelRole.Stt => settings.IsTranscription
                 ? FirstNonEmpty(settings.SttTargetModel, settings.Name)
+                : null,
+            LemonadeModelRole.Audio => settings.IsAudioGeneration
+                ? FirstNonEmpty(settings.Name)
                 : null,
             _ => settings.Name
         };
@@ -556,7 +563,8 @@ public enum LemonadeModelRole
     Image,
     Edit,
     Tts,
-    Stt
+    Stt,
+    Audio
 }
 
 public sealed record LemonadeHealthInfo(string Status, string? Version, string? ModelLoaded);

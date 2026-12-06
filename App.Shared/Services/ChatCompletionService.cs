@@ -153,6 +153,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
             if (ContextualRequestRouter.MessageSuggests3DTools(lastUserMessage))
                 AppendSystemInstruction(chatHistory, Build3DSetupPrompt(isOmniCollection));
+            if (ContextualRequestRouter.MessageSuggestsAudioTools(lastUserMessage))
+                AppendSystemInstruction(chatHistory, BuildAudioSetupPrompt(isOmniCollection));
             AppendSystemInstruction(chatHistory, BuildToolHistoryPrompt(effectiveMessages, currentUser));
 
             if (!drafting && _browserPanel.IsOpen)
@@ -1178,6 +1180,32 @@ public sealed class ChatCompletionService : IChatCompletionService
         return "The user asked for a 3D model. No Lemonade model labeled 3D is installed on this device. " +
                "Say that a 3D model (for example TRELLIS-3D) must be installed on the Lemonade page and refreshed. " +
                "Do not say Cloud images is turned off, and do not claim to have created a 3D model.";
+    }
+
+    /// <summary>
+    /// Explains audio-generation setup instead of letting a music/SFX request fall
+    /// through to playback, image, or video tools.
+    /// </summary>
+    private string BuildAudioSetupPrompt(bool isOmniCollection)
+    {
+        if (isOmniCollection)
+        {
+            return "The user asked to generate music or a sound effect. Lemonade Omni runs server-side tools and " +
+                   "disables Wizionic client tools. Say that audio generation needs a regular (non-Omni) chat model.";
+        }
+
+        if (IsModuleActive("LemonadeAudio"))
+            return "";
+
+        if (!_toolGate.IsToolEnabled(BuiltinToolCatalog.LocalAudio))
+        {
+            return "The user asked to generate music or a sound effect. Lemonade audio is turned off in " +
+                   "Tools → Built-in. Say that it can be re-enabled there.";
+        }
+
+        return "The user asked to generate music or a sound effect. No Lemonade audio-generation model is installed. " +
+               "Say that ACE-Step-Music (music) or ThinkSound-SFX (sound effects) must be installed on the Lemonade " +
+               "page and refreshed, and do not claim to have generated audio.";
     }
 
     private static readonly Regex TraceStampRegex =

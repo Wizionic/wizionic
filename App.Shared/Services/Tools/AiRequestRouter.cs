@@ -21,7 +21,7 @@ public sealed class AiRequestRouter
 
     private static readonly HashSet<string> KnownModules = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Native", "Cloud", "Lemonade", "Lemonade3D", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent", "Skills"
+        "Native", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent", "Skills"
     };
 
     private readonly ChatModelCatalogService _catalog;
@@ -316,6 +316,8 @@ public sealed class AiRequestRouter
             sb.Append("Lemonade: local draw/generate images, edit images, or speak text. ");
         if (Has("Lemonade3D"))
             sb.Append("Lemonade3D: reconstruct a 3D model (GLB) from an image in the chat. Use for 3D, mesh, GLB, or \"make this image 3D\". ");
+        if (Has("LemonadeAudio"))
+            sb.Append("LemonadeAudio: generate new music or sound effects (WAV). Use for songs, jingles, soundtracks, SFX, or ambience; not for playing existing music on a device. ");
         if (Has("Gallery"))
             sb.Append("Gallery: albums/save photos. ");
         if (Has("Calendar"))
@@ -365,6 +367,8 @@ public sealed class AiRequestRouter
             sb.AppendLine("Example utility: {\"modules\":[\"Native\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"weather or current facts\"}");
         if (Has("Lemonade3D"))
             sb.AppendLine("Example 3D: {\"modules\":[\"Lemonade3D\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"make this image 3D\"}");
+        if (Has("LemonadeAudio"))
+            sb.AppendLine("Example audio: {\"modules\":[\"LemonadeAudio\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"generate a song\"}");
         if (Has("Skills"))
             sb.AppendLine("Example skill authoring: {\"modules\":[\"Skills\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"create a new skill from the workflow\"}");
         sb.AppendLine();

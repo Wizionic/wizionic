@@ -28,6 +28,14 @@ public static class SkillToolResolver
         ["lemonade-3d"] = "Lemonade3D",
         ["lemonade_generate_3d"] = "Lemonade3D",
         ["3d"] = "Lemonade3D",
+        ["lemonadeaudio"] = "LemonadeAudio",
+        ["lemonade-audio"] = "LemonadeAudio",
+        ["lemonade_generate_music"] = "LemonadeAudio",
+        ["lemonade_generate_sound_effect"] = "LemonadeAudio",
+        ["generate_music"] = "LemonadeAudio",
+        ["generate_sound_effect"] = "LemonadeAudio",
+        ["music"] = "LemonadeAudio",
+        ["sfx"] = "LemonadeAudio",
         ["native"] = "Native",
         ["pdf"] = "Pdf",
         ["generate_pdf"] = "Pdf",
@@ -88,7 +96,7 @@ public static class SkillToolResolver
     /// </summary>
     public static readonly string[] DefaultModules =
     [
-        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "Pdf", "HomeAssistant", "BrowserAgent"
+        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "Pdf", "HomeAssistant", "BrowserAgent"
     ];
 
     public static Resolution Resolve(string? allowedTools)
@@ -126,7 +134,8 @@ public static class SkillToolResolver
             }
 
             // Pascal/camel module names as-is
-            if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D" or "Native" or "Pdf"
+            if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D"
+                or "LemonadeAudio" or "Native" or "Pdf"
                 or "HomeAssistant" or "BrowserAgent" or "Skills")
             {
                 modules.Add(token);
@@ -171,6 +180,9 @@ public static class SkillToolResolver
         ("Lemonade", "Lemonade (image/STT/TTS)", "Local AI"),
         ("Lemonade3D", "Lemonade 3D (image → GLB)", "Local AI"),
         ("lemonade_generate_3d", "lemonade_generate_3d", "Local AI"),
+        ("LemonadeAudio", "Lemonade audio (music/SFX)", "Local AI"),
+        ("lemonade_generate_music", "lemonade_generate_music", "Local AI"),
+        ("lemonade_generate_sound_effect", "lemonade_generate_sound_effect", "Local AI"),
         ("Native", "Native (search, weather, time)", "Native"),
         ("search_web", "search_web", "Native"),
         ("get_current_weather", "get_current_weather", "Native"),

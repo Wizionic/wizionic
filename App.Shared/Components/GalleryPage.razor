@@ -127,6 +127,15 @@
                                                   Height="520" />
                             </div>
                         }
+                        else if (current?.ContentType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
+                                 && !string.IsNullOrEmpty(lightboxBlobUrl))
+                        {
+                            <div class="gallery-lightbox-audio">
+                                <i class="bi bi-soundwave" aria-hidden="true"></i>
+                                <audio controls preload="metadata" src="@lightboxBlobUrl"></audio>
+                                <div class="gallery-lightbox-audio-name">@current?.Name</div>
+                            </div>
+                        }
                         else if (!string.IsNullOrEmpty(lightboxBlobUrl))
                         {
                             <img src="@lightboxBlobUrl" alt="@(current?.Name ?? "Photo")" />
@@ -168,6 +177,10 @@
                                 {
                                     <text>No 3D models yet. Use Make 3D on an image in Chat or Gallery.</text>
                                 }
+                                else if (string.Equals(activeAlbumId, LemonadeAudioCreationDefaults.AlbumId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <text>No audio yet. Ask Chat to generate music or a sound effect.</text>
+                                }
                                 else
                                 {
                                     <text>No images yet. Tap + to upload or add from chat.</text>
@@ -185,13 +198,24 @@
                                     ? $"aspect-ratio:{captured.Width}/{captured.Height};"
                                     : "";
                                 <div class="gallery-tile" style="@(layoutMode == LayoutMode.Masonry ? aspect : "")" @onclick="() => OpenLightbox(captured.Id)">
-                                    <img src="@(captured.ThumbnailUrl ?? captured.DataUrl)" alt="@captured.Name" loading="lazy" />
-                                    @if (IsModelAsset(captured))
+                                    @if (IsAudioAsset(captured))
                                     {
-                                        <span class="gallery-tile-badge" title="3D model">3D</span>
+                                        <div class="gallery-tile-audio" title="@captured.Name">
+                                            <i class="bi bi-soundwave" aria-hidden="true"></i>
+                                            <span>@captured.Name</span>
+                                        </div>
+                                        <span class="gallery-tile-badge" title="Audio clip">Audio</span>
+                                    }
+                                    else
+                                    {
+                                        <img src="@(captured.ThumbnailUrl ?? captured.DataUrl)" alt="@captured.Name" loading="lazy" />
+                                        @if (IsModelAsset(captured))
+                                        {
+                                            <span class="gallery-tile-badge" title="3D model">3D</span>
+                                        }
                                     }
                                     <div class="gallery-tile-menu" @onclick:stopPropagation>
-                                        <button type="button" id="tile-menu-@captured.Id" class="menu-button" @onclick="() => ToggleTileMenu(captured.Id)" title="Image options">⋮</button>
+                                        <button type="button" id="tile-menu-@captured.Id" class="menu-button" @onclick="() => ToggleTileMenu(captured.Id)" title="Options">⋮</button>
                                     </div>
                                 </div>
                             }
@@ -291,16 +315,16 @@
 
     @if (openTileMenuId != null)
     {
-        var tileIsModel = IsModelAsset(openTileMenuId);
+        var tileIsNonImage = IsModelAsset(openTileMenuId) || IsAudioAsset(openTileMenuId);
         <div class="menu-popup" style="@tilePopupStyle" @onclick:stopPropagation>
-            @if (!tileIsModel)
+            @if (!tileIsNonImage)
             {
                 <div @onclick="() => EditImageWithAi(openTileMenuId)">
                     <button type="button" class="menu-button"><i class="cf-icon bi bi-magic"></i></button>
                     Edit with AI
                 </div>
             }
-            @if (!tileIsModel && (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0))
+            @if (!tileIsNonImage && (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0))
             {
                 <div @onclick="() => MakeImage3D(openTileMenuId)">
                     <button type="button" class="menu-button"><i class="cf-icon bi bi-box"></i></button>
@@ -724,6 +748,13 @@
     private bool IsModelAsset(string? imageId) =>
         !string.IsNullOrEmpty(imageId)
         && currentImages.Any(i => i.Id == imageId && IsModelAsset(i));
+
+    private static bool IsAudioAsset(GalleryImage image) =>
+        image.ContentType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true;
+
+    private bool IsAudioAsset(string? imageId) =>
+        !string.IsNullOrEmpty(imageId)
+        && currentImages.Any(i => i.Id == imageId && IsAudioAsset(i));
 
     private async Task On3DSaved(Lemonade3DCreationResult result)
     {
@@ -1669,7 +1700,8 @@
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>Gallery Export</title>");
         sb.Append("<style>body{font-family:system-ui,sans-serif;margin:24px;background:#111;color:#eee}");
         sb.Append("h1,h2{margin:1.2rem 0 0.5rem} .grid{display:flex;flex-wrap:wrap;gap:8px}");
-        sb.Append("img{max-width:240px;max-height:240px;object-fit:cover;border-radius:8px}</style></head><body>");
+        sb.Append("img{max-width:240px;max-height:240px;object-fit:cover;border-radius:8px}");
+        sb.Append("audio{max-width:240px}</style></head><body>");
         sb.Append("<h1>Gallery Export</h1>");
 
         var any = false;
@@ -1700,8 +1732,7 @@
             sb.Append("<h2>").Append(EncodeHtml(a.Title)).Append("</h2><div class=\"grid\">");
             foreach (var img in images)
             {
-                if (string.IsNullOrEmpty(img.DataUrl)) continue;
-                sb.Append("<img src=\"").Append(img.DataUrl).Append("\" alt=\"").Append(EncodeHtml(img.Name)).Append("\"/>");
+                AppendExportItem(sb, img);
             }
             sb.Append("</div>");
         }
@@ -1723,12 +1754,12 @@
         sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>").Append(EncodeHtml(title)).Append("</title>");
         sb.Append("<style>body{font-family:system-ui,sans-serif;margin:24px;background:#111;color:#eee}");
         sb.Append("h1{margin:0 0 1rem}.grid{display:flex;flex-wrap:wrap;gap:8px}");
-        sb.Append("img{max-width:320px;max-height:320px;object-fit:cover;border-radius:8px}</style></head><body>");
+        sb.Append("img{max-width:320px;max-height:320px;object-fit:cover;border-radius:8px}");
+        sb.Append("audio{max-width:320px}</style></head><body>");
         sb.Append("<h1>").Append(EncodeHtml(title)).Append("</h1><div class=\"grid\">");
         foreach (var img in images)
         {
-            if (string.IsNullOrEmpty(img.DataUrl)) continue;
-            sb.Append("<img src=\"").Append(img.DataUrl).Append("\" alt=\"").Append(EncodeHtml(img.Name)).Append("\"/>");
+            AppendExportItem(sb, img);
         }
         sb.Append("</div></body></html>");
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
@@ -1741,6 +1772,21 @@
 
     private static string EncodeHtml(string s) =>
         s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+
+    private static void AppendExportItem(StringBuilder sb, GalleryImage image)
+    {
+        if (image.ContentType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
+            && !string.IsNullOrEmpty(image.DataBase64))
+        {
+            sb.Append("<audio controls preload=\"metadata\" src=\"data:")
+              .Append(image.ContentType).Append(";base64,").Append(image.DataBase64)
+              .Append("\"></audio>");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(image.DataUrl))
+            sb.Append("<img src=\"").Append(image.DataUrl).Append("\" alt=\"").Append(EncodeHtml(image.Name)).Append("\"/>");
+    }
 
     private static readonly char[] InvalidFileNameChars = { '<', '>', ':', '"', '|', '?', '*', '\\', '/' };
 

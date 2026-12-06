@@ -56,7 +56,7 @@
         try {
             if (!b64) return null;
             var bytes = base64ToUint8(b64);
-            var mime = contentType && contentType.indexOf('image/') === 0 ? contentType : 'image/jpeg';
+            var mime = contentType && contentType.indexOf('/') > 0 ? contentType : 'application/octet-stream';
             return URL.createObjectURL(new Blob([bytes], { type: mime }));
         } catch (e) {
             console.warn('galleryObjectUrlFromBase64 failed', e);

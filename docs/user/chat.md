@@ -46,6 +46,8 @@ A **direct** image (palette, or Send with an image model selected) never goes th
 
 Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. Uploaded images get a **3D** button beside the thumbnail and in the full-size preview. The GLB opens in an interactive viewer; every generated model is also saved automatically to **Gallery → 3D Models**. Gallery tiles offer **Make 3D** in their ⋮ menu. You can also ask in chat — “make this image 3D” or “turn it into a 3D model” — and the model calls the native `lemonade_generate_3d` tool. See [Lemonade](/help/lemonade).
 
+Ask for music or a sound effect — “make a 30-second synthwave theme”, “sound effect of glass shattering” — and the model calls the native Lemonade audio tools. The clip appears with an inline player and is saved automatically to **Gallery → Audio**. See [Lemonade](/help/lemonade).
+
 ## PDF documents
 
 Ask for a PDF — "make a PDF report about…", "turn this into a PDF", "export this note as PDF" — and a tool-capable model calls `generate_pdf`. The PDF is rendered **on your device** and appears under the reply as a card with a **Download** button. Click **Save to Documents** to keep it in the device-local [Documents](/documents) library (or ask the model to save it). Headings, lists, bold/italic, code blocks, quotes, and links are supported; tables and images are not rendered yet. The file is stored encrypted with the conversation like any attachment.
