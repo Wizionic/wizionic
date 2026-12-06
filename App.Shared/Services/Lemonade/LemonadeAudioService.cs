@@ -34,8 +34,13 @@ public sealed class LemonadeAudioService : ILemonadeAudioService
         get
         {
             var names = ModelNames;
+            var pinned = StripPrefix(ModelProfileId.ResolveMusicModelId(_keyStore));
+            if (!string.IsNullOrWhiteSpace(pinned)
+                && names.Any(n => n.Equals(pinned, StringComparison.OrdinalIgnoreCase)))
+                return pinned;
+
             var preferred = _keyStore.LemonadeModelSettingsList
-                .Where(m => m.IsAudioGeneration && IsMusicModel(m))
+                .Where(m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m))
                 .Select(m => m.Name)
                 .FirstOrDefault();
             return preferred ?? names.FirstOrDefault();
@@ -47,8 +52,13 @@ public sealed class LemonadeAudioService : ILemonadeAudioService
         get
         {
             var names = ModelNames;
+            var pinned = StripPrefix(ModelProfileId.ResolveSfxModelId(_keyStore));
+            if (!string.IsNullOrWhiteSpace(pinned)
+                && names.Any(n => n.Equals(pinned, StringComparison.OrdinalIgnoreCase)))
+                return pinned;
+
             var preferred = _keyStore.LemonadeModelSettingsList
-                .Where(m => m.IsAudioGeneration && IsSfxModel(m))
+                .Where(m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m))
                 .Select(m => m.Name)
                 .FirstOrDefault();
             return preferred ?? names.FirstOrDefault();
@@ -56,10 +66,12 @@ public sealed class LemonadeAudioService : ILemonadeAudioService
     }
 
     public bool HasMusicModel =>
-        _keyStore.LemonadeModelSettingsList.Any(m => m.IsAudioGeneration && IsMusicModel(m));
+        _keyStore.LemonadeModelSettingsList.Any(m =>
+            m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m));
 
     public bool HasSfxModel =>
-        _keyStore.LemonadeModelSettingsList.Any(m => m.IsAudioGeneration && IsSfxModel(m));
+        _keyStore.LemonadeModelSettingsList.Any(m =>
+            m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m));
 
     public string? GetModelLabel(string model)
     {
@@ -160,22 +172,6 @@ public sealed class LemonadeAudioService : ILemonadeAudioService
         {
             return LemonadeAudioResult.Fail(FriendlyNetworkError(ex));
         }
-    }
-
-    private static bool IsMusicModel(LemonadeModelSettings m)
-    {
-        var key = $"{m.Name} {m.Recipe} {m.Label}";
-        return key.Contains("ace", StringComparison.OrdinalIgnoreCase)
-               || key.Contains("music", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsSfxModel(LemonadeModelSettings m)
-    {
-        var key = $"{m.Name} {m.Recipe} {m.Label}";
-        return key.Contains("thinksound", StringComparison.OrdinalIgnoreCase)
-               || key.Contains("sfx", StringComparison.OrdinalIgnoreCase)
-               || key.Contains("sound", StringComparison.OrdinalIgnoreCase)
-               || key.Contains("moss", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string StripPrefix(string? model) =>

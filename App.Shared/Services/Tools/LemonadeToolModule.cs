@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using App.Core.Lemonade;
+using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
 
@@ -17,19 +18,22 @@ public sealed class LemonadeToolModule : IToolModule
     private readonly IConversationMediaBuffer _media;
     private readonly IToolConversationContext _convoCtx;
     private readonly IToolExecutionTrace _trace;
+    private readonly IKeyStore _keyStore;
 
     public LemonadeToolModule(
         ILemonadeImageService images,
         ILemonadeSpeechService speech,
         IConversationMediaBuffer media,
         IToolConversationContext convoCtx,
-        IToolExecutionTrace trace)
+        IToolExecutionTrace trace,
+        IKeyStore keyStore)
     {
         _images = images;
         _speech = speech;
         _media = media;
         _convoCtx = convoCtx;
         _trace = trace;
+        _keyStore = keyStore;
     }
 
     public string ModuleName => "Lemonade";
@@ -90,7 +94,7 @@ public sealed class LemonadeToolModule : IToolModule
         [Description("Optional size like 512x512 or 1024x1024.")] string? size = null,
         [Description("Optional inference steps (turbo models often use 4–9).")] int? steps = null)
     {
-        var model = _images.DefaultImageModel;
+        var model = ResolveImageModel();
         _trace.Record($"🍋 lemonade_generate_image(model={model ?? "?"})");
         var result = await _images.GenerateAsync(new LemonadeImageGenerateRequest(
             Prompt: prompt,
@@ -135,7 +139,7 @@ public sealed class LemonadeToolModule : IToolModule
             return "Edit failed: invalid image base64.";
         }
 
-        var model = _images.DefaultEditModel;
+        var model = ResolveEditModel();
         _trace.Record($"🍋 lemonade_edit_image(model={model ?? "?"})");
         var result = await _images.EditAsync(new LemonadeImageEditRequest(
             Prompt: prompt,
@@ -180,5 +184,44 @@ public sealed class LemonadeToolModule : IToolModule
     {
         var convoId = _convoCtx.ConversationId ?? "_default";
         return _media.AddImage(convoId, base64, contentType, name, source);
+    }
+
+    /// <summary>
+    /// Profile image slot wins, then a raw Lemonade chat model that can generate
+    /// images, then the Lemonade-wide default. Keeps the chat tool aligned with
+    /// the image panel.
+    /// </summary>
+    private string? ResolveImageModel()
+    {
+        var fromProfile = ResolveLemonadeSlot(ModelProfileId.ResolveImageModelId(_keyStore));
+        if (!string.IsNullOrWhiteSpace(fromProfile) && _images.ModelSupportsGenerate(fromProfile))
+            return fromProfile;
+
+        var fromChat = ResolveLemonadeSlot(_convoCtx.ModelId);
+        if (!string.IsNullOrWhiteSpace(fromChat) && _images.ModelSupportsGenerate(fromChat))
+            return fromChat;
+
+        return _images.DefaultImageModel;
+    }
+
+    private string? ResolveEditModel()
+    {
+        var fromProfile = ResolveLemonadeSlot(ModelProfileId.ResolveEditModelId(_keyStore));
+        if (!string.IsNullOrWhiteSpace(fromProfile) && _images.ModelSupportsEdit(fromProfile))
+            return fromProfile;
+
+        var fromChat = ResolveLemonadeSlot(_convoCtx.ModelId);
+        if (!string.IsNullOrWhiteSpace(fromChat) && _images.ModelSupportsEdit(fromChat))
+            return fromChat;
+
+        return _images.DefaultEditModel;
+    }
+
+    private static string? ResolveLemonadeSlot(string? slot)
+    {
+        if (string.IsNullOrWhiteSpace(slot) || !ModelProfileId.IsLemonadeCatalog(slot))
+            return null;
+        var name = slot.Split('/', 2)[1].Trim();
+        return name.Length == 0 ? null : name;
     }
 }

@@ -186,16 +186,17 @@ Wizionic treats **two local OpenAI-compatible servers** as first-class peers. Bo
 | `lemonade/*` **Omni** collection (`IsOmniCollection`) | Chat completion with **client tools disabled** so Lemonade’s server-side planner owns image/edit/TTS. The collection also exposes image/edit/TTS/STT roles through its components. |
 | `cloud/*` multi-modal model | Chat, plus image/edit/TTS/STT when the model has those roles |
 
-Capability icons and toolbar actions follow the **selected model’s own capabilities**. A model profile overrides a role when its slot is set; an empty slot falls back to the chat model’s capability.
+Capability icons and toolbar actions follow the **selected model’s own capabilities**. A model profile overrides a role when its slot is set; an empty slot falls back to the chat model’s capability or the best installed local model.
 
 ### Model capabilities and profiles
 
 Capabilities live on the model, independent of how a profile selects it:
 
 - `SupportsChat` is explicit (nullable for legacy data). A model can be Chat + STT + TTS at the same time.
-- `SupportsTools`, `SupportsVision`, `IsImage`, `IsEdit`, `IsTts`, `IsTranscription`, `IsEmbeddings`, `IsReranking`.
+- `SupportsTools`, `SupportsVision`, `IsImage`, `IsEdit`, `IsTts`, `IsTranscription`, `IsAudioGeneration`, `Is3D`, `IsVideo`, `IsEmbeddings`, `IsReranking`.
 - Lemonade Omni collections store `ImageTargetModel`, `EditTargetModel`, `TtsTargetModel`, and `SttTargetModel`. `LemonadeModelCatalogResolver.ResolveTargetModel` maps the Omni entry to the concrete endpoint model (`kokoro-v1`, `Whisper-Tiny`, the image component).
-- Resolution order for palette/mic/Speak/Read aloud: **profile slot → selected chat model capability → off**.
+- Resolution order for palette/mic/Speak/Read aloud/3D/audio: **profile slot → selected chat model capability (image/edit) → best installed Lemonade model → off**.
+- `ModelProfile.Model3DId`, `MusicModelId`, and `SfxModelId` pin Lemonade media models for the profile. The native image tools resolve the profile Image/Edit slots first, so the composer and chat use the same model.
 - Profiles remain useful for pinning a stack across providers; they are no longer the only place a modality can exist.
 
 **Key files:** `LemonadeModelSettings.cs`, `CloudProviderConfig.cs`, `ChatModelInfo.cs`, `LemonadeModelCatalogResolver.cs`, `CloudModelCatalogResolver.cs`, `ChatModelCatalogService.cs`, `ChatPage.razor`, `SettingsPage.razor`, `ChatCompletionService.cs`

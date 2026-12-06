@@ -23,6 +23,9 @@ public static class LemonadeWorkspaceSync
         p.RoutingModelId = Keep(p.RoutingModelId) ?? PickRouting(models);
         p.ImageModelId = Keep(p.ImageModelId) ?? Qualify(Pick(models, m => m.IsImage));
         p.EditModelId = Keep(p.EditModelId) ?? Qualify(Pick(models, m => m.IsEdit));
+        p.Model3DId = Keep(p.Model3DId) ?? Qualify(Pick(models, m => m.Is3D));
+        p.MusicModelId = Keep(p.MusicModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsMusic(m)));
+        p.SfxModelId = Keep(p.SfxModelId) ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m)));
         p.TtsModelId = Keep(p.TtsModelId) ?? Qualify(Pick(models, m => m.IsTts));
         p.SttModelId = Keep(p.SttModelId) ?? Qualify(Pick(models, m => m.IsTranscription));
         if (string.IsNullOrWhiteSpace(p.Voice) && !string.IsNullOrWhiteSpace(p.TtsModelId))

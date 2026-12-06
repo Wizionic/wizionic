@@ -34,7 +34,15 @@ public sealed class Lemonade3DService : ILemonade3DService
         get
         {
             var names = ModelNames;
-            return names.Count == 0 ? null : names[0];
+            if (names.Count == 0)
+                return null;
+
+            var pinned = StripPrefix(ModelProfileId.Resolve3DModelId(_keyStore));
+            if (!string.IsNullOrWhiteSpace(pinned)
+                && names.Any(n => n.Equals(pinned, StringComparison.OrdinalIgnoreCase)))
+                return pinned;
+
+            return names[0];
         }
     }
 

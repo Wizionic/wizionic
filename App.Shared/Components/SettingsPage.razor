@@ -24,6 +24,7 @@
 @using App.Core.Sync
 @using App.Core.Chat
 @using App.Core.Cloud
+@using App.Core.Lemonade
 @using App.Core.Tools
 @using App.Shared.Services
 @using App.Shared.Services.Tools
@@ -636,6 +637,36 @@
                 </select>
             </div>
             <div>
+                <label>3D model</label>
+                <select class="form-select form-select-sm" @bind="profile3DDraft">
+                    <option value="">Auto — first installed 3D model</option>
+                    @foreach (var m in profile3DOptions)
+                    {
+                        <option value="@m.Id">@m.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label>Music</label>
+                <select class="form-select form-select-sm" @bind="profileMusicDraft">
+                    <option value="">Auto — best installed music model</option>
+                    @foreach (var m in profileMusicOptions)
+                    {
+                        <option value="@m.Id">@m.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label>Sound effects</label>
+                <select class="form-select form-select-sm" @bind="profileSfxDraft">
+                    <option value="">Auto — best installed sound-effect model</option>
+                    @foreach (var m in profileSfxOptions)
+                    {
+                        <option value="@m.Id">@m.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
                 <label>Text-to-speech</label>
                 <select class="form-select form-select-sm" @bind="profileTtsDraft">
                     <option value="">— none —</option>
@@ -1062,6 +1093,9 @@
     private string profileRoutingDraft = "";
     private string profileImageDraft = "";
     private string profileEditDraft = "";
+    private string profile3DDraft = "";
+    private string profileMusicDraft = "";
+    private string profileSfxDraft = "";
     private string profileTtsDraft = "";
     private string profileSttDraft = "";
     private string profileVoiceDraft = "";
@@ -1070,6 +1104,9 @@
     private List<(string Id, string Label)> profileChatOptions = new();
     private List<(string Id, string Label)> profileImageOptions = new();
     private List<(string Id, string Label)> profileEditOptions = new();
+    private List<(string Id, string Label)> profile3DOptions = new();
+    private List<(string Id, string Label)> profileMusicOptions = new();
+    private List<(string Id, string Label)> profileSfxOptions = new();
     private List<(string Id, string Label)> profileTtsOptions = new();
     private List<(string Id, string Label)> profileSttOptions = new();
     private List<(string Id, string Label)> profileVisionOptions = new();
@@ -1328,6 +1365,32 @@
             .Select(m => (m.Id, m.Label))
             .ToList();
 
+        profile3DOptions = KeyStore.LemonadeModelSettingsList
+            .Where(m => m.Is3D)
+            .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, "3D")))
+            .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var audioModels = KeyStore.LemonadeModelSettingsList
+            .Where(m => m.IsAudioGeneration)
+            .ToList();
+
+        var musicModels = audioModels.Where(LemonadeAudioModelKind.IsMusic).ToList();
+        if (musicModels.Count == 0)
+            musicModels = audioModels;
+        profileMusicOptions = musicModels
+            .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, AudioKindLabel(m))))
+            .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var sfxModels = audioModels.Where(LemonadeAudioModelKind.IsSfx).ToList();
+        if (sfxModels.Count == 0)
+            sfxModels = audioModels;
+        profileSfxOptions = sfxModels
+            .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, AudioKindLabel(m))))
+            .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         profileVisionOptions = catalog
             .Where(m => m.SupportsVision && !m.IsImageGeneration)
             .Select(m => (m.Id, m.Label))
@@ -1367,6 +1430,19 @@
         }
     }
 
+    private static string LemonadeModelLabel(LemonadeModelSettings model, string kind)
+    {
+        var name = string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label;
+        return $"{name} ({kind}, Lemonade)";
+    }
+
+    private static string AudioKindLabel(LemonadeModelSettings model)
+    {
+        var music = LemonadeAudioModelKind.IsMusic(model);
+        var sfx = LemonadeAudioModelKind.IsSfx(model);
+        return music && sfx ? "Music/SFX" : music ? "Music" : sfx ? "SFX" : "Audio";
+    }
+
     private bool ProfileChatIsOmni
     {
         get
@@ -1389,6 +1465,9 @@
         profileRoutingDraft = p?.RoutingModelId ?? "";
         profileImageDraft = p?.ImageModelId ?? "";
         profileEditDraft = p?.EditModelId ?? "";
+        profile3DDraft = p?.Model3DId ?? "";
+        profileMusicDraft = p?.MusicModelId ?? "";
+        profileSfxDraft = p?.SfxModelId ?? "";
         profileTtsDraft = p?.TtsModelId ?? "";
         profileSttDraft = p?.SttModelId ?? "";
         profileVoiceDraft = p?.Voice ?? "";
@@ -1404,6 +1483,9 @@
         profileRoutingDraft = "";
         profileImageDraft = "";
         profileEditDraft = "";
+        profile3DDraft = "";
+        profileMusicDraft = "";
+        profileSfxDraft = "";
         profileTtsDraft = "";
         profileSttDraft = "";
         profileVoiceDraft = "";
@@ -1436,6 +1518,9 @@
                 RoutingModelId = EmptyToNull(profileRoutingDraft),
                 ImageModelId = EmptyToNull(profileImageDraft),
                 EditModelId = EmptyToNull(profileEditDraft),
+                Model3DId = EmptyToNull(profile3DDraft),
+                MusicModelId = EmptyToNull(profileMusicDraft),
+                SfxModelId = EmptyToNull(profileSfxDraft),
                 TtsModelId = EmptyToNull(profileTtsDraft),
                 SttModelId = EmptyToNull(profileSttDraft),
                 Voice = EmptyToNull(profileVoiceDraft),

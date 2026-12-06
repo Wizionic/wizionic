@@ -288,9 +288,17 @@
             .Where(m => m.Is3D)
             .OrderBy(m => m.Label ?? m.Name, StringComparer.OrdinalIgnoreCase));
 
+        var profileSlot = ModelProfileId.Resolve3DModelId(KeyStore);
+        var profileName = profileSlot is not null
+                          && profileSlot.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase)
+            ? profileSlot.Split('/', 2)[1].Trim()
+            : null;
+
         _selectedModel = _models.Any(m => m.Name.Equals(previous, StringComparison.OrdinalIgnoreCase))
             ? previous
-            : _models.FirstOrDefault()?.Name;
+            : _models.Any(m => m.Name.Equals(profileName, StringComparison.OrdinalIgnoreCase))
+                ? profileName
+                : _models.FirstOrDefault()?.Name;
     }
 
     private async Task RefreshModelsAsync()

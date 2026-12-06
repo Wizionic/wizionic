@@ -16,6 +16,9 @@ public sealed class ModelProfile
     public string? RoutingModelId { get; set; }
     public string? ImageModelId { get; set; }
     public string? EditModelId { get; set; }
+    public string? Model3DId { get; set; }
+    public string? MusicModelId { get; set; }
+    public string? SfxModelId { get; set; }
     public string? TtsModelId { get; set; }
     public string? SttModelId { get; set; }
     public string? Voice { get; set; }
@@ -29,6 +32,9 @@ public sealed class ModelProfile
         RoutingModelId = RoutingModelId,
         ImageModelId = ImageModelId,
         EditModelId = EditModelId,
+        Model3DId = Model3DId,
+        MusicModelId = MusicModelId,
+        SfxModelId = SfxModelId,
         TtsModelId = TtsModelId,
         SttModelId = SttModelId,
         Voice = Voice,
@@ -105,6 +111,15 @@ public static class ModelProfileId
             return null;
         return NullIfEmpty(p.EditModelId) ?? NullIfEmpty(p.ImageModelId);
     }
+
+    public static string? Resolve3DModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
+        NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.Model3DId);
+
+    public static string? ResolveMusicModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
+        NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.MusicModelId);
+
+    public static string? ResolveSfxModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
+        NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.SfxModelId);
 
     public static string? ResolveTtsModelId(IKeyStore keys, string? pickerOrCatalogId = null) =>
         NullIfEmpty(GetSelectedProfile(keys, pickerOrCatalogId)?.TtsModelId);
