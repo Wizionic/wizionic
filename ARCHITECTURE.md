@@ -401,7 +401,7 @@ Is selected model vision-capable?
 
 | Surface | Where | Purpose |
 |---------|-------|---------|
-| **Model profiles** (`SettingsPage.razor`) | Profile → **Vision proxy** | The only user-facing vision-proxy slot. `ModelProfile.VisionProxyModelId` is resolved by `ModelProfileId.ResolveVisionProxyModelId`. |
+| **Model profiles** (`SettingsPage.razor`) | Profile → **Vision** | The only user-facing vision-proxy slot. `ModelProfile.VisionProxyModelId` is resolved by `ModelProfileId.ResolveVisionProxyModelId`. |
 | **Server proxied providers** (`appsettings` + `AiProviderProxyOptions`) | `IsVisionProxy` on a model entry | Same pattern for CORS-restricted cloud models routed via `POST /api/proxy/chat`. Handled in `AiProviderProxyService.ApplyVisionProxyAsync`. |
 | **Chat UI** (`Chat.razor`) | Eye icon on input bar | Shows when the current model relies on a proxy; tooltip names the proxy model. |
 

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using App.Core.Lemonade;
+using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +19,7 @@ public sealed class LemonadeAudioToolModule : IToolModule
     private readonly IToolExecutionTrace _trace;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IKeyStore _keyStore;
 
     public LemonadeAudioToolModule(
         ILemonadeAudioService audio,
@@ -25,7 +27,8 @@ public sealed class LemonadeAudioToolModule : IToolModule
         IToolConversationContext convoCtx,
         IToolExecutionTrace trace,
         IServiceProvider services,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        IKeyStore keyStore)
     {
         _audio = audio;
         _media = media;
@@ -33,6 +36,7 @@ public sealed class LemonadeAudioToolModule : IToolModule
         _trace = trace;
         _services = services;
         _scopeFactory = scopeFactory;
+        _keyStore = keyStore;
     }
 
     public string ModuleName => "LemonadeAudio";
@@ -135,13 +139,29 @@ public sealed class LemonadeAudioToolModule : IToolModule
             }
         }
 
+        var modelSource = "auto";
+        if (explicitModel)
+        {
+            modelSource = "explicit";
+        }
+        else
+        {
+            var pinnedSlot = kind == "music"
+                ? ModelProfileId.ResolveMusicModelId(_keyStore)
+                : ModelProfileId.ResolveSfxModelId(_keyStore);
+            var pinnedName = SlotName(pinnedSlot);
+            if (!string.IsNullOrWhiteSpace(pinnedName)
+                && pinnedName.Equals(selectedModel, StringComparison.OrdinalIgnoreCase))
+                modelSource = "profile";
+        }
+
         var duration = durationSeconds is > 0
             ? durationSeconds.Value
             : (kind == "music" ? 30 : 5);
         duration = Math.Clamp(duration, kind == "music" ? 3 : 1, kind == "music" ? 180 : 30);
 
         var toolName = kind == "music" ? "lemonade_generate_music" : "lemonade_generate_sound_effect";
-        _trace.Record($"{(kind == "music" ? "🎵" : "🔊")} {toolName}(model={_audio.GetModelLabel(selectedModel) ?? selectedModel}, {duration}s)");
+        _trace.Record($"{(kind == "music" ? "🎵" : "🔊")} {toolName}(model={_audio.GetModelLabel(selectedModel) ?? selectedModel}, {duration}s, source={modelSource})");
         if (!string.IsNullOrWhiteSpace(modelNote))
             _trace.Record("   ⚠️ " + modelNote);
 
@@ -216,5 +236,13 @@ public sealed class LemonadeAudioToolModule : IToolModule
         var notePart = string.IsNullOrWhiteSpace(modelNote) ? "" : " " + modelNote;
         return $"OK: {label} generated ({duration}s). artifact_id={artifactId}. {savedNote}{notePart} " +
                "The audio is displayed in chat (do not re-output audio data).";
+    }
+
+    private static string? SlotName(string? slot)
+    {
+        if (string.IsNullOrWhiteSpace(slot) || !ModelProfileId.IsLemonadeCatalog(slot))
+            return null;
+        var name = slot.Split('/', 2)[1].Trim();
+        return name.Length == 0 ? null : name;
     }
 }

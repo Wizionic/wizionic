@@ -89,7 +89,7 @@ Optional. Settings toggle logs router, model-load, and chat request/response for
 
 ## Model profiles {#model-profiles}
 
-A **profile** is a named stack: chat model plus image, edit, 3D, music, sound effects, TTS, STT, voice, optional routing-model override, and optional vision proxy. A profile slot overrides the chat model’s own role for that modality.
+A **profile** is a named stack: optional routing override, chat, vision, image, edit, 3D, music, sound effects, TTS, STT, and voice. A profile slot overrides the chat model’s own role for that modality.
 
 Chat lists profiles at the top of the model menu. The image panel, mic, Speak, 3D tool, and audio tools use the profile slots when they are set. If a slot is empty, they fall back to the selected chat model’s own capability or the best installed Lemonade model.
 

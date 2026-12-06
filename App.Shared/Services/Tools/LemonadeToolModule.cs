@@ -94,8 +94,8 @@ public sealed class LemonadeToolModule : IToolModule
         [Description("Optional size like 512x512 or 1024x1024.")] string? size = null,
         [Description("Optional inference steps (turbo models often use 4–9).")] int? steps = null)
     {
-        var model = ResolveImageModel();
-        _trace.Record($"🍋 lemonade_generate_image(model={model ?? "?"})");
+        var (model, modelSource) = ResolveImageModel();
+        _trace.Record($"🍋 lemonade_generate_image(model={model ?? "?"}, source={modelSource})");
         var result = await _images.GenerateAsync(new LemonadeImageGenerateRequest(
             Prompt: prompt,
             Model: model,
@@ -139,8 +139,8 @@ public sealed class LemonadeToolModule : IToolModule
             return "Edit failed: invalid image base64.";
         }
 
-        var model = ResolveEditModel();
-        _trace.Record($"🍋 lemonade_edit_image(model={model ?? "?"})");
+        var (model, modelSource) = ResolveEditModel();
+        _trace.Record($"🍋 lemonade_edit_image(model={model ?? "?"}, source={modelSource})");
         var result = await _images.EditAsync(new LemonadeImageEditRequest(
             Prompt: prompt,
             ImagePngBytes: bytes,
@@ -191,30 +191,30 @@ public sealed class LemonadeToolModule : IToolModule
     /// images, then the Lemonade-wide default. Keeps the chat tool aligned with
     /// the image panel.
     /// </summary>
-    private string? ResolveImageModel()
+    private (string? Model, string Source) ResolveImageModel()
     {
         var fromProfile = ResolveLemonadeSlot(ModelProfileId.ResolveImageModelId(_keyStore));
         if (!string.IsNullOrWhiteSpace(fromProfile) && _images.ModelSupportsGenerate(fromProfile))
-            return fromProfile;
+            return (fromProfile, "profile");
 
         var fromChat = ResolveLemonadeSlot(_convoCtx.ModelId);
         if (!string.IsNullOrWhiteSpace(fromChat) && _images.ModelSupportsGenerate(fromChat))
-            return fromChat;
+            return (fromChat, "chat");
 
-        return _images.DefaultImageModel;
+        return (_images.DefaultImageModel, "default");
     }
 
-    private string? ResolveEditModel()
+    private (string? Model, string Source) ResolveEditModel()
     {
         var fromProfile = ResolveLemonadeSlot(ModelProfileId.ResolveEditModelId(_keyStore));
         if (!string.IsNullOrWhiteSpace(fromProfile) && _images.ModelSupportsEdit(fromProfile))
-            return fromProfile;
+            return (fromProfile, "profile");
 
         var fromChat = ResolveLemonadeSlot(_convoCtx.ModelId);
         if (!string.IsNullOrWhiteSpace(fromChat) && _images.ModelSupportsEdit(fromChat))
-            return fromChat;
+            return (fromChat, "chat");
 
-        return _images.DefaultEditModel;
+        return (_images.DefaultEditModel, "default");
     }
 
     private static string? ResolveLemonadeSlot(string? slot)

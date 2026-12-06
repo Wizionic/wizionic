@@ -30,7 +30,7 @@ Models are grouped by source:
 - **Your cloud keys** — any OpenAI-compatible provider you add on [Cloud providers](/cloud-providers).
 - **Hosted / proxied** — only if the site offers them. Those requests go through wizionic.com.
 
-If a model cannot see images, a **vision proxy** on the selected profile can describe attachments as text first. Set it under [Settings → Model profiles](/settings).
+If a model cannot see images, **Vision** on the selected profile can describe attachments as text first. Set it under [Settings → Model profiles](/settings).
 
 ## What the model can do
 
@@ -57,7 +57,7 @@ Ask for a PDF — "make a PDF report about…", "turn this into a PDF", "export 
 Use **+ → Upload a file** in the chat box.
 
 - **Markdown, plain text, and common source/config files** (`.md`, `.txt`, `.cs`, `.json`, `.py`, and similar) are decoded and sent as text with your message. Any chat model can read them — vision is not required. Large files are truncated (the first ~80,000 characters) so they fit the context window.
-- **Images and PDFs** need a vision-capable model, or a **profile vision proxy** that describes the file first.
+- **Images and PDFs** need a vision-capable model, or a profile **Vision** model that describes the file first.
 - Office files (`.docx`, `.xlsx`, `.pptx`) and other binaries are not supported yet.
 
 Attachments stay in the conversation on this device. They are not uploaded to wizionic.com unless you chose a hosted/proxied model.

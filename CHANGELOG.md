@@ -35,7 +35,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Changed
 
 - Lemonade Omni models and profiles now state that Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled because Omni runs its own server-side tools.
-- The per-model **Vision proxy** checkbox was removed from Lemonade and Ollama. Vision proxy is now only a model-profile slot under **Settings → Model profiles**. Existing profile values are unchanged.
+- The per-model **Vision proxy** checkbox was removed from Lemonade and Ollama. Vision proxy is now only the profile **Vision** slot under **Settings → Model profiles**. Existing profile values are unchanged.
+- Model profiles now put **Routing**, **Chat**, and **Vision** first, followed by the media and speech slots. The old “Vision proxy (optional)” label is now **Vision**, and Chat/Routing drop “model” from their labels.
+- Image, 3D, and audio tool traces now show whether the model came from the profile slot, the raw chat model, the Lemonade default, or an explicit tool argument.
 - Model profile TTS/STT dropdowns include per-model cloud entries (`cloud/{provider}/{model}`) and Lemonade Omni/component targets, not just provider-level APIs.
 - Home Server on Windows is service-only again: the setup wizard and **Start** install, repair, and start the **Wizionic Home Server** service (including from the Microsoft Store build) and wait for `http://localhost:5150` to answer. There is no per-user fallback.
 - Starting an existing Home Server repairs a service that points at another install root, waits for a previous process to release port 5150, and retries once on a cold first start. Install/update writes the database path only after the final install root is known.

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using App.Core.Lemonade;
+using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,7 @@ public sealed class Lemonade3DToolModule : IToolModule
     private readonly IToolExecutionTrace _trace;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IKeyStore _keyStore;
 
     public Lemonade3DToolModule(
         ILemonade3DService threeD,
@@ -27,7 +29,8 @@ public sealed class Lemonade3DToolModule : IToolModule
         IToolConversationContext convoCtx,
         IToolExecutionTrace trace,
         IServiceProvider services,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        IKeyStore keyStore)
     {
         _threeD = threeD;
         _images = images;
@@ -36,6 +39,7 @@ public sealed class Lemonade3DToolModule : IToolModule
         _trace = trace;
         _services = services;
         _scopeFactory = scopeFactory;
+        _keyStore = keyStore;
     }
 
     public string ModuleName => "Lemonade3D";
@@ -120,7 +124,20 @@ public sealed class Lemonade3DToolModule : IToolModule
             return "No Lemonade 3D model is available. Install a model labeled 3D (for example TRELLIS-3D) " +
                    "on the Lemonade page, then refresh models.";
 
-        _trace.Record($"🧊 lemonade_generate_3d(model={_threeD.GetModelLabel(selectedModel) ?? selectedModel})");
+        var modelSource = "auto";
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            modelSource = "explicit";
+        }
+        else
+        {
+            var pinned = SlotName(ModelProfileId.Resolve3DModelId(_keyStore));
+            if (!string.IsNullOrWhiteSpace(pinned)
+                && pinned.Equals(selectedModel, StringComparison.OrdinalIgnoreCase))
+                modelSource = "profile";
+        }
+
+        _trace.Record($"🧊 lemonade_generate_3d(model={_threeD.GetModelLabel(selectedModel) ?? selectedModel}, source={modelSource})");
 
         var progress = new Progress<string>(message => _trace.Record("   " + message));
         Lemonade3DResult result;
@@ -194,5 +211,13 @@ public sealed class Lemonade3DToolModule : IToolModule
         _trace.Record($"   ✅ 3D model ready → artifact_id={artifactId}. {savedNote}");
         return $"OK: 3D model generated. artifact_id={artifactId}. {savedNote} " +
                "The model is displayed in chat (do not re-output model data).";
+    }
+
+    private static string? SlotName(string? slot)
+    {
+        if (string.IsNullOrWhiteSpace(slot) || !ModelProfileId.IsLemonadeCatalog(slot))
+            return null;
+        var name = slot.Split('/', 2)[1].Trim();
+        return name.Length == 0 ? null : name;
     }
 }

@@ -591,7 +591,17 @@
                 <input class="form-control form-control-sm" @bind="profileNameDraft" placeholder="Daily Grok" />
             </div>
             <div>
-                <label>Chat model</label>
+                <label>Routing (optional override)</label>
+                <select class="form-select form-select-sm" @bind="profileRoutingDraft">
+                    <option value="">Use Settings → Tool routing</option>
+                    @foreach (var m in routingModelOptions)
+                    {
+                        <option value="@m.Id">@m.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label>Chat</label>
                 <select class="form-select form-select-sm" @bind="profileChatDraft">
                     <option value="">— none —</option>
                     @foreach (var m in profileChatOptions)
@@ -607,10 +617,10 @@
                 }
             </div>
             <div>
-                <label>Routing model (optional override)</label>
-                <select class="form-select form-select-sm" @bind="profileRoutingDraft">
-                    <option value="">Use Settings → Tool routing</option>
-                    @foreach (var m in routingModelOptions)
+                <label>Vision</label>
+                <select class="form-select form-select-sm" @bind="profileVisionDraft">
+                    <option value="">None — only the chat model’s vision</option>
+                    @foreach (var m in profileVisionOptions)
                     {
                         <option value="@m.Id">@m.Label</option>
                     }
@@ -689,16 +699,6 @@
             <div>
                 <label>Voice</label>
                 <input class="form-control form-control-sm" @bind="profileVoiceDraft" placeholder="eve" />
-            </div>
-            <div>
-                <label>Vision proxy (optional)</label>
-                <select class="form-select form-select-sm" @bind="profileVisionDraft">
-                    <option value="">None — only the chat model’s vision</option>
-                    @foreach (var m in profileVisionOptions)
-                    {
-                        <option value="@m.Id">@m.Label</option>
-                    }
-                </select>
             </div>
         </div>
         @if (!string.IsNullOrEmpty(profileSaveMessage))
