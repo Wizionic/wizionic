@@ -90,6 +90,39 @@ public static class WorkflowSeedCatalog
                     Title = "Morning routine",
                     Color = "#2563eb"
                 }
+            }),
+            Make(new WorkflowDocument
+            {
+                Id = "image-to-3d",
+                Name = "Image to 3D model",
+                Enabled = false,
+                Trigger = new WorkflowTrigger { Type = "manual" },
+                Orchestrator = new WorkflowOrchestration
+                {
+                    Strategy = "fallback_chain",
+                    PreferredModel = model,
+                    FallbackModel = model
+                },
+                Steps =
+                [
+                    new WorkflowStep
+                    {
+                        SkillId = "create-concept-image",
+                        UserMessage = "Create a single centered product concept on a plain background."
+                    },
+                    new WorkflowStep
+                    {
+                        SkillId = "make-it-3d",
+                        UserMessage = "Turn the concept image into a 3D model.",
+                        UsePreviousResult = true
+                    }
+                ],
+                Calendar = new WorkflowCalendarProjection
+                {
+                    Project = false,
+                    Title = "Image to 3D model",
+                    Color = "#0f766e"
+                }
             })
         };
     }

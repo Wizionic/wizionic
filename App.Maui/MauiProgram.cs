@@ -425,6 +425,7 @@ public static class MauiProgram
 		services.AddSingleton<HomeAssistantToolModule>();
 		services.AddSingleton<BrowserAgentToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.LemonadeToolModule>();
+		services.AddSingleton<App.Shared.Services.Tools.Lemonade3DToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.CloudToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.GalleryToolModule>();
 		services.AddSingleton<App.Shared.Services.Tools.CalendarToolModule>();
@@ -435,6 +436,7 @@ public static class MauiProgram
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<HomeAssistantToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<BrowserAgentToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeToolModule>());
+		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.Lemonade3DToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CloudToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.GalleryToolModule>());
 		services.AddSingleton<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());

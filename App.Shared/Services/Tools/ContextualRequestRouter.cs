@@ -112,6 +112,26 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (skillRoute is not null)
             return skillRoute;
 
+        // 3D reconstruction must win over image generation: "make this image 3D"
+        // otherwise looks like an image intent and routes to Cloud/Lemonade image tools.
+        var threeDIntent = MessageSuggests3DTools(message);
+        if (threeDIntent)
+        {
+            var modules = new List<string> { "Lemonade3D" };
+            if (Has("Gallery")) modules.Add("Gallery");
+            if (Has("Native")) modules.Add("Native");
+            // "create an image and make it 3D" also needs the image module for the source.
+            if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
+                modules.Add("Gallery");
+
+            return Has("Lemonade3D")
+                ? RequestRoute.WithModules(modules, "3d intent", source: "Rules")
+                : RequestRoute.WithModules(
+                    modules.Where(m => !m.Equals("Lemonade3D", StringComparison.OrdinalIgnoreCase)),
+                    "3d intent (no 3D model installed)",
+                    source: "Rules");
+        }
+
         // Hard routes: HA wake-word; optional active session (Rules mode only)
         if (Has("HomeAssistant"))
         {
@@ -551,6 +571,50 @@ public sealed class ContextualRequestRouter : IRequestRouter
         || mLower.Contains("paint a ") || mLower.Contains("paint an ") || mLower.Contains("paint me ");
 
     /// <summary>
+    /// User wants an image turned into a 3D model or mesh ("make this image 3D",
+    /// "turn it into a 3D model", "export a GLB"). Kept ahead of image intent.
+    /// </summary>
+    public static bool MessageSuggests3DTools(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant().Trim();
+        if (m is "3d" or "3-d" or "three d")
+            return true;
+
+        if (m.Contains("image to 3d") || m.Contains("image-to-3d")
+            || m.Contains("glb") || m.Contains("stl"))
+            return true;
+
+        var has3D = Regex.IsMatch(m, @"\b3[- ]?d\b")
+                    || m.Contains("three-dimensional")
+                    || m.Contains("three dimensional");
+
+        if (!has3D)
+        {
+            return m.Contains("mesh")
+                   && (m.Contains("model") || m.Contains("create") || m.Contains("make")
+                       || m.Contains("generate") || m.Contains("reconstruct"));
+        }
+
+        // Target phrases, not a passing mention ("a note about 3D printing").
+        return m.Contains("make it 3d") || m.Contains("make this 3d") || m.Contains("make that 3d")
+               || m.Contains("make this image 3d") || m.Contains("make the image 3d")
+               || m.Contains("make this picture 3d") || m.Contains("make the picture 3d")
+               || m.Contains("turn it into 3d") || m.Contains("turn this into 3d")
+               || m.Contains("turn that into 3d") || m.Contains("turn this image into 3d")
+               || m.Contains("convert to 3d") || m.Contains("convert it to 3d")
+               || m.Contains("convert this to 3d") || m.Contains("into a 3d model")
+               || m.Contains("into 3d") || m.Contains("3d model of") || m.Contains("3d mesh of")
+               || m.Contains("3d object of") || m.Contains("a 3d model") || m.Contains("a 3d mesh")
+               || m.Contains("3d version of") || m.Contains("3d-ify") || m.Contains("3dify")
+               || m.Contains("3d reconstruction")
+               || (m.Contains("reconstruct") && m.Contains("3d"))
+               || Regex.IsMatch(m, @"\b3[- ]?d\s+(this|the|my|that)\s+(image|picture|photo)");
+    }
+
+    /// <summary>
     /// User wants a PDF document created/exported ("make a PDF", "export as pdf", ".pdf").
     /// </summary>
     public static bool MessageSuggestsPdfTools(string message)
@@ -773,7 +837,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         if (MessageSuggestsNotesTools(m) || MessageSuggestsCalendarTools(m) ||
             MessageSuggestsGalleryTools(m) || MessageSuggestsPdfTools(m) ||
-            MessageSuggestsImageTools(m) || MessageSuggestsUtilityTools(m) ||
+            MessageSuggestsImageTools(m) || MessageSuggests3DTools(m) || MessageSuggestsUtilityTools(m) ||
             MessageSuggestsConnectorTools(m))
             return false;
 

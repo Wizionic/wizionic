@@ -10,6 +10,8 @@ public static class SkillSeedCatalog
         return new[]
         {
             Make("positive-inspiration-image", PositiveInspirationMarkdown),
+            Make("create-concept-image", CreateConceptImageMarkdown),
+            Make("make-it-3d", MakeIt3DMarkdown),
             Make("random-house-lights", RandomHouseLightsMarkdown),
             Make("stock-snapshot-note", StockSnapshotNoteMarkdown),
             Make("github-morning-brief", GitHubMorningBriefMarkdown),
@@ -69,6 +71,81 @@ Create a short uplifting message, generate a matching inspirational image, save 
 ## Notes
 - If Gallery or Notes tools fail, still share the message and image in chat.
 - Do not skip saving when tools are available.
+""";
+
+    private const string CreateConceptImageMarkdown = """
+---
+name: create-concept-image
+description: >
+  Generate a clean, centered concept image from the user's description and save it to
+  Gallery album Concepts. Use for design concepts, product shots, or as the source for
+  a 3D model or video workflow.
+license: MIT
+compatibility: Wizionic with Lemonade (or another image model) + Gallery
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: gallery,image,concept,3d
+  trigger-phrases: concept image, product concept, design concept
+allowed-tools: Lemonade Gallery list_gallery_albums save_to_gallery lemonade_generate_image
+---
+
+# Concept image
+
+## Purpose
+Create one clean subject image and keep it in the **Concepts** album.
+
+## Steps
+1. Turn the user's request into a concrete visual description: one centered subject, plain background, even lighting, and no text unless asked.
+2. Generate the image with `lemonade_generate_image` (or the available image tool).
+3. Ensure a Gallery album named exactly `Concepts` exists.
+4. Save the generated image to it with `save_to_gallery` (use the latest chat image).
+5. Tell the user the image is in chat and saved to Gallery → Concepts.
+
+## Examples
+- "Create a concept image of a ceramic lamp"
+- /create-concept-image "a matte black desk lamp"
+
+## Notes
+- One image per run unless the user asks for variations.
+- Keep the subject isolated so it works well as a 3D reconstruction source.
+""";
+
+    private const string MakeIt3DMarkdown = """
+---
+name: make-it-3d
+description: >
+  Turn the latest image in the conversation into a textured 3D model (GLB) with Lemonade,
+  saved to Gallery → 3D Models. Use for "make this image 3D", "turn this into a 3D model",
+  or /make-it-3d.
+license: MIT
+compatibility: Wizionic with Lemonade and a model labeled 3D (for example TRELLIS-3D)
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: lemonade,3d,image,mesh
+  trigger-phrases: make it 3d, 3d model, turn this image 3d, glb
+allowed-tools: Lemonade3D Gallery lemonade_generate_3d
+---
+
+# Make it 3D
+
+## Purpose
+Reconstruct a 3D mesh from an image already in the chat. The GLB is shown in an orbit viewer and saved to **Gallery → 3D Models**.
+
+## Steps
+1. Use the latest image in this conversation — generated or attached. If the user gives a `generation_id`, pass it to the tool.
+2. Call `lemonade_generate_3d`. Omit `generation_id` to use the latest image. If there is no image and the user gave a description, pass it as `prompt` so the tool can create a source image.
+3. Do not paste base64 or claim a model exists if the tool failed.
+4. Tell the user the model is shown in chat and saved under Gallery → 3D Models.
+
+## Examples
+- "Can you make this image 3D?"
+- /make-it-3d
+
+## Notes
+- 3D reconstruction runs on the GPU and may take minutes.
+- If no 3D model is installed, say so and point to the Lemonade page; do not offer Cloud image generation instead.
 """;
 
     private const string RandomHouseLightsMarkdown = """

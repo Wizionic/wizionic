@@ -109,6 +109,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             project,
             projectName,
             steps.Select(s => s.SkillId));
+        // Isolate media buffered by one workflow run (step 1 image → step 2 3D).
+        convo ??= "workflow:" + run.RunId;
         run.ModelId = model;
         run.ConversationId = convo;
         _runStates.Update(run);

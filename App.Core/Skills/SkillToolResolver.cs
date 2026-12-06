@@ -24,6 +24,10 @@ public static class SkillToolResolver
         ["lemonade_generate_image"] = "Lemonade",
         ["lemonade_edit_image"] = "Lemonade",
         ["lemonade_text_to_speech"] = "Lemonade",
+        ["lemonade3d"] = "Lemonade3D",
+        ["lemonade-3d"] = "Lemonade3D",
+        ["lemonade_generate_3d"] = "Lemonade3D",
+        ["3d"] = "Lemonade3D",
         ["native"] = "Native",
         ["pdf"] = "Pdf",
         ["generate_pdf"] = "Pdf",
@@ -84,7 +88,7 @@ public static class SkillToolResolver
     /// </summary>
     public static readonly string[] DefaultModules =
     [
-        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Pdf", "HomeAssistant", "BrowserAgent"
+        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "Pdf", "HomeAssistant", "BrowserAgent"
     ];
 
     public static Resolution Resolve(string? allowedTools)
@@ -122,7 +126,7 @@ public static class SkillToolResolver
             }
 
             // Pascal/camel module names as-is
-            if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Native" or "Pdf"
+            if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D" or "Native" or "Pdf"
                 or "HomeAssistant" or "BrowserAgent" or "Skills")
             {
                 modules.Add(token);
@@ -165,6 +169,8 @@ public static class SkillToolResolver
         ("delete_calendar_event", "delete_calendar_event", "Calendar"),
         ("Cloud", "Cloud (generate/edit image)", "Cloud"),
         ("Lemonade", "Lemonade (image/STT/TTS)", "Local AI"),
+        ("Lemonade3D", "Lemonade 3D (image → GLB)", "Local AI"),
+        ("lemonade_generate_3d", "lemonade_generate_3d", "Local AI"),
         ("Native", "Native (search, weather, time)", "Native"),
         ("search_web", "search_web", "Native"),
         ("get_current_weather", "get_current_weather", "Native"),

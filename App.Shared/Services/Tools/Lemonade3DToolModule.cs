@@ -1,0 +1,198 @@
+using System.ComponentModel;
+using App.Core.Lemonade;
+using App.Core.Tools;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace App.Shared.Services.Tools;
+
+/// <summary>
+/// Native <c>lemonade_generate_3d</c> tool: reconstructs a GLB from the latest chat image.
+/// Results are buffered for the chat attachment and auto-saved to Gallery → 3D Models.
+/// </summary>
+public sealed class Lemonade3DToolModule : IToolModule
+{
+    private readonly ILemonade3DService _threeD;
+    private readonly ILemonadeImageService _images;
+    private readonly IConversationMediaBuffer _media;
+    private readonly IToolConversationContext _convoCtx;
+    private readonly IToolExecutionTrace _trace;
+    private readonly IServiceProvider _services;
+    private readonly IServiceScopeFactory _scopeFactory;
+
+    public Lemonade3DToolModule(
+        ILemonade3DService threeD,
+        ILemonadeImageService images,
+        IConversationMediaBuffer media,
+        IToolConversationContext convoCtx,
+        IToolExecutionTrace trace,
+        IServiceProvider services,
+        IServiceScopeFactory scopeFactory)
+    {
+        _threeD = threeD;
+        _images = images;
+        _media = media;
+        _convoCtx = convoCtx;
+        _trace = trace;
+        _services = services;
+        _scopeFactory = scopeFactory;
+    }
+
+    public string ModuleName => "Lemonade3D";
+
+    public bool IsAvailable => _threeD.IsAvailable;
+
+    public IReadOnlyList<AITool> GetTools()
+    {
+        if (!IsAvailable)
+            return Array.Empty<AITool>();
+
+        return
+        [
+            AIFunctionFactory.Create(Generate3DAsync,
+                new AIFunctionFactoryOptions
+                {
+                    Name = "lemonade_generate_3d",
+                    Description =
+                        "Turn an image into a textured 3D model (GLB) with Lemonade. " +
+                        "Use when the user asks to make an image 3D, create a mesh/model, or reconstruct an object. " +
+                        "Uses the latest image in this conversation unless generation_id is given. " +
+                        "The model is shown in chat and saved to Gallery → 3D Models. " +
+                        "Returns short ids only (never re-output model data)."
+                })
+        ];
+    }
+
+    [Description("Generate a 3D model from an image using the local Lemonade server.")]
+    private async Task<string> Generate3DAsync(
+        [Description("Optional generation_id of an earlier image in this chat.")] string? generationId = null,
+        [Description("Optional description used to generate a reference image when the chat has no image.")] string? prompt = null,
+        [Description("Optional Lemonade 3D model name; defaults to the configured 3D model.")] string? model = null,
+        [Description("Optional TRELLIS resolution: 512, 1024, or 1536.")] int? resolution = null,
+        [Description("Optional output format: glb (default), stl, or obj when the model supports it.")] string? format = null,
+        CancellationToken ct = default)
+    {
+        var convoId = _convoCtx.ConversationId ?? "_default";
+
+        BufferedImage? source = null;
+        if (!string.IsNullOrWhiteSpace(generationId))
+        {
+            if (!_media.TryGetImage(convoId, generationId, out source) || source is null)
+            {
+                _trace.Record($"   ❌ No image with generation_id={generationId} in this chat");
+                return $"No image with generation_id={generationId} was found in this chat. " +
+                       "Attach an image or generate one first, then try again.";
+            }
+        }
+        else if (!_media.TryGetLatestImage(convoId, out source) || source is null)
+        {
+            if (!string.IsNullOrWhiteSpace(prompt) && _images.IsGenerateAvailable)
+            {
+                _trace.Record("🧊 No chat image; generating a reference image first…");
+                var generated = await _images.GenerateAsync(new LemonadeImageGenerateRequest(
+                    Prompt: prompt,
+                    Model: _images.DefaultImageModel,
+                    Size: "512x512"), ct);
+
+                if (!generated.Success || string.IsNullOrWhiteSpace(generated.Base64Png))
+                {
+                    var genError = generated.Error ?? "unknown error";
+                    _trace.Record("   ❌ Reference image failed: " + genError);
+                    return "3D generation failed: could not create a reference image. " + genError;
+                }
+
+                var sourceId = _media.AddImage(
+                    convoId, generated.Base64Png, "image/png", "3d-source.png", "lemonade_generate_3d");
+                _media.TryGetImage(convoId, sourceId, out source);
+            }
+
+            if (source is null)
+            {
+                return string.IsNullOrWhiteSpace(prompt)
+                    ? "I need an image to make 3D. Attach an image or generate one first."
+                    : "I need an image to make 3D. No Lemonade image model is configured to create one from your prompt, " +
+                      "so attach an image or enable an image model on the Lemonade page.";
+            }
+        }
+
+        var selectedModel = string.IsNullOrWhiteSpace(model) ? _threeD.DefaultModel : model.Trim();
+        if (string.IsNullOrWhiteSpace(selectedModel))
+            return "No Lemonade 3D model is available. Install a model labeled 3D (for example TRELLIS-3D) " +
+                   "on the Lemonade page, then refresh models.";
+
+        _trace.Record($"🧊 lemonade_generate_3d(model={_threeD.GetModelLabel(selectedModel) ?? selectedModel})");
+
+        var progress = new Progress<string>(message => _trace.Record("   " + message));
+        Lemonade3DResult result;
+        try
+        {
+            result = await _threeD.GenerateAsync(new Lemonade3DRequest(
+                ImageBase64: source.Base64,
+                Model: selectedModel,
+                Resolution: resolution,
+                OutputFormat: string.IsNullOrWhiteSpace(format) ? "glb" : format.Trim()),
+                progress,
+                ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _trace.Record("   ⏹ 3D generation cancelled");
+            return "3D generation was cancelled.";
+        }
+
+        if (!result.Success || result.Bytes is not { Length: > 0 })
+        {
+            var error = result.Error ?? "unknown error";
+            if (error.Contains("format", StringComparison.OrdinalIgnoreCase)
+                || error.Contains("webp", StringComparison.OrdinalIgnoreCase))
+            {
+                error += "\n\nTip: Lemonade 3D accepts PNG or JPEG. Convert a WebP attachment to PNG and try again.";
+            }
+            _trace.Record("   ❌ " + error);
+            return "3D generation failed: " + error;
+        }
+
+        var extension = string.IsNullOrWhiteSpace(result.Extension) ? "glb" : result.Extension;
+        var fileName = $"lemonade-3d-{DateTime.UtcNow:yyyyMMdd-HHmmss}.{extension}";
+        var contentType = string.IsNullOrWhiteSpace(result.ContentType)
+            ? "model/gltf-binary"
+            : result.ContentType;
+
+        var artifactId = _media.AddArtifact(
+            convoId,
+            Convert.ToBase64String(result.Bytes),
+            contentType,
+            fileName,
+            "lemonade_generate_3d");
+
+        string savedNote;
+        try
+        {
+            // WASM uses the app scope so the Gallery sync bridge is the live instance.
+            // MAUI's tool module is a singleton, so resolve the scoped gallery store in its own scope.
+            using var scope = App.Shared.Services.AppEnvironment.IsMaui
+                ? _scopeFactory.CreateScope()
+                : null;
+            var provider = scope?.ServiceProvider ?? _services;
+            var store = provider.GetRequiredService<ILemonade3DCreationStore>();
+            var saved = await store.SaveAsync(new Lemonade3DCreationRequest(
+                GlbBytes: result.Bytes,
+                FileName: fileName,
+                SourceImageBase64: source.Base64,
+                SourceContentType: source.ContentType,
+                Model: result.Model), ct);
+
+            savedNote = saved.Success
+                ? "Saved to Gallery → 3D Models."
+                : "Could not save to Gallery: " + (saved.Error ?? "unknown error") + ".";
+        }
+        catch (Exception ex)
+        {
+            savedNote = "Could not save to Gallery: " + ex.Message + ".";
+        }
+
+        _trace.Record($"   ✅ 3D model ready → artifact_id={artifactId}. {savedNote}");
+        return $"OK: 3D model generated. artifact_id={artifactId}. {savedNote} " +
+               "The model is displayed in chat (do not re-output model data).";
+    }
+}

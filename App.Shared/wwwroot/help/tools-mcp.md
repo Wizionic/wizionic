@@ -13,6 +13,8 @@ Every built-in capability can be switched off under **Tools → Built-in**. A di
 
 When listed for a chat, the model may call web search, URL summarize, time, weather, and calculator. Search and summarize run through the Wizionic host so the browser does not hit CORS limits. Those requests include the query or URL you (or the model) sent.
 
+The **Lemonade 3D** card turns image-to-3D on or off independently of Lemonade image and speech tools. It appears as **Needs setup** until a Lemonade model labeled 3D is installed. A request such as “make this image 3D” routes to that tool instead of image generation.
+
 Search provider settings are in **Settings → Web search**. See [Web search](/help/web-search).
 
 `generate_pdf` creates a PDF from markdown entirely on your device — nothing is uploaded. The result appears under the reply as a downloadable card. See [Chat → PDF documents](/help/chat).

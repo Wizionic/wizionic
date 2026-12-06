@@ -51,6 +51,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (!string.IsNullOrWhiteSpace(rulesRoute.SkillId))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Skill" };
 
+        // 3D reconstruction is deterministic; do not let an AI router turn it into image generation.
+        if (ContextualRequestRouter.MessageSuggests3DTools(message))
+            return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (3D)" };
+
         // Clear Home Assistant action with HA turned off: no router call can add a tool.
         if (!rulesRoute.HasTools
             && !_gate.IsModuleEnabled("HomeAssistant")
@@ -92,6 +96,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (!string.IsNullOrWhiteSpace(route.SkillId))
             return true;
 
+        // A 3D request must not be re-routed into image generation when no 3D model is installed.
+        if (route.Reason?.StartsWith("3d intent", StringComparison.OrdinalIgnoreCase) == true)
+            return true;
+
         // Wake word or browser panel (not sticky session — stickiness disabled for Hybrid).
         if (route.TargetModule is "HomeAssistant" or "BrowserAgent")
             return true;
@@ -102,8 +110,9 @@ public sealed class CompositeRequestRouter : IRequestRouter
 
         if (mods.Any(m =>
                 m.Equals("Cloud", StringComparison.OrdinalIgnoreCase) ||
-                m.Equals("Lemonade", StringComparison.OrdinalIgnoreCase)))
-            return true; // clear image path
+                m.Equals("Lemonade", StringComparison.OrdinalIgnoreCase) ||
+                m.Equals("Lemonade3D", StringComparison.OrdinalIgnoreCase)))
+            return true; // clear image or 3D path
 
         // Gallery-only or Native-only can miss multi-intent → AI
         return false;

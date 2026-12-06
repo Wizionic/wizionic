@@ -10,10 +10,12 @@ namespace App.Shared.Services.Tools;
 public sealed class ConversationMediaBuffer : IConversationMediaBuffer
 {
     private const int MaxPerConversation = 8;
+    private const int MaxArtifactsPerConversation = 3;
     private const int MaxConversations = 32;
 
     private readonly MediaRing _images = new("img_", "image/png");
     private readonly MediaRing _documents = new("doc_", "application/octet-stream");
+    private readonly MediaRing _artifacts = new("art_", "application/octet-stream", MaxArtifactsPerConversation);
 
     public string AddImage(
         string conversationId,
@@ -70,10 +72,34 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
                 d.Id, d.Name, d.ContentType, d.Source, d.CreatedUtc, (long)(d.Base64.Length * 0.75)))
             .ToList();
 
+    public string AddArtifact(
+        string conversationId,
+        string base64,
+        string contentType,
+        string? name = null,
+        string? source = null) =>
+        _artifacts.Add(conversationId, base64, contentType, name, source);
+
+    public bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact)
+    {
+        artifact = null;
+        if (!_artifacts.TryGet(conversationId, artifactId, out var e))
+            return false;
+        artifact = new BufferedArtifact(e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc);
+        return true;
+    }
+
+    public IReadOnlyList<BufferedArtifactSummary> ListRecentArtifacts(string conversationId, int max = 8) =>
+        _artifacts.ListRecent(conversationId, max)
+            .Select(a => new BufferedArtifactSummary(
+                a.Id, a.Name, a.ContentType, a.Source, a.CreatedUtc, (long)(a.Base64.Length * 0.75)))
+            .ToList();
+
     public void ClearConversation(string conversationId)
     {
         _images.ClearConversation(conversationId);
         _documents.ClearConversation(conversationId);
+        _artifacts.ClearConversation(conversationId);
     }
 
     /// <summary>Per-conversation capped ring of base64 media entries (newest first).</summary>
@@ -81,15 +107,17 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
     {
         private readonly string _idPrefix;
         private readonly string _defaultContentType;
+        private readonly int _maxPerConversation;
         private readonly object _gate = new();
         private readonly Dictionary<string, LinkedList<Entry>> _byConvo =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Queue<string> _convoOrder = new();
 
-        public MediaRing(string idPrefix, string defaultContentType)
+        public MediaRing(string idPrefix, string defaultContentType, int maxPerConversation = MaxPerConversation)
         {
             _idPrefix = idPrefix;
             _defaultContentType = defaultContentType;
+            _maxPerConversation = Math.Max(1, maxPerConversation);
         }
 
         public sealed record Entry(
@@ -131,7 +159,7 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
                 }
 
                 list.AddFirst(entry);
-                while (list.Count > MaxPerConversation)
+                while (list.Count > _maxPerConversation)
                     list.RemoveLast();
             }
 
@@ -180,7 +208,7 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
         {
             if (string.IsNullOrWhiteSpace(conversationId))
                 conversationId = "_default";
-            max = Math.Clamp(max, 1, MaxPerConversation);
+            max = Math.Clamp(max, 1, _maxPerConversation);
 
             lock (_gate)
             {

@@ -81,7 +81,7 @@ ChatCompletionService.CompleteAsync()  (Shared)
         │       ├── Notes / Gallery / Calendar tool modules (local stores)
         │       ├── OAuth OpenAPI connector tools (when installed)
         │       ├── MCP tools from McpToolSource
-        │       └── Lemonade client tools (image/STT/TTS) when configured
+        │       └── Lemonade client tools (image/3D/STT/TTS) when configured
         └── ChatModelCatalogService.GetChatClientForModel()
                 ├── ollama/*     → direct to Ollama OpenAI-compat (default :11434/v1)
                 ├── lemonade/*   → direct to Lemonade OpenAI-compat (default :13305/v1)
@@ -223,9 +223,10 @@ Results are stored as **attachments** on assistant messages (PNG base64). Copy /
 | Capability | Service | API (typical) | UI |
 |------------|---------|---------------|-----|
 | **Image → mesh** | `ILemonade3DService` / `Lemonade3DService` | `POST /v1/3d/generations` with base64 `image`, `model`, optional `resolution`/`bg_removal`/`uv` (TRELLIS) or `octree_resolution`/`triangles` (TheNoise); returns GLB (STL/OBJ for TheNoise) | **Make 3D** on generated/uploaded chat images, the full-size preview, or a gallery tile’s ⋮ menu; model/advanced dialog; interactive GLB viewer; **Add to chat** |
+| **Chat tool** | `Lemonade3DToolModule` (`lemonade_generate_3d`, module `Lemonade3D`) | Uses `IConversationMediaBuffer` to resolve the latest chat image (or an explicit `generation_id`); can generate a reference image from a prompt when none exists | Attached by the `3d` rules/AI intent; result buffered as an artifact and auto-saved to Gallery → 3D Models |
 | **Viewer** | `Lemonade3DViewer.razor` | Blob URL from raw GLB (`modelViewerInterop.js`) | Vendored `model-viewer` (`wwwroot/vendor/model-viewer`) |
 
-Lemonade models labeled `3d` are modality-only (`Is3D`), never chat-eligible. The resulting GLB is stored as an assistant **attachment** (`model/gltf-binary`) and encrypted with the conversation like images; the viewer only holds a short-lived blob URL. Every successful mesh is also auto-saved through `ILemonade3DCreationStore` into the **3D Models** Gallery album (`GalleryImage` with `ContentType=model/gltf-binary`, source-image thumbnail, encrypted like an image); Gallery tiles show a 3D badge and their lightbox renders `Lemonade3DViewer` instead of an `<img>`.
+Lemonade models labeled `3d` are modality-only (`Is3D`), never chat-eligible. The resulting GLB is stored as an assistant **attachment** (`model/gltf-binary`) and encrypted with the conversation like images; the viewer only holds a short-lived blob URL. Every successful mesh — from the dialog or `lemonade_generate_3d` — is also auto-saved through `ILemonade3DCreationStore` into the **3D Models** Gallery album (`GalleryImage` with `ContentType=model/gltf-binary`, source-image thumbnail, encrypted like an image); Gallery tiles show a 3D badge and their lightbox renders `Lemonade3DViewer` instead of an `<img>`. The 3D intent is checked before image generation so “make this image 3D” cannot be answered as a Cloud image request.
 
 ### Speech-to-text (STT)
 
@@ -265,11 +266,13 @@ Default: **every command needs the wake word** so AVR music / background noise i
 - Wizionic runs a normal streaming completion but **disables client function-invocation** for that turn so client tools do not compete with the collection planner.
 - Embedded data-URI images/audio in the reply are extracted by `OmniMediaExtractor` into `Attachment`s for the chat UI.
 
-### Lemonade client tools (`LemonadeToolModule`)
+### Lemonade client tools (`LemonadeToolModule`, `Lemonade3DToolModule`)
 
-When Lemonade is configured, optional ME.AI tools can expose generate/edit/STT/TTS to **tool-capable chat models** (subject to PureChat routing). Omni turns keep client tools off.
+When Lemonade is configured, optional ME.AI tools can expose generate/edit/STT/TTS and image-to-3D to **tool-capable chat models** (subject to PureChat routing). Omni turns keep client tools off. 3D lives in a separate `Lemonade3D` module so it has its own Tools toggle and `allowed-tools` token; skills and workflows can therefore combine images, 3D, audio, and video without enabling every Lemonade function.
 
-**Key files:** `LemonadeImageService.cs`, `LemonadeSpeechService.cs`, `OmniMediaExtractor.cs`, `LemonadeToolModule.cs`, `ChatPage.razor`, `chatInterop.js`, `App.razor` (mic + audio helpers)
+`IConversationMediaBuffer` keeps a per-conversation ring of images, documents, and media **artifacts**. ChatCompletionService buffers the latest chat image (including uploads) before the tool loop, then turns buffered 3D/audio/video artifacts into chat attachments after it. Tool results stay short (ids only), so multi-MB base64 never enters the model context.
+
+**Key files:** `LemonadeImageService.cs`, `LemonadeSpeechService.cs`, `Lemonade3DService.cs`, `OmniMediaExtractor.cs`, `LemonadeToolModule.cs`, `Lemonade3DToolModule.cs`, `ConversationMediaBuffer.cs`, `ChatPage.razor`, `chatInterop.js`, `App.razor` (mic + audio helpers)
 
 ---
 
@@ -331,7 +334,7 @@ flowchart TD
 
 `CompositeRequestRouter` is the app-wide `IRequestRouter`. `ChatCompletionService` records the route in tool traces (`🧭 Route: …`) and appends module-specific system instructions when needed.
 
-Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Gallery`, `Calendar`, `Notes`, `Pdf`, `HomeAssistant`, `BrowserAgent` (plus MCP tools when utility/MCP path is open).
+Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Lemonade3D`, `Gallery`, `Calendar`, `Notes`, `Pdf`, `HomeAssistant`, `BrowserAgent` (plus MCP tools when utility/MCP path is open).
 
 **Configure:** Settings / chat tool-routing UI → mode + catalog model id. Stored in `WasmKeyStore` / `SqliteKeyStore` and can sync under settings categories (e.g. local-ai / related prefs).
 
@@ -424,6 +427,7 @@ Tools are composed by `CompositeToolProvider` from injectable **`IToolModule`** 
 | **Gallery** (`GalleryToolModule`) | `list_gallery_albums`, `list_recent_chat_images`, `save_to_gallery` | Client → `IGalleryStore` | Always registered; attached on gallery/image-save intent |
 | **Calendar** (`CalendarToolModule`) | `list_calendars`, `list_events`, `add_calendar_event`, `update_calendar_event`, `delete_calendar_event` | Client → `ICalendarStore` | Always registered; attached on calendar intent |
 | **Lemonade** (`LemonadeToolModule`) | Image generate/edit, STT, TTS helpers | Client → Lemonade base URL | When Lemonade models/services are configured; off for Omni turns |
+| **Lemonade3D** (`Lemonade3DToolModule`) | `lemonade_generate_3d` | Client → Lemonade `/v1/3d/generations`; saves through Gallery | When a Lemonade model has the `3d` label; separate Tools toggle; off for Omni turns |
 | **OpenAPI OAuth connectors** (`OpenApiConnectorToolSource`) | Curated tools per installed connector (Gmail, GitHub, …) | Client → host `/api/connectors/*` proxy with user tokens | When user has connected OAuth connectors |
 | **MCP servers** (`McpToolSource`) | User-enabled remote MCP tools | Client → MCP HTTP/SSE remote URL | When servers installed + enabled (+ token if required) |
 | **HomeAssistant** (`HomeAssistantToolModule`) | `ListEntities`, `ListLights`, `ControlLight`, … | MAUI → direct LAN HTTP to HA | MAUI only, when HA configured |
@@ -1410,6 +1414,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Services/Tools/GalleryToolModule.cs` | Gallery AI tools |
  | `Services/Tools/CalendarToolModule.cs` | Calendar AI tools |
  | `Services/Tools/LemonadeToolModule.cs` | Client-side Lemonade modality tools for ME.AI |
+ | `Services/Tools/Lemonade3DToolModule.cs` | Native `lemonade_generate_3d` (latest chat image → GLB) |
  | `Services/Tools/CompositeToolProvider.cs` | Composes `IToolModule` + MCP + connectors |
  | `Services/Tools/CompositeRequestRouter.cs` | Rules / AI / Hybrid entry point |
  | `Services/Tools/ContextualRequestRouter.cs` | Keyword / wake-word / panel heuristics |
@@ -1476,7 +1481,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  1. Read this doc and skim `wwwroot/ROADMAP.md` for direction (not current state).
  2. For **chat/AI** changes → `ChatPage.razor`, `ChatCompletionService` (Shared), `ChatModelCatalogService`.
  3. For **tool routing (Rules / AI / Hybrid)** → `CompositeRequestRouter`, `AiRequestRouter`, `ContextualRequestRouter`, `IKeyStore.ToolRoutingMode` / `ToolRoutingModelId`.
- 4. For **Lemonade (image / STT / TTS / Omni)** → `LocalAiPage.razor`, `LemonadeImageService`, `LemonadeSpeechService`, `OmniMediaExtractor`, `LemonadeToolModule`, `LemonadeModelCatalogResolver`.
+ 4. For **Lemonade (image / STT / TTS / Omni)** → `LocalAiPage.razor`, `LemonadeImageService`, `Lemonade3DService`, `Lemonade3DCreationStore`, `LemonadeSpeechService`, `OmniMediaExtractor`, `LemonadeToolModule`, `Lemonade3DToolModule`, `LemonadeModelCatalogResolver`.
  5. For **streaming / stats / context compact** → `ChatCompletionService`, `ChatCompletionStats`, `ChatPage.razor` context button.
  6. For **Notes** → `NotesPage.razor`, `INoteStore`, `NotesToolModule`, `NoteSyncMerger` / `INotesSyncBridge`.
  7. For **Gallery** → `GalleryPage.razor`, `IGalleryStore`, `GalleryToolModule`, `IConversationMediaBuffer`, gallery sync kinds.

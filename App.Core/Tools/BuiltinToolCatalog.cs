@@ -43,6 +43,7 @@ public static class BuiltinToolCatalog
     public const string Calendar = "calendar";
     public const string Pdf = "pdf";
     public const string LocalImages = "images.local";
+    public const string Local3D = "images.local3d";
     public const string CloudImages = "images.cloud";
     public const string Browser = "browser";
     public const string HomeAssistant = "homeassistant";
@@ -61,6 +62,7 @@ public static class BuiltinToolCatalog
         new(Calendar, "Calendar", [], BuiltinToolTier.Deterministic, "Calendar"),
         new(Pdf, "Pdf", [], BuiltinToolTier.Deterministic, "PDF"),
         new(LocalImages, "Lemonade", [], BuiltinToolTier.SemiAmbiguous, "Lemonade"),
+        new(Local3D, "Lemonade3D", ["lemonade_generate_3d"], BuiltinToolTier.SemiAmbiguous, "Lemonade 3D"),
         new(CloudImages, "Cloud", [], BuiltinToolTier.SemiAmbiguous, "Cloud images"),
         new(Browser, "BrowserAgent", [], BuiltinToolTier.Ambiguous, "Web browser"),
         new(HomeAssistant, "HomeAssistant", [], BuiltinToolTier.Ambiguous, "Home Assistant"),

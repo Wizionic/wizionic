@@ -54,6 +54,8 @@ When Lemonade has a model labeled **3D** (for example TRELLIS-3D or TheNoise/Hun
 
 The result appears in an interactive viewer — drag to orbit, scroll to zoom. **Download** the GLB, or **Add to chat** to keep it with the conversation. Every generated model is saved automatically to **Gallery → 3D Models**, so closing the dialog cannot lose it; the 3D Models tiles show a **3D** badge and open the same interactive viewer. 3D reconstruction runs on the GPU and can take minutes; if no 3D model is installed, install one in Lemonade and refresh models here.
 
+In chat you can ask directly — “make this image 3D”, “turn it into a 3D model”, or “export a GLB” — and a tool-capable model calls `lemonade_generate_3d`. It uses the most recent image in the conversation (including an upload) or a `generation_id` from an earlier image tool. If the chat has no image and you include a description, the tool can generate a source image first. The result is shown in the same viewer and saved to **Gallery → 3D Models** automatically. 3D has its own **Lemonade 3D** toggle under **Tools → Built-in**; a skill can list `Lemonade3D` or `lemonade_generate_3d` in `allowed-tools`. A 3D request is routed to Lemonade 3D, not Cloud images.
+
 ## What leaves the device
 
 Requests go to your Lemonade URL. They are not sent to wizionic.com unless you pick a hosted/proxied model instead.

@@ -147,9 +147,12 @@ public sealed class ChatCompletionService : IChatCompletionService
                 modelId, messages, currentUser, supportsVision, ct);
             int maxInlineChars = ResolveTextInlineCharBudget(contextLimit);
             var chatHistory = BuildChatHistory(effectiveMessages, currentUser, includeImagesInHistory, maxInlineChars);
+            var lastUserMessage = ExtractLastUserMessage(messages);
             PrependSystemPrompt(chatHistory);
             if (context != null) AppendSystemInstruction(chatHistory, context.Content);
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
+            if (ContextualRequestRouter.MessageSuggests3DTools(lastUserMessage))
+                AppendSystemInstruction(chatHistory, Build3DSetupPrompt(isOmniCollection));
             AppendSystemInstruction(chatHistory, BuildToolHistoryPrompt(effectiveMessages, currentUser));
 
             if (!drafting && _browserPanel.IsOpen)
@@ -163,6 +166,7 @@ public sealed class ChatCompletionService : IChatCompletionService
             chatHistory = ShrinkOversizedLastUserTurn(chatHistory, contextLimit, reserveOutput);
 
             _trace.Clear();
+            BufferIncomingImages(conversationId, messages);
             RecordTextAttachmentTrace(effectiveMessages, maxInlineChars);
             if (messagesTrimmed > 0)
             {
@@ -185,7 +189,6 @@ public sealed class ChatCompletionService : IChatCompletionService
                     $"👁️ Routing image(s) through server vision proxy ({proxyId})...");
             }
 
-            var lastUserMessage = ExtractLastUserMessage(messages);
             var projectTurn = context != null;
             var homeIntent = ProjectHomeIntent.Classify(lastUserMessage);
             var homeToolsEnabled = IsModuleActive("HomeAssistant");
@@ -726,6 +729,20 @@ public sealed class ChatCompletionService : IChatCompletionService
                         _trace.Record($"📄 Attached {turnDocuments.Count} buffered PDF(s) to chat result.");
                     }
 
+                    // Tool-generated media artifacts (3D/audio/video) — shown as viewers/players.
+                    var turnArtifacts = CollectBufferedArtifactAttachments(
+                        conversationId, sinceUtc: wallStart);
+                    if (turnArtifacts.Count > 0)
+                    {
+                        resultAttachments ??= new List<StoreAttachment>();
+                        foreach (var att in turnArtifacts)
+                        {
+                            if (!resultAttachments.Any(a => a.DataBase64 == att.DataBase64))
+                                resultAttachments.Add(att);
+                        }
+                        _trace.Record($"🧊 Attached {turnArtifacts.Count} buffered media artifact(s) to chat result.");
+                    }
+
                     // Omni / weak tool models: if the user asked to save to an album and we have an image,
                     // persist without relying on client save_to_gallery (Omni has client tools disabled).
                     var galleryIntent = ContextualRequestRouter.MessageSuggestsGalleryTools(lastUserMessage);
@@ -1135,6 +1152,32 @@ public sealed class ChatCompletionService : IChatCompletionService
                "If a request needs one of these, say it is turned off and can be re-enabled in Tools → Built-in. " +
                "Do not describe it as a bug or as missing access. " +
                "Never claim an action happened without a tool result.";
+    }
+
+    /// <summary>
+    /// Keeps a 3D request from being answered as an image-generation problem when
+    /// Lemonade 3D is disabled or has no 3D-labelled model installed.
+    /// </summary>
+    private string Build3DSetupPrompt(bool isOmniCollection)
+    {
+        if (isOmniCollection)
+        {
+            return "The user asked for a 3D model. Lemonade Omni runs server-side tools and disables Wizionic client tools. " +
+                   "Say that image-to-3D needs a regular (non-Omni) chat model, and do not say Cloud images is turned off.";
+        }
+
+        if (IsModuleActive("Lemonade3D"))
+            return "";
+
+        if (!_toolGate.IsToolEnabled(BuiltinToolCatalog.Local3D))
+        {
+            return "The user asked for a 3D model. Lemonade 3D is turned off in Tools → Built-in. " +
+                   "Say that it can be re-enabled there, and do not say Cloud images is turned off.";
+        }
+
+        return "The user asked for a 3D model. No Lemonade model labeled 3D is installed on this device. " +
+               "Say that a 3D model (for example TRELLIS-3D) must be installed on the Lemonade page and refreshed. " +
+               "Do not say Cloud images is turned off, and do not claim to have created a 3D model.";
     }
 
     private static readonly Regex TraceStampRegex =
@@ -2207,6 +2250,59 @@ public sealed class ChatCompletionService : IChatCompletionService
         return t is "0" or "1" or "stop" or "length" or "tool_calls" or "auto" or "none";
     }
 
+    /// <summary>
+    /// Register image attachments from the most recent chat message so
+    /// tools ("make this image 3D") can resolve an uploaded image without base64.
+    /// </summary>
+    private void BufferIncomingImages(string? conversationId, IReadOnlyList<StoreChatMessage> messages)
+    {
+        if (messages.Count == 0)
+            return;
+
+        StoreChatMessage? source = null;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Attachments?.Any(a =>
+                    a.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+                    && !string.IsNullOrWhiteSpace(a.DataBase64)) == true)
+            {
+                source = messages[i];
+                break;
+            }
+        }
+
+        if (source?.Attachments is not { Count: > 0 })
+            return;
+
+        var convoId = string.IsNullOrWhiteSpace(conversationId) ? "_default" : conversationId;
+        var origin = string.Equals(source.Role, "user", StringComparison.OrdinalIgnoreCase)
+            ? "user-upload"
+            : "chat-image";
+
+        foreach (var att in source.Attachments)
+        {
+            if (att.ContentType == null
+                || !att.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(att.DataBase64))
+                continue;
+
+            if (_mediaBuffer.TryGetLatestImage(convoId, out var latest)
+                && latest is not null
+                && string.Equals(latest.Base64, att.DataBase64, StringComparison.Ordinal))
+                continue;
+
+            try
+            {
+                _mediaBuffer.AddImage(
+                    convoId, att.DataBase64, att.ContentType, att.Name, origin);
+            }
+            catch (Exception ex)
+            {
+                _trace.Record($"🖼️ Buffer attachment failed: {ex.Message}");
+            }
+        }
+    }
+
     /// <summary>Stash extracted images so save_to_gallery can find them after Omni / tool turns.</summary>
     private void BufferExtractedImages(string? conversationId, IReadOnlyList<StoreAttachment> attachments)
     {
@@ -2241,6 +2337,10 @@ public sealed class ChatCompletionService : IChatCompletionService
         {
             if (summary.CreatedUtc < sinceUtc.AddSeconds(-2))
                 continue;
+            // Uploads and historical chat images are context for tools, not new output.
+            if (string.Equals(summary.Source, "user-upload", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(summary.Source, "chat-image", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (!_mediaBuffer.TryGetImage(convoId, summary.GenerationId, out var img) || img == null)
                 continue;
             list.Add(new StoreAttachment(
@@ -2270,6 +2370,28 @@ public sealed class ChatCompletionService : IChatCompletionService
                 ContentType: doc.ContentType,
                 DataBase64: doc.Base64,
                 Size: (long)(doc.Base64.Length * 0.75)));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Media artifacts produced this turn (3D/audio/video; bytes live in media buffer).
+    /// </summary>
+    private List<StoreAttachment> CollectBufferedArtifactAttachments(string? conversationId, DateTime sinceUtc)
+    {
+        var convoId = string.IsNullOrWhiteSpace(conversationId) ? "_default" : conversationId;
+        var list = new List<StoreAttachment>();
+        foreach (var summary in _mediaBuffer.ListRecentArtifacts(convoId, 8))
+        {
+            if (summary.CreatedUtc < sinceUtc.AddSeconds(-2))
+                continue;
+            if (!_mediaBuffer.TryGetArtifact(convoId, summary.ArtifactId, out var artifact) || artifact == null)
+                continue;
+            list.Add(new StoreAttachment(
+                Name: artifact.Name ?? "artifact",
+                ContentType: artifact.ContentType,
+                DataBase64: artifact.Base64,
+                Size: (long)(artifact.Base64.Length * 0.75)));
         }
         return list;
     }

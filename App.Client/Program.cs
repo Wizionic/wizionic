@@ -170,6 +170,7 @@ builder.Services.AddSingleton<App.Core.Tools.IConversationMediaBuffer, App.Share
 builder.Services.AddScoped<App.Core.Tools.IToolConversationContext, App.Shared.Services.Tools.ToolConversationContext>();
 builder.Services.AddScoped<NativeToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.LemonadeToolModule>();
+builder.Services.AddScoped<App.Shared.Services.Tools.Lemonade3DToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.CloudToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.GalleryToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.CalendarToolModule>();
@@ -178,6 +179,7 @@ builder.Services.AddScoped<App.Shared.Services.Tools.PdfToolModule>();
 builder.Services.AddScoped<App.Shared.Services.Tools.SkillAuthoringToolModule>();
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<NativeToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.LemonadeToolModule>());
+builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.Lemonade3DToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CloudToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.GalleryToolModule>());
 builder.Services.AddScoped<IToolModule>(sp => sp.GetRequiredService<App.Shared.Services.Tools.CalendarToolModule>());
