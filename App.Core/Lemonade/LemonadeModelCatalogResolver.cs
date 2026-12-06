@@ -145,75 +145,73 @@ public static class LemonadeModelCatalogResolver
         bool has(string l) => labelSet.Contains(l);
 
         // Deployment labels (mutually exclusive with plain LLM for modality-only models).
-        bool isImage = has("image");
+        bool isImage = has("image") || recipe.Equals("sd-cpp", StringComparison.OrdinalIgnoreCase);
         bool isEdit = has("edit");
-        bool isTts = has("tts");
-        bool isTranscription = has("transcription");
+        bool isTts = has("tts") || recipe.Equals("kokoro", StringComparison.OrdinalIgnoreCase);
+        bool isTranscription = has("transcription") || recipe.Equals("whispercpp", StringComparison.OrdinalIgnoreCase);
         bool isEmbeddings = has("embeddings");
         bool isReranking = has("reranking");
         bool isVision = has("vision");
-        bool isToolCalling = has("tool-calling") || has("tools");
 
         bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isEmbeddings || isReranking;
 
         // Chat LLMs and omni collections support tools by default; pure modality models do not.
-        bool supportsTools = isOmni || (!isModalityOnly && isToolCalling) || (!isModalityOnly && !isToolCalling);
-        // If labels explicitly omit tool-calling on a known tool model set, still default LLM to tools on.
-        // User can override later in the editor.
-        if (!isModalityOnly && !isOmni)
-            supportsTools = true;
-        if (isModalityOnly)
-            supportsTools = false;
+        bool supportsTools = !isModalityOnly || isOmni;
+        bool supportsChat = has("chat") || isOmni || !isModalityOnly;
+
+        // Omni collections carry their concrete modalities as component models.
+        var components = (model.Models ?? new List<LemonadeApiModel>())
+            .Where(c => !string.IsNullOrWhiteSpace(c.Id))
+            .Select(FromComponent)
+            .ToList();
+        if (components.Count == 0 && model.Components is { Count: > 0 })
+        {
+            components = model.Components
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => new LemonadeComponentInfo { Name = c.Trim() })
+                .ToList();
+        }
+
+        bool componentHas(Func<LemonadeComponentInfo, bool> predicate) => components.Any(predicate);
+
+        var imageComponent = components.FirstOrDefault(c => c.IsImage);
+        var editComponent = components.FirstOrDefault(c => c.IsEdit);
+        var ttsComponent = components.FirstOrDefault(c => c.IsTts);
+        var sttComponent = components.FirstOrDefault(c => c.IsTranscription);
 
         int context = model.MaxContextWindow is > 0 ? model.MaxContextWindow.Value : DefaultContextSize;
 
-        int? defSteps = model.ImageDefaults?.Steps;
-        double? defCfg = model.ImageDefaults?.CfgScale;
-        int? defW = model.ImageDefaults?.Width;
-        int? defH = model.ImageDefaults?.Height;
+        var imageDefaultsComponent = imageComponent ?? editComponent;
+        var resolvedDefaults = ResolveImageDefaults(
+            model.Id ?? "",
+            model.ImageDefaults,
+            isImage || isEdit || imageDefaultsComponent != null);
 
-        // Fallbacks for known turbo-style models when server omits image_defaults.
-        if ((isImage || isEdit) && defSteps is null)
-        {
-            var id = model.Id ?? "";
-            if (id.Contains("Z-Image", StringComparison.OrdinalIgnoreCase))
-            {
-                defSteps = 9;
-                defCfg ??= 1.0;
-                defW ??= 1024;
-                defH ??= 1024;
-            }
-            else if (id.Contains("Turbo", StringComparison.OrdinalIgnoreCase))
-            {
-                defSteps = 4;
-                defCfg ??= 1.0;
-                defW ??= 512;
-                defH ??= 512;
-            }
-            else
-            {
-                defSteps = 20;
-                defCfg ??= 7.0;
-                defW ??= 512;
-                defH ??= 512;
-            }
-        }
+        int? defSteps = imageDefaultsComponent?.DefaultSteps ?? resolvedDefaults.Steps;
+        double? defCfg = imageDefaultsComponent?.DefaultCfgScale ?? resolvedDefaults.CfgScale;
+        int? defW = imageDefaultsComponent?.DefaultWidth ?? resolvedDefaults.Width;
+        int? defH = imageDefaultsComponent?.DefaultHeight ?? resolvedDefaults.Height;
 
         return new LemonadeModelSettings
         {
             Name = model.Id!.Trim(),
             Label = model.Id.Trim(),
+            SupportsChat = supportsChat,
             SupportsTools = supportsTools,
-            SupportsVision = isVision || isOmni,
-            IsVisionProxy = false,
+            SupportsVision = isVision || isOmni || componentHas(c => c.SupportsVision),
             ContextSize = context,
-            IsImage = isImage,
-            IsEdit = isEdit,
-            IsTts = isTts,
-            IsTranscription = isTranscription,
+            IsImage = isImage || componentHas(c => c.IsImage),
+            IsEdit = isEdit || componentHas(c => c.IsEdit),
+            IsTts = isTts || componentHas(c => c.IsTts),
+            IsTranscription = isTranscription || componentHas(c => c.IsTranscription),
             IsEmbeddings = isEmbeddings,
             IsReranking = isReranking,
             IsOmniCollection = isOmni,
+            ImageTargetModel = imageComponent?.Name,
+            EditTargetModel = editComponent?.Name,
+            TtsTargetModel = ttsComponent?.Name,
+            SttTargetModel = sttComponent?.Name,
+            Components = components,
             Recipe = string.IsNullOrWhiteSpace(recipe) ? null : recipe,
             Labels = labels.ToList(),
             SizeGb = model.Size,
@@ -223,6 +221,109 @@ public static class LemonadeModelCatalogResolver
             DefaultHeight = defH
         };
     }
+
+    private static LemonadeComponentInfo FromComponent(LemonadeApiModel model)
+    {
+        var labels = model.Labels ?? new List<string>();
+        var labelSet = new HashSet<string>(labels, StringComparer.OrdinalIgnoreCase);
+
+        bool has(string l) => labelSet.Contains(l);
+        var recipe = model.Recipe ?? "";
+        bool isImage = has("image") || recipe.Equals("sd-cpp", StringComparison.OrdinalIgnoreCase);
+        bool isEdit = has("edit");
+        bool isTts = has("tts") || recipe.Equals("kokoro", StringComparison.OrdinalIgnoreCase);
+        bool isTranscription = has("transcription") || recipe.Equals("whispercpp", StringComparison.OrdinalIgnoreCase);
+        bool isEmbeddings = has("embeddings");
+        bool isReranking = has("reranking");
+        bool isModalityOnly = isImage || isEdit || isTts || isTranscription || isEmbeddings || isReranking;
+
+        var defaults = ResolveImageDefaults(model.Id ?? "", model.ImageDefaults, isImage || isEdit);
+
+        return new LemonadeComponentInfo
+        {
+            Name = model.Id!.Trim(),
+            Label = model.Id.Trim(),
+            Recipe = string.IsNullOrWhiteSpace(model.Recipe) ? null : model.Recipe,
+            Labels = labels.ToList(),
+            SupportsChat = has("chat") || !isModalityOnly,
+            SupportsVision = has("vision"),
+            IsImage = isImage,
+            IsEdit = isEdit,
+            IsTts = isTts,
+            IsTranscription = isTranscription,
+            DefaultSteps = defaults.Steps,
+            DefaultCfgScale = defaults.CfgScale,
+            DefaultWidth = defaults.Width,
+            DefaultHeight = defaults.Height
+        };
+    }
+
+    private static (int? Steps, double? CfgScale, int? Width, int? Height) ResolveImageDefaults(
+        string id, LemonadeImageDefaultsDto? defaults, bool isImageModel)
+    {
+        var steps = defaults?.Steps;
+        var cfg = defaults?.CfgScale;
+        var width = defaults?.Width;
+        var height = defaults?.Height;
+
+        // Fallbacks for known turbo-style models when the server omits image_defaults.
+        if (isImageModel && steps is null)
+        {
+            if (id.Contains("Z-Image", StringComparison.OrdinalIgnoreCase))
+            {
+                steps = 9;
+                cfg ??= 1.0;
+                width ??= 1024;
+                height ??= 1024;
+            }
+            else if (id.Contains("Turbo", StringComparison.OrdinalIgnoreCase))
+            {
+                steps = 4;
+                cfg ??= 1.0;
+                width ??= 512;
+                height ??= 512;
+            }
+            else
+            {
+                steps = 20;
+                cfg ??= 7.0;
+                width ??= 512;
+                height ??= 512;
+            }
+        }
+
+        return (steps, cfg, width, height);
+    }
+
+    /// <summary>
+    /// Resolve the concrete Lemonade endpoint model for a role. Omni collections
+    /// expose components; ordinary models resolve to themselves.
+    /// </summary>
+    public static string? ResolveTargetModel(LemonadeModelSettings? settings, LemonadeModelRole role)
+    {
+        if (settings == null)
+            return null;
+
+        return role switch
+        {
+            LemonadeModelRole.Image => (settings.IsImage || settings.IsEdit)
+                ? FirstNonEmpty(settings.ImageTargetModel, settings.EditTargetModel, settings.Name)
+                : null,
+            LemonadeModelRole.Edit => settings.IsEdit
+                ? FirstNonEmpty(settings.EditTargetModel, settings.ImageTargetModel, settings.Name)
+                : null,
+            LemonadeModelRole.Tts => settings.IsTts
+                ? FirstNonEmpty(settings.TtsTargetModel, settings.Name)
+                : null,
+            LemonadeModelRole.Stt => settings.IsTranscription
+                ? FirstNonEmpty(settings.SttTargetModel, settings.Name)
+                : null,
+            _ => settings.Name
+        };
+    }
+
+    private static string? FirstNonEmpty(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
 
     public static LemonadeModelSettings ResolveSettings(
         LemonadeModelSettings discovered,
@@ -236,10 +337,11 @@ public static class LemonadeModelCatalogResolver
         {
             Name = discovered.Name,
             Label = string.IsNullOrWhiteSpace(existing.Label) ? discovered.Label : existing.Label,
+            SupportsChat = existing.UserOverrideChat
+                ? existing.SupportsChat
+                : discovered.SupportsChat ?? existing.SupportsChat,
             SupportsTools = existing.UserOverrideTools ? existing.SupportsTools : discovered.SupportsTools,
             SupportsVision = existing.UserOverrideVision ? existing.SupportsVision : discovered.SupportsVision,
-            IsVisionProxy = existing.IsVisionProxy &&
-                            (existing.UserOverrideVision ? existing.SupportsVision : discovered.SupportsVision),
             ContextSize = existing.UserOverrideContext ? existing.ContextSize : discovered.ContextSize,
             ModelsDevId = discovered.ModelsDevId ?? existing.ModelsDevId,
             MaxOutputTokens = discovered.MaxOutputTokens > 0 ? discovered.MaxOutputTokens : existing.MaxOutputTokens,
@@ -253,6 +355,21 @@ public static class LemonadeModelCatalogResolver
             IsEmbeddings = discovered.IsEmbeddings,
             IsReranking = discovered.IsReranking,
             IsOmniCollection = discovered.IsOmniCollection,
+            ImageTargetModel = discovered.IsImage
+                ? FirstNonEmpty(discovered.ImageTargetModel, discovered.IsOmniCollection ? existing.ImageTargetModel : null)
+                : null,
+            EditTargetModel = discovered.IsEdit
+                ? FirstNonEmpty(discovered.EditTargetModel, discovered.IsOmniCollection ? existing.EditTargetModel : null)
+                : null,
+            TtsTargetModel = discovered.IsTts
+                ? FirstNonEmpty(discovered.TtsTargetModel, discovered.IsOmniCollection ? existing.TtsTargetModel : null)
+                : null,
+            SttTargetModel = discovered.IsTranscription
+                ? FirstNonEmpty(discovered.SttTargetModel, discovered.IsOmniCollection ? existing.SttTargetModel : null)
+                : null,
+            Components = discovered.Components?.Select(c => c.Clone()).ToList()
+                ?? existing.Components?.Select(c => c.Clone()).ToList()
+                ?? new List<LemonadeComponentInfo>(),
             Recipe = discovered.Recipe,
             Labels = discovered.Labels?.ToList() ?? new List<string>(),
             SizeGb = discovered.SizeGb,
@@ -260,6 +377,7 @@ public static class LemonadeModelCatalogResolver
             DefaultCfgScale = discovered.DefaultCfgScale,
             DefaultWidth = discovered.DefaultWidth,
             DefaultHeight = discovered.DefaultHeight,
+            UserOverrideChat = existing.UserOverrideChat,
             UserOverrideTools = existing.UserOverrideTools,
             UserOverrideVision = existing.UserOverrideVision,
             UserOverrideContext = existing.UserOverrideContext
@@ -272,6 +390,7 @@ public static class LemonadeModelCatalogResolver
         {
             Name = modelName.Trim(),
             Label = existing?.Label is { Length: > 0 } ? existing.Label : modelName.Trim(),
+            SupportsChat = true,
             SupportsTools = true,
             SupportsVision = false,
             ContextSize = DefaultContextSize
@@ -417,6 +536,14 @@ public static class LemonadeModelCatalogResolver
     }
 }
 
+public enum LemonadeModelRole
+{
+    Image,
+    Edit,
+    Tts,
+    Stt
+}
+
 public sealed record LemonadeHealthInfo(string Status, string? Version, string? ModelLoaded);
 
 public sealed class LemonadeModelsResponse
@@ -447,6 +574,14 @@ public sealed class LemonadeApiModel
 
     [JsonPropertyName("labels")]
     public List<string>? Labels { get; set; }
+
+    /// <summary>Omni collection: ordered component model names.</summary>
+    [JsonPropertyName("components")]
+    public List<string>? Components { get; set; }
+
+    /// <summary>Omni collection: full component model objects, parallel to <see cref="Components"/>.</summary>
+    [JsonPropertyName("models")]
+    public List<LemonadeApiModel>? Models { get; set; }
 
     [JsonPropertyName("checkpoint")]
     public string? Checkpoint { get; set; }

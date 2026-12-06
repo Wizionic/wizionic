@@ -30,7 +30,7 @@ Ollama reports each model's context window and capabilities from `/api/show`. Wh
 
 ## Vision proxy
 
-If you chat with a text-only model but attach an image, Wizionic can send the image to a vision-capable Ollama model first and inject the description. Pick one vision-proxy model on this page.
+If you chat with a text-only model but attach an image, a **profile** can send the image to a vision-capable model first and inject the description. Set the vision proxy on the profile under [Settings → Model profiles](/settings). There is no per-model vision-proxy checkbox.
 
 ## What leaves the device
 

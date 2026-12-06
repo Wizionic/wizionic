@@ -7,6 +7,13 @@ public sealed class CloudModelSettings
 {
     public string Name { get; set; } = "";
     public string Label { get; set; } = "";
+
+    /// <summary>
+    /// Explicit chat capability. <c>null</c> means "infer from the old modality flags"
+    /// for data saved before capabilities were stored per model.
+    /// </summary>
+    public bool? SupportsChat { get; set; }
+
     public bool SupportsTools { get; set; } = true;
     public bool SupportsVision { get; set; }
     public int ContextSize { get; set; }
@@ -43,17 +50,26 @@ public sealed class CloudModelSettings
     public bool UserOverrideTools { get; set; }
     public bool UserOverrideVision { get; set; }
     public bool UserOverrideContext { get; set; }
+    public bool UserOverrideChat { get; set; }
     public bool UserOverrideImage { get; set; }
     public bool UserOverrideEdit { get; set; }
+    public bool UserOverrideTts { get; set; }
+    public bool UserOverrideStt { get; set; }
 
-    /// <summary>Chat picker: LLM only — not pure image / TTS / STT / embeddings.</summary>
+    /// <summary>
+    /// Chat picker: text-generating models, including multi-modal models that also
+    /// expose image/speech roles.
+    /// </summary>
     public bool IsChatEligible =>
-        !(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking);
+        SupportsChat ??
+        (!(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking)
+         || Name.Contains("omni", StringComparison.OrdinalIgnoreCase));
 
     public CloudModelSettings Clone() => new()
     {
         Name = Name,
         Label = Label,
+        SupportsChat = SupportsChat,
         SupportsTools = SupportsTools,
         SupportsVision = SupportsVision,
         ContextSize = ContextSize,
@@ -79,8 +95,11 @@ public sealed class CloudModelSettings
         UserOverrideTools = UserOverrideTools,
         UserOverrideVision = UserOverrideVision,
         UserOverrideContext = UserOverrideContext,
+        UserOverrideChat = UserOverrideChat,
         UserOverrideImage = UserOverrideImage,
-        UserOverrideEdit = UserOverrideEdit
+        UserOverrideEdit = UserOverrideEdit,
+        UserOverrideTts = UserOverrideTts,
+        UserOverrideStt = UserOverrideStt
     };
 }
 

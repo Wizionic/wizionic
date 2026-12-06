@@ -3,14 +3,22 @@ namespace App.Core.Storage;
 /// <summary>
 /// Per-model Lemonade settings persisted in local storage (browser or SQLite).
 /// Labels/recipe come from Lemonade <c>GET /v1/models</c> and drive modality UI.
+/// Capabilities live on the model; model profiles only override which model is used
+/// for a role.
 /// </summary>
 public sealed class LemonadeModelSettings
 {
     public string Name { get; set; } = "";
     public string Label { get; set; } = "";
+
+    /// <summary>
+    /// Explicit chat capability. <c>null</c> means "infer from the old modality flags"
+    /// for data saved before capabilities were stored per model.
+    /// </summary>
+    public bool? SupportsChat { get; set; }
+
     public bool SupportsTools { get; set; } = true;
     public bool SupportsVision { get; set; }
-    public bool IsVisionProxy { get; set; }
     public int ContextSize { get; set; }
 
     /// <summary>Canonical models.dev id when the Lemonade model was matched.</summary>
@@ -57,25 +65,45 @@ public sealed class LemonadeModelSettings
     /// <summary>From Lemonade <c>image_defaults.height</c>.</summary>
     public int? DefaultHeight { get; set; }
 
+    /// <summary>
+    /// Concrete endpoint model for this model's image capability. <c>null</c> means
+    /// the model itself (standalone image model). Omni collections point at the
+    /// image component.
+    /// </summary>
+    public string? ImageTargetModel { get; set; }
+
+    /// <summary>Concrete endpoint model for this model's image-edit capability.</summary>
+    public string? EditTargetModel { get; set; }
+
+    /// <summary>Concrete endpoint model for this model's text-to-speech capability.</summary>
+    public string? TtsTargetModel { get; set; }
+
+    /// <summary>Concrete endpoint model for this model's speech-to-text capability.</summary>
+    public string? SttTargetModel { get; set; }
+
+    /// <summary>Omni bundle components (empty for ordinary models).</summary>
+    public List<LemonadeComponentInfo> Components { get; set; } = new();
+
+    public bool UserOverrideChat { get; set; }
     public bool UserOverrideTools { get; set; }
     public bool UserOverrideVision { get; set; }
     public bool UserOverrideContext { get; set; }
 
     /// <summary>
-    /// True when this model should appear in the chat model picker
-    /// (LLM or Omni collection; not pure image/TTS/STT/embeddings).
+    /// True when this model should appear in the chat model picker.
+    /// Multi-modal models (Omni) can be chat models and TTS/STT at the same time.
     /// </summary>
     public bool IsChatEligible =>
-        IsOmniCollection ||
-        !(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking);
+        SupportsChat ??
+        (IsOmniCollection || !(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking));
 
     public LemonadeModelSettings Clone() => new()
     {
         Name = Name,
         Label = Label,
+        SupportsChat = SupportsChat,
         SupportsTools = SupportsTools,
         SupportsVision = SupportsVision,
-        IsVisionProxy = IsVisionProxy,
         ContextSize = ContextSize,
         ModelsDevId = ModelsDevId,
         MaxOutputTokens = MaxOutputTokens,
@@ -96,6 +124,12 @@ public sealed class LemonadeModelSettings
         DefaultCfgScale = DefaultCfgScale,
         DefaultWidth = DefaultWidth,
         DefaultHeight = DefaultHeight,
+        ImageTargetModel = ImageTargetModel,
+        EditTargetModel = EditTargetModel,
+        TtsTargetModel = TtsTargetModel,
+        SttTargetModel = SttTargetModel,
+        Components = Components?.Select(c => c.Clone()).ToList() ?? new List<LemonadeComponentInfo>(),
+        UserOverrideChat = UserOverrideChat,
         UserOverrideTools = UserOverrideTools,
         UserOverrideVision = UserOverrideVision,
         UserOverrideContext = UserOverrideContext

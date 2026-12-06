@@ -3560,13 +3560,13 @@ button.btn-outline-secondary:hover:not(:disabled) {
     margin-top: 0.65rem;
 }
 
-.settings-content .ollama-field-hint {
+.ollama-field-hint {
     font-size: 0.75rem;
     color: var(--color-text-muted);
     margin: 0.15rem 0 0.35rem;
 }
 
-.settings-content .ollama-toggle-row {
+.ollama-toggle-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3576,12 +3576,12 @@ button.btn-outline-secondary:hover:not(:disabled) {
     border-top: 1px solid var(--grey-200);
 }
 
-.settings-content .ollama-toggle-label {
+.ollama-toggle-label {
     margin: 0;
     font-weight: 600;
 }
 
-.settings-content .ollama-toggle {
+.ollama-toggle {
     position: relative;
     display: inline-block;
     width: 44px;
@@ -3589,13 +3589,13 @@ button.btn-outline-secondary:hover:not(:disabled) {
     flex-shrink: 0;
 }
 
-.settings-content .ollama-toggle input {
+.ollama-toggle input {
     opacity: 0;
     width: 0;
     height: 0;
 }
 
-.settings-content .ollama-toggle-slider {
+.ollama-toggle-slider {
     position: absolute;
     cursor: pointer;
     inset: 0;
@@ -3604,7 +3604,7 @@ button.btn-outline-secondary:hover:not(:disabled) {
     transition: background 0.2s ease;
 }
 
-.settings-content .ollama-toggle-slider::before {
+.ollama-toggle-slider::before {
     position: absolute;
     content: "";
     height: 18px;
@@ -3616,15 +3616,15 @@ button.btn-outline-secondary:hover:not(:disabled) {
     transition: transform 0.2s ease;
 }
 
-.settings-content .ollama-toggle input:checked + .ollama-toggle-slider {
+.ollama-toggle input:checked + .ollama-toggle-slider {
     background: var(--primary-blue);
 }
 
-.settings-content .ollama-toggle input:checked + .ollama-toggle-slider::before {
+.ollama-toggle input:checked + .ollama-toggle-slider::before {
     transform: translateX(20px);
 }
 
-.settings-content .ollama-editor-actions {
+.ollama-editor-actions {
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -3632,7 +3632,7 @@ button.btn-outline-secondary:hover:not(:disabled) {
     flex-wrap: wrap;
 }
 
-.settings-content .btn-link-style {
+.btn-link-style {
     border: none;
     background: transparent;
     color: var(--primary-blue);
@@ -3641,11 +3641,11 @@ button.btn-outline-secondary:hover:not(:disabled) {
     font-size: 0.9rem;
 }
 
-.settings-content .btn-link-style:hover {
+.btn-link-style:hover {
     text-decoration: underline;
 }
 
-.settings-content .ollama-remove-btn {
+.ollama-remove-btn {
     margin-left: auto;
 }
 
@@ -3854,11 +3854,11 @@ button.btn-outline-secondary:hover:not(:disabled) {
     cursor: not-allowed;
 }
 
-.settings-content .ollama-toggle-row.is-disabled {
+.ollama-toggle-row.is-disabled {
     opacity: 0.65;
 }
 
-.settings-content .ollama-save-feedback {
+.ollama-save-feedback {
     margin-top: 0.85rem;
     padding: 0.55rem 0.75rem;
     border-radius: 6px;
@@ -5454,6 +5454,25 @@ body .message-bot,
 
 .chat-page .input-actions-right + .send-btn {
     margin-left: 6px !important;
+}
+
+/* Composer status line: voice/mic hints sit above the toolbar, aligned with
+   the speech cluster on the right. Other statuses keep their left alignment. */
+.composer-status {
+    font-size: 0.75em;
+    padding: 2px 8px 6px;
+    white-space: pre-wrap;
+}
+
+.composer-status-right {
+    text-align: right;
+    padding-right: 5.1rem;
+}
+
+@media (max-width: 640.98px) {
+    .composer-status-right {
+        padding-right: 4.6rem;
+    }
 }
 
 /* Narrow phones: slightly tighter toolbar (stacked layout is already the default everywhere) */
@@ -9112,6 +9131,241 @@ body.note-list-reordering {
     overflow: hidden;
 }
 
+/* Lemonade: config pane and browser split 50/50 by default, with a draggable divider. */
+.lemonade-page-split {
+    --split-left-width: 50%;
+    gap: 0.35rem;
+}
+
+.lemonade-config-pane {
+    flex: 0 0 var(--split-left-width, 50%);
+    min-width: 360px;
+    max-width: 78%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 0;
+    padding-bottom: 0.5rem;
+    min-height: 0;
+}
+
+.lemonade-embed-pane {
+    flex: 1 1 0;
+}
+
+.lemonade-resizer {
+    flex: 0 0 8px;
+    align-self: stretch;
+    position: relative;
+    cursor: col-resize;
+    border-radius: 4px;
+    touch-action: none;
+}
+
+.lemonade-resizer::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: var(--cf-border, #e5e5e5);
+    border-radius: 2px;
+}
+
+.lemonade-resizer:hover::before,
+.lemonade-resizer.is-active::before,
+.lemonade-resizer:focus-visible::before {
+    background: var(--color-accent, #2563eb);
+}
+
+.lemonade-resizer:focus-visible {
+    outline: 2px solid var(--color-accent, #2563eb);
+    outline-offset: 1px;
+}
+
+.lemonade-model-workspace,
+.model-workspace {
+    display: flex;
+    min-height: 0;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+.lemonade-model-list-col,
+.model-list-col {
+    flex: 0 0 220px;
+    min-width: 180px;
+    max-width: 280px;
+    max-height: calc(100vh - 19rem);
+    overflow-y: auto;
+    min-height: 0;
+    padding-right: 0.15rem;
+}
+
+.lemonade-model-editor-col,
+.model-editor-col {
+    flex: 1 1 0;
+    min-width: 260px;
+    max-height: calc(100vh - 19rem);
+    overflow-y: auto;
+    min-height: 0;
+    padding-right: 0.15rem;
+}
+
+.lemonade-add-model {
+    margin-top: 0.85rem;
+}
+
+/* Shared model list / editor styling (Lemonade, Ollama, Cloud). */
+.model-list-rows {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-border, #ddd);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--color-bg-surface, #fff);
+    min-width: 0;
+}
+
+.model-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.55rem 0.6rem;
+    border-bottom: 1px solid var(--grey-200, #e5e5e5);
+    min-width: 0;
+}
+
+.model-row:last-child {
+    border-bottom: none;
+}
+
+.model-row.is-active {
+    background: var(--light-blue-1, #eef6ff);
+}
+
+.model-row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.model-row-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-dark, inherit);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-row-subtitle {
+    font-size: 0.72rem;
+    color: var(--color-text-muted, #666);
+    margin-top: 0.1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-row-meta {
+    font-size: 0.7rem;
+    color: var(--color-text-muted, #666);
+    margin-top: 0.2rem;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.model-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex-shrink: 0;
+    transition: opacity 0.12s ease;
+}
+
+.model-icon-btn {
+    border: none;
+    background: transparent;
+    color: var(--color-text-muted, #666);
+    cursor: pointer;
+    padding: 0.3rem;
+    border-radius: 4px;
+    line-height: 1;
+    font-size: 0.95rem;
+}
+
+.model-icon-btn:hover,
+.model-icon-btn:focus-visible {
+    background: var(--grey-100, #f0f0f0);
+    color: var(--color-text, inherit);
+}
+
+.model-icon-btn:focus-visible {
+    outline: 2px solid var(--color-accent, #2563eb);
+    outline-offset: 1px;
+}
+
+.model-editor-card {
+    padding: 1rem;
+    border: 1px solid var(--color-border, #ddd);
+    border-radius: 8px;
+    background: var(--color-bg-muted, #f8f9fb);
+}
+
+.model-editor-card h4 {
+    margin: 0 0 0.75rem;
+    font-size: 1.05rem;
+    color: var(--text-dark, inherit);
+}
+
+.model-editor-card label {
+    margin-top: 0.65rem;
+}
+
+.model-editor-card .ollama-toggle,
+.model-editor-card .ollama-toggle-label {
+    margin-top: 0;
+}
+
+.model-editor-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 12rem;
+    padding: 1.5rem;
+    border: 1px dashed var(--color-border, #ddd);
+    border-radius: 8px;
+    color: var(--color-text-muted, #666);
+    text-align: center;
+}
+
+.model-editor-empty i {
+    font-size: 1.4rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .model-row .model-hover-action {
+        opacity: 0;
+    }
+
+    .model-row:hover .model-hover-action,
+    .model-row:focus-within .model-hover-action {
+        opacity: 1;
+    }
+}
+
+@media (any-pointer: coarse) {
+    .model-row .model-hover-action {
+        opacity: 1;
+    }
+}
+
 .lemonade-embed-toolbar,
 .embed-split-toolbar {
     display: flex;
@@ -9274,6 +9528,25 @@ body.note-list-reordering {
     white-space: nowrap;
 }
 
+@media (max-width: 1000px) {
+    .lemonade-model-workspace {
+        flex-direction: column;
+    }
+
+    .lemonade-model-list-col {
+        flex: 0 0 auto;
+        width: 100%;
+        max-width: none;
+        max-height: 40vh;
+    }
+
+    .lemonade-model-editor-col {
+        min-width: 0;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
 @media (max-width: 900px) {
     .lemonade-page,
     .embed-split-page {
@@ -9296,6 +9569,30 @@ body.note-list-reordering {
     .embed-split-pane {
         min-height: 55vh;
         height: 55vh;
+    }
+
+    .lemonade-resizer {
+        display: none;
+    }
+
+    .lemonade-model-workspace,
+    .model-workspace {
+        flex-direction: column;
+    }
+
+    .lemonade-model-list-col,
+    .model-list-col {
+        flex: 0 0 auto;
+        width: 100%;
+        max-width: none;
+        max-height: 45vh;
+    }
+
+    .lemonade-model-editor-col,
+    .model-editor-col {
+        min-width: 0;
+        max-height: none;
+        overflow: visible;
     }
 }
 

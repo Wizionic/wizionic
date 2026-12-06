@@ -130,55 +130,203 @@
                         }
                         else
                         {
-                            @foreach (var m in FilteredModels(p))
-                            {
-                                <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; padding: 0.35rem 0; border-bottom: 1px solid var(--color-border, #eee);">
-                                    <div style="flex:1; min-width:140px;">
-                                        <div style="font-weight:600; font-size:0.9em;">
-                                            @(string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label)
-                                            @if (m.IsAdded)
+                            <div class="model-workspace">
+                                <div class="model-list-col">
+                                    <div class="model-list">
+                                        <div class="model-list-rows">
+                                            @foreach (var m in FilteredModels(p))
                                             {
-                                                <span class="ollama-vision-proxy-badge" style="margin-left:0.4rem;">Added</span>
-                                            }
-                                            @if (!string.IsNullOrWhiteSpace(m.ModelsDevId))
-                                            {
-                                                <span class="ollama-vision-proxy-badge" style="margin-left:0.4rem;" title="Matched to @m.ModelsDevId on models.dev">models.dev</span>
+                                                var isEditing = editingCloudProviderId == p.Id
+                                                    && editingCloudModelDraft != null
+                                                    && string.Equals(editingCloudModelDraft.Name, m.Name, StringComparison.OrdinalIgnoreCase);
+                                                var label = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+                                                <div class="model-row @(isEditing ? "is-active" : "")" @key="m.Name">
+                                                    <div class="model-row-main">
+                                                        <div class="model-row-title">@label</div>
+                                                        @if (!string.Equals(m.Label, m.Name, StringComparison.Ordinal))
+                                                        {
+                                                            <div class="model-row-subtitle">@m.Name</div>
+                                                        }
+                                                        <div class="model-row-meta" title="@CloudModelMetaText(m)">
+                                                            @(m.IsAdded ? "Added · " : "")@CloudModelMetaText(m)
+                                                        </div>
+                                                    </div>
+                                                    <div class="model-row-actions">
+                                                        <button type="button"
+                                                                class="model-icon-btn model-hover-action"
+                                                                title="Edit model settings"
+                                                                aria-label="Edit @label"
+                                                                @onclick="() => OpenCloudModelEditor(p.Id, m)">
+                                                            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                                        </button>
+                                                        @if (m.IsAdded)
+                                                        {
+                                                            <button type="button"
+                                                                    class="model-icon-btn"
+                                                                    title="Remove from selection lists"
+                                                                    aria-label="Remove @label from selection lists"
+                                                                    @onclick="() => SetModelAdded(p.Id, m, false)">
+                                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                                            </button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="button"
+                                                                    class="model-icon-btn"
+                                                                    title="Add to selection lists"
+                                                                    aria-label="Add @label to selection lists"
+                                                                    @onclick="() => SetModelAdded(p.Id, m, true)">
+                                                                <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                                                            </button>
+                                                        }
+                                                    </div>
+                                                </div>
                                             }
                                         </div>
-                                        @if (!string.Equals(m.Label, m.Name, StringComparison.Ordinal))
-                                        {
-                                            <div style="font-size:0.75em; color:var(--cf-text-muted);">@m.Name</div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(ModelMeta(m)))
-                                        {
-                                            <div style="font-size:0.72em; color:var(--cf-text-muted);">@ModelMeta(m)</div>
-                                        }
                                     </div>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.SupportsTools" @onchange='e => ToggleModelFlag(p.Id, m, "tools", e)' /> Tools</label>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.SupportsVision" @onchange='e => ToggleModelFlag(p.Id, m, "vision", e)' /> Vision</label>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.IsImage" @onchange='e => ToggleModelFlag(p.Id, m, "image", e)' /> Image</label>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.IsEdit" @onchange='e => ToggleModelFlag(p.Id, m, "edit", e)' /> Edit</label>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.IsTts" @onchange='e => ToggleModelFlag(p.Id, m, "tts", e)' /> TTS</label>
-                                    <label style="font-size:0.78em;"><input type="checkbox" checked="@m.IsTranscription" @onchange='e => ToggleModelFlag(p.Id, m, "stt", e)' /> STT</label>
-                                    <label style="font-size:0.78em;" title="Context window in tokens. Saving this value pins it and stops models.dev/refresh from changing it.">
-                                        CTX
-                                        <input type="number" min="0" step="1" value="@m.ContextSize" @onchange='e => SetModelContext(p.Id, m, e)' style="width:6.5rem; margin-left:0.2rem;" />
-                                    </label>
-                                    @if (m.IsAdded)
+                                </div>
+
+                                <div class="model-editor-col">
+                                    @if (editingCloudProviderId == p.Id && editingCloudModelDraft != null)
                                     {
-                                        <button type="button" class="btn btn-outline-secondary btn-sm" title="Remove from selection lists" @onclick="() => SetModelAdded(p.Id, m, false)"><i class="bi bi-trash"></i></button>
+                                        <div class="model-editor-card">
+                                            <h4>Edit cloud model</h4>
+
+                                            <label>Label</label>
+                                            <input type="text" @bind="editingCloudModelDraft.Label" class="form-control" />
+
+                                            <label>Model request name</label>
+                                            <input type="text" value="@editingCloudModelDraft.Name" class="form-control" readonly />
+
+                                            <label>Server endpoint</label>
+                                            <input type="text" value="@p.BaseUrl" class="form-control" readonly />
+
+                                            <div class="ollama-field-hint">
+                                                @if (!string.IsNullOrWhiteSpace(editingCloudModelDraft.ModelsDevId))
+                                                {
+                                                    <span>models.dev: @editingCloudModelDraft.ModelsDevId</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(ModelMeta(editingCloudModelDraft)))
+                                                {
+                                                    <span> · @ModelMeta(editingCloudModelDraft)</span>
+                                                }
+                                            </div>
+
+                                            <label>Context size</label>
+                                            <input type="number" min="0" step="1" @bind="editingCloudModelDraft.ContextSize" class="form-control" />
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Chat</label>
+                                                    <div class="ollama-field-hint">Show this model in the Chat picker. Multi-modal models can be Chat and STT/TTS at once.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="CloudDraftChatEnabled" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Tool Support</label>
+                                                    <div class="ollama-field-hint">Enable agentic tools for this model.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.SupportsTools" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Vision</label>
+                                                    <div class="ollama-field-hint">Allow image attachments in chat.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.SupportsVision" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Image generation</label>
+                                                    <div class="ollama-field-hint">Use this model for image generation.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.IsImage" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Image edit</label>
+                                                    <div class="ollama-field-hint">Use this model for image editing.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.IsEdit" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Text-to-speech</label>
+                                                    <div class="ollama-field-hint">Use this model for speech output.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.IsTts" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
+                                                    <label class="ollama-toggle-label">Speech-to-text</label>
+                                                    <div class="ollama-field-hint">Use this model for speech input.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.IsTranscription" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            @if (!string.IsNullOrEmpty(feedback))
+                                            {
+                                                <div class="ollama-save-feedback @(feedbackIsError ? "is-error" : "is-success")" role="status">
+                                                    @feedback
+                                                </div>
+                                            }
+
+                                            <div class="ollama-editor-actions">
+                                                <button type="button" @onclick="SaveCloudModelEditor" class="btn btn-primary">Save model</button>
+                                                <button type="button" @onclick="CloseCloudModelEditor" class="btn btn-link-style">Close</button>
+                                                @if (editingCloudModelDraft.IsAdded)
+                                                {
+                                                    <button type="button" @onclick="() => SetCloudDraftAdded(false)" class="btn btn-outline-secondary ollama-remove-btn">Remove from pickers</button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" @onclick="() => SetCloudDraftAdded(true)" class="btn btn-outline-primary ollama-remove-btn">Add to pickers</button>
+                                                }
+                                            </div>
+                                        </div>
                                     }
                                     else
                                     {
-                                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => SetModelAdded(p.Id, m, true)">Add</button>
+                                        <div class="model-editor-empty">
+                                            <i class="bi bi-sliders" aria-hidden="true"></i>
+                                            <p>Select a model to edit its capabilities.</p>
+                                        </div>
                                     }
                                 </div>
-                            }
+                            </div>
                         }
 
                         <p style="font-size: 0.8em; color: var(--cf-text-muted); margin: 0.75rem 0 0;">
-                            Click Add to list a model in Chat and other pickers; the trash can removes it.
-                            Assign roles on <a href="/settings">Settings → Model profiles</a>.
+                            Capabilities live on the model. Add it to list it in Chat and other pickers; a model profile can override roles in
+                            <a href="/settings">Settings → Model profiles</a>.
                         </p>
                     </div>
                 }
@@ -231,6 +379,8 @@
     string formModelsDevId = "";
     string? editingId;
     string? expandedId;
+    string? editingCloudProviderId;
+    CloudModelSettings? editingCloudModelDraft;
     string modelFilter = "";
     bool addedOnly;
     bool busy;
@@ -484,6 +634,8 @@
             expandedId = null;
         if (string.Equals(editingId, id, StringComparison.OrdinalIgnoreCase))
             CancelEdit();
+        if (string.Equals(editingCloudProviderId, id, StringComparison.OrdinalIgnoreCase))
+            CloseCloudModelEditor();
         await AfterSaveAsync();
         Reload();
         SetFeedback("Provider removed.", error: false);
@@ -502,38 +654,77 @@
     async Task SetModelAdded(string providerId, CloudModelSettings model, bool added)
     {
         await KeyStore.SetCloudModelAddedAsync(providerId, model.Name, added);
-        await AfterSaveAsync();
-        Reload();
-    }
-
-    async Task ToggleModelFlag(string providerId, CloudModelSettings model, string flag, ChangeEventArgs e)
-    {
-        var on = e.Value is bool b && b;
-        var draft = model.Clone();
-        switch (flag)
+        if (editingCloudProviderId == providerId
+            && editingCloudModelDraft != null
+            && string.Equals(editingCloudModelDraft.Name, model.Name, StringComparison.OrdinalIgnoreCase))
         {
-            case "tools": draft.SupportsTools = on; break;
-            case "vision": draft.SupportsVision = on; break;
-            case "image": draft.IsImage = on; break;
-            case "edit": draft.IsEdit = on; break;
-            case "tts": draft.IsTts = on; break;
-            case "stt": draft.IsTranscription = on; break;
+            editingCloudModelDraft.IsAdded = added;
         }
-        await KeyStore.SaveCloudModelSettingsAsync(providerId, draft);
         await AfterSaveAsync();
         Reload();
     }
 
-    async Task SetModelContext(string providerId, CloudModelSettings model, ChangeEventArgs e)
+    void OpenCloudModelEditor(string providerId, CloudModelSettings model)
     {
-        if (!int.TryParse(e.Value?.ToString(), out var contextSize) || contextSize < 0)
+        editingCloudProviderId = providerId;
+        editingCloudModelDraft = model.Clone();
+        feedback = null;
+        feedbackIsError = false;
+    }
+
+    void CloseCloudModelEditor()
+    {
+        editingCloudProviderId = null;
+        editingCloudModelDraft = null;
+    }
+
+    bool CloudDraftChatEnabled
+    {
+        get => editingCloudModelDraft?.IsChatEligible == true;
+        set
+        {
+            if (editingCloudModelDraft == null)
+                return;
+            editingCloudModelDraft.SupportsChat = value;
+            editingCloudModelDraft.UserOverrideChat = true;
+        }
+    }
+
+    async Task SaveCloudModelEditor()
+    {
+        if (string.IsNullOrWhiteSpace(editingCloudProviderId) || editingCloudModelDraft == null)
             return;
 
-        var draft = model.Clone();
-        draft.ContextSize = contextSize;
-        await KeyStore.SaveCloudModelSettingsAsync(providerId, draft);
-        await AfterSaveAsync();
-        Reload();
+        var providerId = editingCloudProviderId;
+        var name = editingCloudModelDraft.Name;
+        try
+        {
+            await KeyStore.SaveCloudModelSettingsAsync(providerId, editingCloudModelDraft);
+            await AfterSaveAsync();
+            Reload();
+
+            var saved = KeyStore.GetCloudProvider(providerId)?.Models
+                .FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+            editingCloudModelDraft = saved?.Clone();
+            feedback = saved == null
+                ? "Could not save the model settings."
+                : $"{name} saved.";
+            feedbackIsError = saved == null;
+        }
+        catch (Exception ex)
+        {
+            feedback = "Could not save: " + ex.Message;
+            feedbackIsError = true;
+        }
+    }
+
+    async Task SetCloudDraftAdded(bool added)
+    {
+        if (string.IsNullOrWhiteSpace(editingCloudProviderId) || editingCloudModelDraft == null)
+            return;
+
+        editingCloudModelDraft.IsAdded = added;
+        await SaveCloudModelEditor();
     }
 
     async Task SetDefault(string providerId, string slot, ChangeEventArgs e)
@@ -599,6 +790,24 @@
         if (!string.IsNullOrWhiteSpace(m.KnowledgeCutoff))
             parts.Add("knowledge " + m.KnowledgeCutoff);
         return string.Join(" · ", parts);
+    }
+
+    static string CloudModelMetaText(CloudModelSettings m)
+    {
+        var parts = new List<string>();
+        if (m.IsChatEligible) parts.Add("Chat");
+        if (m.SupportsTools) parts.Add("Tools");
+        if (m.SupportsVision) parts.Add("Vision");
+        if (m.IsImage) parts.Add("Image");
+        if (m.IsEdit) parts.Add("Edit");
+        if (m.IsTts) parts.Add("TTS");
+        if (m.IsTranscription) parts.Add("STT");
+        if (m.IsEmbeddings) parts.Add("Embed");
+        if (m.IsReranking) parts.Add("Rerank");
+        var meta = ModelMeta(m);
+        if (!string.IsNullOrWhiteSpace(meta))
+            parts.Add(meta);
+        return parts.Count == 0 ? "—" : string.Join(" · ", parts);
     }
 
     static string FormatTokenCount(int value)

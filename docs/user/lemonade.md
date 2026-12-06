@@ -13,7 +13,7 @@ title: Lemonade (local AI)
 - On Windows, if Lemonade would download the NVIDIA CUDA llama.cpp package, the wizard installs and selects Vulkan instead. That CUDA package needs Windows 11 22H2 to unpack, and a failed unpack hangs the first chat. AMD ROCm and CPU-only PCs are left on Lemonade’s own choice.
 - Enter the base URL (and an API key only if you set `LEMONADE_API_KEY` on the server).
 - **Save and Test**, then **Refresh Models from Lemonade**.
-- Enable the chat models you want in the list. Image, speech, and other specialty models are configured on the same page.
+- Use each model’s edit card to turn **Chat** on and review its image, speech, and other roles. Refresh fills capabilities from Lemonade labels and Omni components.
 - **Context size** is filled from Lemonade’s advertised window when you Refresh models. Chat loads the model with that size (Wizionic will not leave Lemonade at the 4096 auto-load default). Save the model only if you type a different number.
 - When Lemonade omits a context window, Wizionic can fill it from [models.dev](https://models.dev). Lemonade's labels and the size it reports always win.
 
@@ -27,9 +27,26 @@ Allow the site origin on Lemonade (CORS). Mixed content may still block `http://
 
 The desktop app talks to Lemonade without that browser restriction.
 
+## Models and capabilities
+
+The model list is on the left and the edit card sits beside it, so the card stays visible even with a long list. Drag the divider between the Lemonade area and the browser to resize them; the browser starts at 50%. Double-click the divider to reset it.
+
+Click the pencil on a model to edit it:
+
+- **Chat** — show the model in the Chat picker.
+- **Vision / Tools** — chat capabilities.
+- **Image / Edit / TTS / STT** — modality roles. A model can have several roles at once.
+- **Omni bundle** — an Omni collection lists its planner, image, ASR, and TTS components. Speech output points at `kokoro-v1`, speech input at `Whisper-Tiny`, and image generation at the image component.
+
+Omni runs Lemonade's server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled when Omni is the chat model, raw or inside a profile. Use a regular chat model for app tools; Omni can still generate images and speak on its own.
+
+Capabilities live on the model. Selecting a raw model in Chat uses its own roles. A profile on [Settings → Model profiles](/settings) can override those roles; an empty profile slot falls back to the chat model’s capability.
+
 ## Images and speech
 
 When those services are enabled, chat can generate or edit images and use text-to-speech. Images appear in the chat. Use **save to gallery** only if you want to keep one.
+
+For an Omni collection, Lemonade can also return spoken audio inside the reply. Wizionic extracts that audio and shows it with the message.
 
 ## What leaves the device
 

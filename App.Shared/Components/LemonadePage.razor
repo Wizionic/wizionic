@@ -27,7 +27,7 @@
 
     <div class="lemonade-page-split">
         <!-- Left: configuration -->
-        <div class="lemonade-config-pane">
+        <div class="lemonade-config-pane" @ref="lemonadeConfigPane">
             <div class="ollama-instructions">
                 <p>
                     Install Lemonade from <a href="https://lemonade-server.ai/docs/guide/install/" target="_blank" rel="noopener">the official website</a> or
@@ -71,48 +71,76 @@
                 <div style="font-size: 0.8em; margin-top: 0.4rem; color: var(--cf-text-muted);">@lemonadeHealthSummary</div>
             }
 
-            <div class="model-list lemonade-model-list-wrap" style="margin-top: 1rem;">
-                <label>Available Lemonade Models</label>
-                @if (lemonadeModelSettings.Any())
-                {
-                    <div class="ollama-model-list">
-                        @foreach (var model in lemonadeModelSettings)
+            <p style="font-size: 0.8em; color: var(--cf-text-muted); margin: 0.75rem 0 0;">
+                Raw models use their own image and speech components. A model profile can override those roles in
+                <a href="/settings">Settings → Model profiles</a>.
+            </p>
+
+            @if (!string.IsNullOrEmpty(pageFeedback))
+            {
+                <div class="ollama-save-feedback @(pageFeedbackIsError ? "is-error" : "is-success")" role="status" style="margin-top: 0.5rem; white-space: pre-wrap;">
+                    @pageFeedback
+                </div>
+            }
+
+            <div class="lemonade-model-workspace">
+                <div class="lemonade-model-list-col">
+                    <div class="model-list lemonade-model-list-wrap">
+                        <label>Available Lemonade Models</label>
+                        @if (lemonadeModelSettings.Any())
                         {
-                            <div class="ollama-model-row @(editingLemonadeName == model.Name ? "is-active" : "")">
-                                <div class="ollama-model-row-main">
-                                    <div class="ollama-model-row-title">@DisplayLemonadeLabel(model)</div>
-                                    @if (ShowModelSubtitle(model))
-                                    {
-                                        <div class="ollama-model-row-subtitle">@model.Name</div>
-                                    }
-                                </div>
-                                <div class="ollama-model-row-meta">
-                                    @foreach (var badge in LemonadeBadges(model))
-                                    {
-                                        <span class="ollama-vision-proxy-badge">@badge</span>
-                                    }
-                                </div>
-                                <button type="button"
-                                        class="ollama-model-edit-btn"
-                                        title="Edit model settings"
-                                        @onclick="() => OpenLemonadeEditor(model.Name)">
-                                    ✏️
-                                </button>
+                            <div class="model-list-rows">
+                                @foreach (var model in lemonadeModelSettings)
+                                {
+                                    <div class="model-row @(editingLemonadeName == model.Name ? "is-active" : "")" @key="model.Name">
+                                        <div class="model-row-main">
+                                            <div class="model-row-title">@DisplayLemonadeLabel(model)</div>
+                                            @if (ShowModelSubtitle(model))
+                                            {
+                                                <div class="model-row-subtitle">@model.Name</div>
+                                            }
+                                            <div class="model-row-meta" title="@string.Join(" · ", LemonadeBadges(model))">
+                                                @string.Join(" · ", LemonadeBadges(model))
+                                            </div>
+                                        </div>
+                                        <div class="model-row-actions">
+                                            <button type="button"
+                                                    class="model-icon-btn model-hover-action"
+                                                    title="Edit model settings"
+                                                    aria-label="Edit @DisplayLemonadeLabel(model)"
+                                                    @onclick="() => OpenLemonadeEditor(model.Name)">
+                                                <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div style="font-size: 0.8em; color: var(--cf-text-muted);">
+                                No models loaded. Start Lemonade and click refresh, or add a model name manually.
                             </div>
                         }
                     </div>
-                }
-                else
-                {
-                    <div style="font-size: 0.8em; color: var(--cf-text-muted);">
-                        No models loaded. Start Lemonade and click refresh, or add a model name manually.
+
+                    <div class="lemonade-add-model">
+                        <label>Add model by name</label>
+                        <div style="display: flex; gap: 4px;">
+                            <input type="text" @bind="newLemonadeModel" placeholder="e.g. Qwen3-0.6B-GGUF" class="form-control" style="flex:1;" />
+                            <button type="button" @onclick="AddCustomLemonadeModel" class="btn btn-outline-secondary">Add</button>
+                        </div>
+                        <div style="font-size:0.72em; color:var(--cf-text-muted); margin-top:2px;">
+                            Manual adds last until the next Refresh (refresh replaces the list from the server).
+                        </div>
                     </div>
-                }
-            </div>
+                </div>
+
+                <div class="lemonade-model-editor-col">
 
             @if (editingLemonadeName != null && lemonadeEditDraft != null)
             {
-                <div class="ollama-model-editor">
+                <div class="model-editor-card">
                     <h4>Edit Lemonade model</h4>
 
                     <label>Label</label>
@@ -131,7 +159,18 @@
                         }
                     </div>
 
-                    @if (lemonadeEditDraft.IsChatEligible)
+                    <div class="ollama-toggle-row">
+                        <div>
+                            <label class="ollama-toggle-label">Chat</label>
+                            <div class="ollama-field-hint">Show this model in the Chat model picker.</div>
+                        </div>
+                        <label class="ollama-toggle">
+                            <input type="checkbox" @bind="LemonadeEditChatEnabled" />
+                            <span class="ollama-toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    @if (LemonadeEditChatEnabled)
                     {
                         <label>Context size</label>
                         <input type="number" min="0" step="1" @bind="lemonadeEditDraft.ContextSize" class="form-control" />
@@ -160,24 +199,45 @@
                                 <span class="ollama-toggle-slider"></span>
                             </label>
                         </div>
-
-                        <div class="ollama-toggle-row @(lemonadeEditDraft.SupportsVision ? "" : "is-disabled")">
-                            <div>
-                                <label class="ollama-toggle-label">Vision proxy</label>
-                                <div class="ollama-field-hint">One vision proxy globally (Ollama or Lemonade).</div>
-                            </div>
-                            <label class="ollama-toggle">
-                                <input type="checkbox"
-                                       @bind="lemonadeEditDraft.IsVisionProxy"
-                                       disabled="@(!lemonadeEditDraft.SupportsVision)" />
-                                <span class="ollama-toggle-slider"></span>
-                            </label>
-                        </div>
                     }
                     else
                     {
                         <div class="ollama-field-hint" style="margin: 0.5rem 0;">
-                            This is a modality model (not shown in the chat picker).
+                            Not shown in the chat picker. Its modality roles below still work when selected by a profile or used directly by another model.
+                        </div>
+                    }
+
+                    <div class="ollama-field-hint" style="margin-top: 0.75rem;">
+                        <strong>Roles:</strong> @LemonadeRolesText(lemonadeEditDraft)
+                    </div>
+
+                    @if (lemonadeEditDraft.IsOmniCollection)
+                    {
+                        <div class="ollama-field-hint" style="margin-top: 0.35rem;">
+                            Server-side tools only. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled when this model is used in Chat.
+                        </div>
+                    }
+
+                    @if (lemonadeEditDraft.Components.Count > 0)
+                    {
+                        <div class="ollama-field-hint" style="margin-top: 0.5rem;">
+                            <strong>Omni bundle</strong>
+                            @foreach (var component in lemonadeEditDraft.Components)
+                            {
+                                <div>@component.Name — @LemonadeComponentRoles(component)</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(lemonadeEditDraft.TtsTargetModel))
+                            {
+                                <div>Speech output → @lemonadeEditDraft.TtsTargetModel</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(lemonadeEditDraft.SttTargetModel))
+                            {
+                                <div>Speech input → @lemonadeEditDraft.SttTargetModel</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(lemonadeEditDraft.ImageTargetModel))
+                            {
+                                <div>Image → @lemonadeEditDraft.ImageTargetModel</div>
+                            }
                         </div>
                     }
 
@@ -195,30 +255,27 @@
                     </div>
                 </div>
             }
-
-            <div style="margin-top: 0.5rem;">
-                <label>Add model by name</label>
-                <div style="display: flex; gap: 4px;">
-                    <input type="text" @bind="newLemonadeModel" placeholder="e.g. Qwen3-0.6B-GGUF" class="form-control" style="flex:1;" />
-                    <button type="button" @onclick="AddCustomLemonadeModel" class="btn btn-outline-secondary">Add</button>
-                </div>
-                <div style="font-size:0.72em; color:var(--cf-text-muted); margin-top:2px;">
-                    Manual adds last until the next Refresh (refresh replaces the list from the server).
-                </div>
-            </div>
-
-            <p style="font-size: 0.8em; color: var(--cf-text-muted); margin: 1rem 0 1.5rem;">
-                Which Lemonade model Chat uses for image or speech is set on
-                <a href="/settings">Settings → Model profiles</a>.
-            </p>
-
-            @if (!string.IsNullOrEmpty(pageFeedback))
+            else
             {
-                <div class="ollama-save-feedback @(pageFeedbackIsError ? "is-error" : "is-success")" role="status" style="margin-top: 0.75rem; white-space: pre-wrap;">
-                    @pageFeedback
+                <div class="model-editor-empty">
+                    <i class="bi bi-sliders" aria-hidden="true"></i>
+                    <p>Select a model to edit its capabilities.</p>
                 </div>
             }
+                </div>
+            </div>
         </div>
+
+        @if (!HideLemonadeUiEmbed)
+        {
+            <div class="lemonade-resizer"
+                 @ref="lemonadeResizer"
+                 role="separator"
+                 aria-orientation="vertical"
+                 tabindex="0"
+                 aria-label="Resize Lemonade browser"
+                 title="Drag to resize; double-click to reset"></div>
+        }
 
         @if (!HideLemonadeUiEmbed)
         {
@@ -264,12 +321,6 @@
     LemonadeModelSettings? lemonadeEditDraft;
     string? lemonadeHealthSummary;
 
-    string defaultImageModel = "";
-    string defaultEditModel = "";
-    string defaultTtsModel = "";
-    string defaultSttModel = "";
-    string defaultVoice = "shimmer";
-
     string? saveFeedback;
     bool saveFeedbackIsError;
     string? pageFeedback;
@@ -280,6 +331,10 @@
     /// <summary>Bump to force iframe reload.</summary>
     int embedKey;
     string embedUrl = "http://localhost:13305";
+
+    ElementReference lemonadeConfigPane;
+    ElementReference lemonadeResizer;
+    bool _lemonadeSplitBound;
 
     /// <summary>
     /// Lemonade's bundled UI redirects phones to the Play Store / App Store.
@@ -333,22 +388,41 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || _embedMobileChecked || AppEnvironment.IsMaui)
-            return;
-
-        _embedMobileChecked = true;
-        try
+        if (firstRender && !_embedMobileChecked && !AppEnvironment.IsMaui)
         {
-            var os = await JS.InvokeAsync<string>("appClientOs");
-            HideLemonadeUiEmbed = IsMobileClientOs(os);
-        }
-        catch
-        {
-            // JS missing: keep the embed hidden rather than sending a phone to the store.
-            HideLemonadeUiEmbed = true;
+            _embedMobileChecked = true;
+            try
+            {
+                var os = await JS.InvokeAsync<string>("appClientOs");
+                HideLemonadeUiEmbed = IsMobileClientOs(os);
+            }
+            catch
+            {
+                // JS missing: keep the embed hidden rather than sending a phone to the store.
+                HideLemonadeUiEmbed = true;
+            }
+
+            await InvokeAsync(StateHasChanged);
         }
 
-        await InvokeAsync(StateHasChanged);
+        if (!HideLemonadeUiEmbed && !_lemonadeSplitBound)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("appPageSplit.bind", lemonadeResizer, lemonadeConfigPane, new
+                {
+                    storageKey = "lemonade-config-width",
+                    defaultPercent = 50,
+                    minPx = 360,
+                    maxPercent = 70
+                });
+                _lemonadeSplitBound = true;
+            }
+            catch
+            {
+                // Resizing is an enhancement; the 50/50 CSS default still works.
+            }
+        }
     }
 
     static bool IsMobileClientOs(string? os) =>
@@ -382,6 +456,11 @@
         _saveFeedbackCts?.Dispose();
         _pageFeedbackCts?.Cancel();
         _pageFeedbackCts?.Dispose();
+        if (_lemonadeSplitBound)
+        {
+            try { _ = JS.InvokeVoidAsync("appPageSplit.unbind", lemonadeResizer); }
+            catch { /* component is going away */ }
+        }
     }
 
     void SyncEmbedUrl()
@@ -398,11 +477,6 @@
     void ReloadAll()
     {
         lemonadeModelSettings = KeyStore.LemonadeModelSettingsList.ToList();
-        defaultImageModel = KeyStore.LemonadeDefaultImageModel ?? "";
-        defaultEditModel = KeyStore.LemonadeDefaultEditModel ?? "";
-        defaultTtsModel = KeyStore.LemonadeDefaultTtsModel ?? "";
-        defaultSttModel = KeyStore.LemonadeDefaultSttModel ?? "";
-        defaultVoice = KeyStore.LemonadeDefaultVoice ?? "shimmer";
     }
 
     static string DisplayLemonadeLabel(LemonadeModelSettings model) =>
@@ -413,10 +487,12 @@
         !string.IsNullOrWhiteSpace(model.Label)
         && !string.Equals(model.Label.Trim(), model.Name.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    static IEnumerable<string> LemonadeBadges(LemonadeModelSettings m)
+    /// <summary>Model-level roles. Profiles override which model is used for each role.</summary>
+    static IEnumerable<string> LemonadeRoles(LemonadeModelSettings m)
     {
         if (m.IsOmniCollection) yield return "Omni";
-        else if (m.IsChatEligible) yield return "Chat";
+        if (m.IsChatEligible) yield return "Chat";
+        if (m.IsChatEligible && m.SupportsTools) yield return "Tools";
         if (m.SupportsVision) yield return "Vision";
         if (m.IsImage) yield return "Image";
         if (m.IsEdit) yield return "Edit";
@@ -424,10 +500,44 @@
         if (m.IsTranscription) yield return "STT";
         if (m.IsEmbeddings) yield return "Embed";
         if (m.IsReranking) yield return "Rerank";
-        if (m.IsVisionProxy) yield return "Vision proxy";
+    }
+
+    static string LemonadeRolesText(LemonadeModelSettings m)
+    {
+        var roles = LemonadeRoles(m).ToList();
+        return roles.Count == 0 ? "—" : string.Join(" · ", roles);
+    }
+
+    static string LemonadeComponentRoles(LemonadeComponentInfo component)
+    {
+        var roles = new List<string>();
+        if (component.SupportsChat) roles.Add("Chat");
+        if (component.SupportsVision) roles.Add("Vision");
+        if (component.IsImage) roles.Add("Image");
+        if (component.IsEdit) roles.Add("Edit");
+        if (component.IsTts) roles.Add("TTS");
+        if (component.IsTranscription) roles.Add("STT");
+        return roles.Count == 0 ? "—" : string.Join(", ", roles);
+    }
+
+    static IEnumerable<string> LemonadeBadges(LemonadeModelSettings m)
+    {
+        foreach (var role in LemonadeRoles(m)) yield return role;
         if (m.ContextSize > 0) yield return "ctx " + FormatTokenCount(m.ContextSize);
         if (m.MaxOutputTokens > 0) yield return "out " + FormatTokenCount(m.MaxOutputTokens);
         if (!string.IsNullOrWhiteSpace(m.ModelsDevId)) yield return "models.dev";
+    }
+
+    bool LemonadeEditChatEnabled
+    {
+        get => lemonadeEditDraft?.IsChatEligible == true;
+        set
+        {
+            if (lemonadeEditDraft == null)
+                return;
+            lemonadeEditDraft.SupportsChat = value;
+            lemonadeEditDraft.UserOverrideChat = true;
+        }
     }
 
     static string FormatTokenCount(int value)
@@ -539,9 +649,6 @@
         if (lemonadeEditDraft == null) return;
         try
         {
-            if (!lemonadeEditDraft.SupportsVision)
-                lemonadeEditDraft.IsVisionProxy = false;
-
             await KeyStore.SetLemonadeBaseUrlAsync(lemonadeBaseUrl);
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await KeyStore.SaveLemonadeModelSettingsAsync(lemonadeEditDraft);
@@ -581,24 +688,6 @@
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
         ReloadAll();
         CloseLemonadeEditor();
-    }
-
-    async Task SaveModalityDefaults()
-    {
-        try
-        {
-            await KeyStore.SetLemonadeBaseUrlAsync(lemonadeBaseUrl);
-            await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
-            await KeyStore.SetLemonadeModalityDefaultsAsync(
-                defaultImageModel, defaultEditModel, defaultTtsModel, defaultSttModel, defaultVoice);
-            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
-            ReloadAll();
-            await ShowPageFeedbackAsync("Modality defaults saved.", isError: false);
-        }
-        catch (Exception ex)
-        {
-            await ShowPageFeedbackAsync($"Could not save defaults: {ex.Message}", isError: true);
-        }
     }
 
     static bool IsNetworkError(string msg) =>

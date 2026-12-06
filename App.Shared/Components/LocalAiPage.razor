@@ -9,7 +9,7 @@
 @inject HttpClient Http
 @inject IAuthService AuthService
 
-<div class="settings-content" style="padding: 1rem 2rem; max-width: 800px; margin: 0 auto;">
+<div class="settings-content" style="padding: 1rem 2rem; max-width: 1100px; margin: 0 auto;">
 
     <h4 class="help-heading">Ollama <HelpGlyph Topic="local-ai" /></h4>
     <p style="color: var(--color-text-muted); font-size: 0.9em;">
@@ -86,77 +86,71 @@
         </div>
 
         </div>
+    </div>
 
-
-
-        <div class="model-list" style="margin-top: 1rem;">
-            <label>Installed Ollama Models</label>
-            @if (ollamaModelSettings.Any())
-            {
-                <div class="ollama-model-list">
-                    @foreach (var model in ollamaModelSettings)
+        <div class="model-workspace">
+            <div class="model-list-col">
+                <div class="model-list">
+                    <label>Installed Ollama Models</label>
+                    @if (ollamaModelSettings.Any())
                     {
-                        <div class="ollama-model-row @(editingOllamaName == model.Name ? "is-active" : "")">
-                            <div class="ollama-model-row-main">
-                                <div class="ollama-model-row-title">@DisplayOllamaLabel(model)</div>
-                                @if (ShowModelSubtitle(model))
+                        <div class="model-list-rows">
+                            @foreach (var model in ollamaModelSettings)
+                            {
+                                var metaParts = new List<string>
                                 {
-                                    <div class="ollama-model-row-subtitle">@model.Name</div>
-                                }
-                            </div>
-                            <div class="ollama-model-row-meta">
-                                <span class="ollama-vision-proxy-badge" title="On-disk size">@OllamaCapabilitiesResolver.FormatSize(model.SizeBytes)</span>
-                                <span class="ollama-vision-proxy-badge">Chat</span>
-                                @if (model.ContextSize > 0)
-                                {
-                                    <span class="ollama-vision-proxy-badge" title="Context window">ctx @FormatTokenCount(model.ContextSize)</span>
-                                }
-                                @if (model.MaxOutputTokens > 0)
-                                {
-                                    <span class="ollama-vision-proxy-badge" title="Maximum output tokens">out @FormatTokenCount(model.MaxOutputTokens)</span>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(model.ModelsDevId))
-                                {
-                                    <span class="ollama-vision-proxy-badge" title="Matched on models.dev: @model.ModelsDevId">models.dev</span>
-                                }
-                                @if (model.SupportsVision)
-                                {
-                                    <span class="ollama-vision-proxy-badge">Vision</span>
-                                }
-                                @if (model.IsVisionProxy)
-                                {
-                                    <span class="ollama-vision-proxy-badge">Vision proxy</span>
-                                }
-                            </div>
-                            <div class="ollama-model-row-actions">
-                                <button type="button"
-                                        class="ollama-model-edit-btn"
-                                        title="Edit model settings"
-                                        disabled="@busy"
-                                        @onclick="() => OpenOllamaEditor(model.Name)">
-                                    ✏️
-                                </button>
-                                <button type="button"
-                                        class="ollama-model-edit-btn"
-                                        title="Remove from Ollama (disk)"
-                                        disabled="@busy"
-                                        @onclick="() => DeleteOllamaModel(model.Name)">
-                                    🗑
-                                </button>
-                            </div>
+                                    OllamaCapabilitiesResolver.FormatSize(model.SizeBytes),
+                                    "Chat"
+                                };
+                                if (model.SupportsTools) metaParts.Add("Tools");
+                                if (model.SupportsVision) metaParts.Add("Vision");
+                                if (model.ContextSize > 0) metaParts.Add("ctx " + FormatTokenCount(model.ContextSize));
+                                if (model.MaxOutputTokens > 0) metaParts.Add("out " + FormatTokenCount(model.MaxOutputTokens));
+                                if (!string.IsNullOrWhiteSpace(model.ModelsDevId)) metaParts.Add("models.dev");
+
+                                <div class="model-row @(editingOllamaName == model.Name ? "is-active" : "")" @key="model.Name">
+                                    <div class="model-row-main">
+                                        <div class="model-row-title">@DisplayOllamaLabel(model)</div>
+                                        @if (ShowModelSubtitle(model))
+                                        {
+                                            <div class="model-row-subtitle">@model.Name</div>
+                                        }
+                                        <div class="model-row-meta" title="@string.Join(" · ", metaParts)">@string.Join(" · ", metaParts)</div>
+                                    </div>
+                                    <div class="model-row-actions">
+                                        <button type="button"
+                                                class="model-icon-btn model-hover-action"
+                                                title="Edit model settings"
+                                                aria-label="Edit @DisplayOllamaLabel(model)"
+                                                disabled="@busy"
+                                                @onclick="() => OpenOllamaEditor(model.Name)">
+                                            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="model-icon-btn"
+                                                title="Remove from Ollama (disk)"
+                                                aria-label="Remove @DisplayOllamaLabel(model) from disk"
+                                                disabled="@busy"
+                                                @onclick="() => DeleteOllamaModel(model.Name)">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            }
                         </div>
                     }
+                    else
+                    {
+                        <div style="font-size: 0.8em; color: var(--cf-text-muted);">No models loaded. Refresh, pull from the catalog, or add a name below.</div>
+                    }
                 </div>
-            }
-            else
-            {
-                <div style="font-size: 0.8em; color: var(--cf-text-muted);">No models loaded. Refresh, pull from the catalog, or add a name below.</div>
-            }
-        </div>
+            </div>
+
+            <div class="model-editor-col">
 
         @if (editingOllamaName != null && ollamaEditDraft != null)
         {
-            <div class="ollama-model-editor">
+            <div class="model-editor-card">
                 <h4>Edit Ollama model</h4>
 
                 <label>Label</label>
@@ -173,6 +167,17 @@
 
                 <label>Context size</label>
                 <input type="number" min="0" step="1" @bind="ollamaEditDraft.ContextSize" class="form-control" />
+
+                <div class="ollama-toggle-row">
+                    <div>
+                        <label class="ollama-toggle-label">Chat</label>
+                        <div class="ollama-field-hint">Ollama models are chat models.</div>
+                    </div>
+                    <label class="ollama-toggle">
+                        <input type="checkbox" checked disabled />
+                        <span class="ollama-toggle-slider"></span>
+                    </label>
+                </div>
 
                 <div class="ollama-toggle-row">
                     <div>
@@ -196,19 +201,6 @@
                     </label>
                 </div>
 
-                <div class="ollama-toggle-row @(ollamaEditDraft.SupportsVision ? "" : "is-disabled")">
-                    <div>
-                        <label class="ollama-toggle-label">Vision proxy</label>
-                        <div class="ollama-field-hint">Describe images for text-only models (one proxy globally).</div>
-                    </div>
-                    <label class="ollama-toggle">
-                        <input type="checkbox"
-                               @bind="ollamaEditDraft.IsVisionProxy"
-                               disabled="@(!ollamaEditDraft.SupportsVision)" />
-                        <span class="ollama-toggle-slider"></span>
-                    </label>
-                </div>
-
                 @if (!string.IsNullOrEmpty(saveFeedback))
                 {
                     <div class="ollama-save-feedback @(saveFeedbackIsError ? "is-error" : "is-success")" role="status">
@@ -225,9 +217,15 @@
                 </div>
             </div>
         }
-
-
-    </div>
+        else
+        {
+            <div class="model-editor-empty">
+                <i class="bi bi-sliders" aria-hidden="true"></i>
+                <p>Select a model to edit its capabilities.</p>
+            </div>
+        }
+            </div>
+        </div>
 
     @if (!string.IsNullOrEmpty(pageFeedback))
     {
@@ -486,9 +484,6 @@
         if (ollamaEditDraft == null) return;
         try
         {
-            if (!ollamaEditDraft.SupportsVision)
-                ollamaEditDraft.IsVisionProxy = false;
-
             await KeyStore.SetOllamaBaseUrlAsync(ollamaBaseUrl);
             await KeyStore.SaveOllamaModelSettingsAsync(ollamaEditDraft);
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.LocalAi);
