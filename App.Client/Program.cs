@@ -69,6 +69,7 @@ builder.Services.AddScoped<IChatCompletionService>(sp => sp.GetRequiredService<C
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeImageService, App.Shared.Services.Lemonade.LemonadeImageService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeSpeechService, App.Shared.Services.Lemonade.LemonadeSpeechService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DService, App.Shared.Services.Lemonade.Lemonade3DService>();
+builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DCreationStore, App.Shared.Services.Lemonade.Lemonade3DCreationStore>();
 builder.Services.AddScoped<App.Core.Cloud.ICloudImageService, App.Shared.Services.Cloud.CloudImageService>();
 builder.Services.AddScoped<App.Core.Cloud.ICloudSpeechService, App.Shared.Services.Cloud.CloudSpeechService>();
 builder.Services.AddScoped<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();

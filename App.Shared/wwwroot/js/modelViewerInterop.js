@@ -27,6 +27,44 @@ window.wizionicModelViewer = {
         return !!(window.customElements && window.customElements.get('model-viewer'));
     },
 
+    // Creates a small JPEG thumbnail from an image (used for the Gallery tile
+    // of an auto-saved 3D model). Returns base64 or null.
+    makeThumbnailBase64: function (base64, contentType, maxEdge) {
+        return new Promise(function (resolve) {
+            try {
+                if (!base64) return resolve(null);
+                var img = new Image();
+                img.onload = function () {
+                    try {
+                        var w = img.naturalWidth || img.width;
+                        var h = img.naturalHeight || img.height;
+                        if (!w || !h) return resolve(null);
+                        var edge = maxEdge || 480;
+                        var scale = Math.min(1, edge / Math.max(w, h));
+                        var cw = Math.max(1, Math.round(w * scale));
+                        var ch = Math.max(1, Math.round(h * scale));
+                        var canvas = document.createElement('canvas');
+                        canvas.width = cw;
+                        canvas.height = ch;
+                        var ctx = canvas.getContext('2d');
+                        if (!ctx) return resolve(null);
+                        ctx.drawImage(img, 0, 0, cw, ch);
+                        var url = canvas.toDataURL('image/jpeg', 0.82);
+                        var comma = url.indexOf(',');
+                        resolve(comma >= 0 ? url.substring(comma + 1) : null);
+                    } catch (e) {
+                        resolve(null);
+                    }
+                };
+                img.onerror = function () { resolve(null); };
+                var mime = contentType && contentType.indexOf('image/') === 0 ? contentType : 'image/png';
+                img.src = 'data:' + mime + ';base64,' + base64;
+            } catch (e) {
+                resolve(null);
+            }
+        });
+    },
+
     createUrl: function (base64, contentType) {
         try {
             if (!base64) return null;

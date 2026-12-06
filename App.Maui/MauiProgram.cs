@@ -449,6 +449,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Core.Lemonade.ILemonadeImageService, App.Shared.Services.Lemonade.LemonadeImageService>();
 		services.AddSingleton<App.Core.Lemonade.ILemonadeSpeechService, App.Shared.Services.Lemonade.LemonadeSpeechService>();
 		services.AddSingleton<App.Core.Lemonade.ILemonade3DService, App.Shared.Services.Lemonade.Lemonade3DService>();
+		services.AddScoped<App.Core.Lemonade.ILemonade3DCreationStore, App.Shared.Services.Lemonade.Lemonade3DCreationStore>();
 		services.AddSingleton<App.Core.Cloud.ICloudImageService, App.Shared.Services.Cloud.CloudImageService>();
 		services.AddSingleton<App.Core.Cloud.ICloudSpeechService, App.Shared.Services.Cloud.CloudSpeechService>();
 		services.AddSingleton<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();

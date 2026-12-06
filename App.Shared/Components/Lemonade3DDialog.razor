@@ -1,9 +1,12 @@
 @using System.Diagnostics
 @using App.Core.Lemonade
 @using App.Core.Storage
+@using Microsoft.JSInterop
 @inject ILemonade3DService ThreeD
+@inject ILemonade3DCreationStore ThreeDStore
 @inject IKeyStore KeyStore
 @inject HttpClient Http
+@inject IJSRuntime JS
 
 @if (IsVisible)
 {
@@ -146,6 +149,24 @@
 
             @if (_result is { Success: true })
             {
+                @if (_savingToGallery)
+                {
+                    <div class="setup-msg" role="status">Saving to Gallery…</div>
+                }
+                else if (_savedToGallery)
+                {
+                    <div class="setup-msg is-ok">
+                        Saved to Gallery → 3D Models.
+                        <a href="/gallery" @onclick:stopPropagation>Open Gallery</a>
+                    </div>
+                }
+                else if (!string.IsNullOrEmpty(_saveError))
+                {
+                    <div class="setup-msg is-err">
+                        Could not save to Gallery: @_saveError. Use Download to keep this model.
+                    </div>
+                }
+
                 <div style="margin-top:0.85rem;">
                     <Lemonade3DViewer Base64="@_resultBase64"
                                       ContentType="@_result.ContentType"
@@ -155,7 +176,11 @@
             }
 
             <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:1rem;">
-                @if (_result is { Success: true })
+                @if (_savingToGallery)
+                {
+                    <button type="button" class="btn btn-primary" disabled>Saving…</button>
+                }
+                else if (_result is { Success: true })
                 {
                     @if (OnAddToChat.HasDelegate)
                     {
@@ -190,6 +215,7 @@
     [Parameter] public string? SourceContentType { get; set; }
     [Parameter] public string? SourceName { get; set; }
     [Parameter] public EventCallback<Lemonade3DResult> OnAddToChat { get; set; }
+    [Parameter] public EventCallback<Lemonade3DCreationResult> OnSaved { get; set; }
 
     private readonly List<LemonadeModelSettings> _models = new();
     private string? _selectedModel;
@@ -201,6 +227,9 @@
     private string _seedText = "";
     private bool _busy;
     private bool _refreshingModels;
+    private bool _savingToGallery;
+    private bool _savedToGallery;
+    private string? _saveError;
     private string? _error;
     private string? _progressText;
     private Lemonade3DResult? _result;
@@ -241,6 +270,9 @@
             _progressText = null;
             _busy = false;
             _seedText = "";
+            _savingToGallery = false;
+            _savedToGallery = false;
+            _saveError = null;
             LoadModelsFromKeyStore();
             _ = RefreshModelsAsync();
         }
@@ -329,6 +361,8 @@
 
             _result = result;
             _resultBase64 = result.ToBase64();
+            _progressText = "Saving to Gallery…";
+            await SaveToGalleryAsync(result);
         }
         catch (Exception ex)
         {
@@ -341,6 +375,59 @@
             _cts = null;
             _busy = false;
             StateHasChanged();
+        }
+    }
+
+    private async Task SaveToGalleryAsync(Lemonade3DResult result)
+    {
+        if (result.Bytes is not { Length: > 0 })
+            return;
+
+        _savingToGallery = true;
+        _savedToGallery = false;
+        _saveError = null;
+
+        try
+        {
+            string? thumbnail = null;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(SourceBase64))
+                {
+                    thumbnail = await JS.InvokeAsync<string?>(
+                        "wizionicModelViewer.makeThumbnailBase64",
+                        SourceBase64,
+                        SourceContentType ?? "image/png",
+                        480);
+                }
+            }
+            catch
+            {
+                // Fall back to the source image as the gallery thumbnail.
+            }
+
+            var saved = await ThreeDStore.SaveAsync(new Lemonade3DCreationRequest(
+                GlbBytes: result.Bytes,
+                FileName: ResultFileName,
+                SourceImageBase64: SourceBase64,
+                SourceContentType: SourceContentType,
+                ThumbnailBase64: thumbnail,
+                Model: result.Model));
+
+            _savedToGallery = saved.Success;
+            _saveError = saved.Success ? null : saved.Error;
+
+            if (saved.Success)
+                await OnSaved.InvokeAsync(saved);
+        }
+        catch (Exception ex)
+        {
+            _saveError = ex.Message;
+        }
+        finally
+        {
+            _savingToGallery = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -385,6 +472,8 @@
 
     private async Task Close()
     {
+        if (_savingToGallery)
+            return;
         if (_busy)
             _cts?.Cancel();
         await CloseAsync();

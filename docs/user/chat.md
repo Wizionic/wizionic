@@ -44,7 +44,7 @@ If you selected a **cloud chat** model (e.g. Grok 4.6) and asked it to draw some
 
 A **direct** image (palette, or Send with an image model selected) never goes through that tool loop. The collapse then shows a single provenance line, for example `🎨 Image generate · xAI · grok-imagine-image`. Gallery `save_to_gallery` after that is a later chat turn.
 
-Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. Uploaded images get a **3D** button beside the thumbnail and in the full-size preview. The GLB opens in an interactive viewer; download it or add it back to the chat. Gallery tiles also offer **Make 3D** in their ⋮ menu. See [Lemonade](/help/lemonade).
+Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. Uploaded images get a **3D** button beside the thumbnail and in the full-size preview. The GLB opens in an interactive viewer; every generated model is also saved automatically to **Gallery → 3D Models**. Gallery tiles offer **Make 3D** in their ⋮ menu. See [Lemonade](/help/lemonade).
 
 ## PDF documents
 

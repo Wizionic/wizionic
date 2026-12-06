@@ -52,7 +52,7 @@ For an Omni collection, Lemonade can also return spoken audio inside the reply. 
 
 When Lemonade has a model labeled **3D** (for example TRELLIS-3D or TheNoise/Hunyuan3D), images in chat show a **Make 3D** button. Uploaded chat images have a **3D** button beside the thumbnail, and the full-size image preview also offers **Make 3D**. Gallery tiles offer **Make 3D** in their ⋮ menu. The mesh is reconstructed locally from that image. TRELLIS returns a textured GLB; TheNoise returns geometry (and can return STL/OBJ from its API).
 
-The result appears in an interactive viewer — drag to orbit, scroll to zoom. **Download** the GLB, or **Add to chat** to keep it with the conversation. 3D reconstruction runs on the GPU and can take minutes; if no 3D model is installed, install one in Lemonade and refresh models here.
+The result appears in an interactive viewer — drag to orbit, scroll to zoom. **Download** the GLB, or **Add to chat** to keep it with the conversation. Every generated model is saved automatically to **Gallery → 3D Models**, so closing the dialog cannot lose it; the 3D Models tiles show a **3D** badge and open the same interactive viewer. 3D reconstruction runs on the GPU and can take minutes; if no 3D model is installed, install one in Lemonade and refresh models here.
 
 ## What leaves the device
 

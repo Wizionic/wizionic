@@ -117,7 +117,17 @@
                         <button type="button" class="gallery-nav-btn gallery-nav-btn--prev" disabled="@(idx <= 0)" @onclick="LightboxPrev" title="Previous">
                             <i class="bi bi-chevron-left" style="font-size:1.4rem;"></i>
                         </button>
-                        @if (!string.IsNullOrEmpty(lightboxBlobUrl))
+                        @if (current?.ContentType?.StartsWith("model/", StringComparison.OrdinalIgnoreCase) == true
+                             && !string.IsNullOrWhiteSpace(lightboxBase64))
+                        {
+                            <div style="width:min(90vw,900px);max-width:100%;">
+                                <Lemonade3DViewer Base64="@lightboxBase64"
+                                                  ContentType="@lightboxContentType"
+                                                  FileName="@current?.Name"
+                                                  Height="520" />
+                            </div>
+                        }
+                        else if (!string.IsNullOrEmpty(lightboxBlobUrl))
                         {
                             <img src="@lightboxBlobUrl" alt="@(current?.Name ?? "Photo")" />
                         }
@@ -142,7 +152,7 @@
                         <button type="button" class="@(layoutMode == LayoutMode.Masonry ? "active" : "")" @onclick="() => SetLayout(LayoutMode.Masonry)">Masonry</button>
                         <button type="button" class="@(layoutMode == LayoutMode.Square ? "active" : "")" @onclick="() => SetLayout(LayoutMode.Square)">Square</button>
                     </div>
-                    <span style="font-size:0.8rem; color:var(--cf-text-muted);">@LiveImages.Count image(s)</span>
+                    <span style="font-size:0.8rem; color:var(--cf-text-muted);">@LiveImages.Count item(s)</span>
                 </div>
                 <div class="gallery-content">
                     @if (!LiveImages.Any())
@@ -153,6 +163,10 @@
                                 @if (IsMyMediaActive)
                                 {
                                     <text>No chat images yet. Generate or upload images in Chat to see them here.</text>
+                                }
+                                else if (string.Equals(activeAlbumId, Lemonade3DCreationDefaults.AlbumId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <text>No 3D models yet. Use Make 3D on an image in Chat or Gallery.</text>
                                 }
                                 else
                                 {
@@ -172,6 +186,10 @@
                                     : "";
                                 <div class="gallery-tile" style="@(layoutMode == LayoutMode.Masonry ? aspect : "")" @onclick="() => OpenLightbox(captured.Id)">
                                     <img src="@(captured.ThumbnailUrl ?? captured.DataUrl)" alt="@captured.Name" loading="lazy" />
+                                    @if (IsModelAsset(captured))
+                                    {
+                                        <span class="gallery-tile-badge" title="3D model">3D</span>
+                                    }
                                     <div class="gallery-tile-menu" @onclick:stopPropagation>
                                         <button type="button" id="tile-menu-@captured.Id" class="menu-button" @onclick="() => ToggleTileMenu(captured.Id)" title="Image options">⋮</button>
                                     </div>
@@ -273,12 +291,16 @@
 
     @if (openTileMenuId != null)
     {
+        var tileIsModel = IsModelAsset(openTileMenuId);
         <div class="menu-popup" style="@tilePopupStyle" @onclick:stopPropagation>
-            <div @onclick="() => EditImageWithAi(openTileMenuId)">
-                <button type="button" class="menu-button"><i class="cf-icon bi bi-magic"></i></button>
-                Edit with AI
-            </div>
-            @if (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
+            @if (!tileIsModel)
+            {
+                <div @onclick="() => EditImageWithAi(openTileMenuId)">
+                    <button type="button" class="menu-button"><i class="cf-icon bi bi-magic"></i></button>
+                    Edit with AI
+                </div>
+            }
+            @if (!tileIsModel && (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0))
             {
                 <div @onclick="() => MakeImage3D(openTileMenuId)">
                     <button type="button" class="menu-button"><i class="cf-icon bi bi-box"></i></button>
@@ -462,7 +484,8 @@
 <Lemonade3DDialog @bind-IsVisible="show3DDialog"
                   SourceBase64="@threeDSourceBase64"
                   SourceContentType="@threeDSourceContentType"
-                  SourceName="@threeDSourceName" />
+                  SourceName="@threeDSourceName"
+                  OnSaved="On3DSaved" />
 
 @code {
     private List<LocalAlbum> albums = new();
@@ -498,6 +521,8 @@
     private string? lightboxImageId;
     /// <summary>Short blob: URL for full-res lightbox — never multi-MB data: URLs in markup.</summary>
     private string? lightboxBlobUrl;
+    private string? lightboxBase64;
+    private string? lightboxContentType;
     private bool lightboxLoading;
     private ElementReference lightboxRoot;
 
@@ -693,6 +718,35 @@
         return await GalleryStore.LoadImageAsync(activeAlbumId, imageId);
     }
 
+    private static bool IsModelAsset(GalleryImage image) =>
+        image.ContentType?.StartsWith("model/", StringComparison.OrdinalIgnoreCase) == true;
+
+    private bool IsModelAsset(string? imageId) =>
+        !string.IsNullOrEmpty(imageId)
+        && currentImages.Any(i => i.Id == imageId && IsModelAsset(i));
+
+    private async Task On3DSaved(Lemonade3DCreationResult result)
+    {
+        if (!result.Success)
+            return;
+
+        try
+        {
+            albums = await EnsureMyMediaAndLoadIndexAsync();
+            if (string.Equals(activeAlbumId, result.AlbumId, StringComparison.OrdinalIgnoreCase))
+            {
+                currentImages = await GalleryStore.LoadAlbumThumbsAsync(activeAlbumId);
+                InvalidateLiveImages();
+            }
+        }
+        catch
+        {
+            // The model is saved; the next album load will show it.
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
     private async Task SetLayout(LayoutMode mode)
     {
         layoutMode = mode;
@@ -726,6 +780,8 @@
     {
         lightboxImageId = null;
         lightboxLoading = false;
+        lightboxBase64 = null;
+        lightboxContentType = null;
         if (!string.IsNullOrEmpty(lightboxBlobUrl))
         {
             var old = lightboxBlobUrl;
@@ -748,28 +804,28 @@
             try { await JS.InvokeVoidAsync("galleryRevokeObjectUrl", old); } catch { /* ignore */ }
         }
 
+        lightboxBase64 = null;
+        lightboxContentType = null;
         lightboxLoading = true;
         await InvokeAsync(StateHasChanged);
         try
         {
-            string? url = null;
-            if (IsMyMediaActive)
+            var img = await LoadFullImageAsync(imageId);
+            if (img is null || string.IsNullOrEmpty(img.DataBase64))
+                return;
+
+            if (IsModelAsset(img))
             {
-                var img = await ChatMedia.LoadImageAsync(imageId);
-                if (img != null && !string.IsNullOrEmpty(img.DataBase64))
+                if (lightboxImageId == imageId)
                 {
-                    try
-                    {
-                        url = await JS.InvokeAsync<string?>(
-                            "galleryObjectUrlFromBase64", img.DataBase64, img.ContentType);
-                    }
-                    catch { /* ignore */ }
+                    lightboxBase64 = img.DataBase64;
+                    lightboxContentType = img.ContentType;
                 }
+                return;
             }
-            else
-            {
-                url = await GalleryStore.CreateDisplayUrlAsync(activeAlbumId, imageId);
-            }
+
+            var url = await JS.InvokeAsync<string?>(
+                "galleryObjectUrlFromBase64", img.DataBase64, img.ContentType);
 
             if (lightboxImageId != imageId)
             {
@@ -780,6 +836,7 @@
                 }
                 return;
             }
+
             lightboxBlobUrl = url;
         }
         finally
