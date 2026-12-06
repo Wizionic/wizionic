@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @using App.Core.Auth
+@using App.Core.Lemonade
 @using App.Core.Storage
 @using App.Core.UI
 @using App.Shared.Services
@@ -20,6 +21,8 @@
 @inject ISidebarState SidebarState
 @inject IChatPanelState ChatPanel
 @inject IGalleryChatHandoff GalleryChatHandoff
+@inject ILemonade3DService Lemonade3D
+@inject IKeyStore KeyStore
 
 <WasmSidebarSync />
 
@@ -275,6 +278,13 @@
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-magic"></i></button>
                 Edit with AI
             </div>
+            @if (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
+            {
+                <div @onclick="() => MakeImage3D(openTileMenuId)">
+                    <button type="button" class="menu-button"><i class="cf-icon bi bi-box"></i></button>
+                    Make 3D
+                </div>
+            }
             <div @onclick="() => DownloadImage(openTileMenuId)">
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-download"></i></button>
                 Download
@@ -449,6 +459,11 @@
     }
 </div>
 
+<Lemonade3DDialog @bind-IsVisible="show3DDialog"
+                  SourceBase64="@threeDSourceBase64"
+                  SourceContentType="@threeDSourceContentType"
+                  SourceName="@threeDSourceName" />
+
 @code {
     private List<LocalAlbum> albums = new();
     private string? activeAlbumId;
@@ -473,6 +488,12 @@
     private string exportAllPopupStyle = "";
     private string addMenuPopupStyle = "";
     private string tilePopupStyle = "";
+
+    // Make it 3D from a gallery tile.
+    private bool show3DDialog;
+    private string? threeDSourceBase64;
+    private string? threeDSourceContentType;
+    private string? threeDSourceName;
 
     private string? lightboxImageId;
     /// <summary>Short blob: URL for full-res lightbox — never multi-MB data: URLs in markup.</summary>
@@ -1070,6 +1091,25 @@
 
         // New chat with image attached + preferred image-edit model (handled in ChatPage).
         Nav.NavigateTo("/chat?galleryEdit=1");
+    }
+
+    private async Task MakeImage3D(string? imageId)
+    {
+        CloseTileMenu();
+        if (string.IsNullOrEmpty(imageId) || string.IsNullOrEmpty(activeAlbumId))
+            return;
+
+        var img = await LoadFullImageAsync(imageId);
+        if (img == null || string.IsNullOrWhiteSpace(img.DataBase64))
+        {
+            try { await JS.InvokeVoidAsync("alert", "Could not load image for 3D reconstruction."); } catch { }
+            return;
+        }
+
+        threeDSourceBase64 = img.DataBase64;
+        threeDSourceContentType = string.IsNullOrWhiteSpace(img.ContentType) ? "image/png" : img.ContentType;
+        threeDSourceName = img.Name;
+        show3DDialog = true;
     }
 
     private void PromptDeleteImage(string? imageId)

@@ -222,7 +222,7 @@ Results are stored as **attachments** on assistant messages (PNG base64). Copy /
 
 | Capability | Service | API (typical) | UI |
 |------------|---------|---------------|-----|
-| **Image → mesh** | `ILemonade3DService` / `Lemonade3DService` | `POST /v1/3d/generations` with base64 `image`, `model`, optional `resolution`/`bg_removal`/`uv` (TRELLIS) or `octree_resolution`/`triangles` (TheNoise); returns GLB (STL/OBJ for TheNoise) | **Make 3D** on chat image attachments; model/advanced dialog; interactive GLB viewer; **Add to chat** |
+| **Image → mesh** | `ILemonade3DService` / `Lemonade3DService` | `POST /v1/3d/generations` with base64 `image`, `model`, optional `resolution`/`bg_removal`/`uv` (TRELLIS) or `octree_resolution`/`triangles` (TheNoise); returns GLB (STL/OBJ for TheNoise) | **Make 3D** on generated/uploaded chat images, the full-size preview, or a gallery tile’s ⋮ menu; model/advanced dialog; interactive GLB viewer; **Add to chat** |
 | **Viewer** | `Lemonade3DViewer.razor` | Blob URL from raw GLB (`modelViewerInterop.js`) | Vendored `model-viewer` (`wwwroot/vendor/model-viewer`) |
 
 Lemonade models labeled `3d` are modality-only (`Is3D`), never chat-eligible. The resulting GLB is stored as an assistant **attachment** (`model/gltf-binary`) and encrypted with the conversation like images; the viewer only holds a short-lived blob URL.

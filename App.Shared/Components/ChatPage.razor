@@ -175,6 +175,18 @@
                                                              @onclick="() => OpenImagePreview(thumbSrc, att.Name, att.DataBase64, att.ContentType)" />
                                                     }
                                                 </div>
+                                                @if ((Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
+                                                     && !string.IsNullOrWhiteSpace(att.DataBase64))
+                                                {
+                                                    <button type="button" class="btn btn-link-style"
+                                                            style="font-size:0.7em; padding:2px 4px; align-self:center;"
+                                                            title="Reconstruct a 3D model from this image"
+                                                            aria-label="Make 3D from this image"
+                                                            @onclick="() => Open3DFromImage(att)"
+                                                            @onclick:stopPropagation>
+                                                        <i class="bi bi-box"></i> 3D
+                                                    </button>
+                                                }
                                             }
                                             else
                                             {
@@ -1142,9 +1154,9 @@
 }
 
 <Lemonade3DDialog @bind-IsVisible="show3DDialog"
-                  SourceBase64="threeDSourceBase64"
-                  SourceContentType="threeDSourceContentType"
-                  SourceName="threeDSourceName"
+                  SourceBase64="@threeDSourceBase64"
+                  SourceContentType="@threeDSourceContentType"
+                  SourceName="@threeDSourceName"
                   OnAddToChat="On3DAddedToChat" />
 
 @code {
