@@ -9,7 +9,6 @@ public sealed class OllamaModelSettings
     public string Label { get; set; } = "";
     public bool SupportsTools { get; set; } = true;
     public bool SupportsVision { get; set; }
-    public bool IsVisionProxy { get; set; }
     public int ContextSize { get; set; }
 
     /// <summary>Canonical models.dev id when the local tag was matched.</summary>
@@ -32,7 +31,6 @@ public sealed class OllamaModelSettings
         Label = Label,
         SupportsTools = SupportsTools,
         SupportsVision = SupportsVision,
-        IsVisionProxy = IsVisionProxy,
         ContextSize = ContextSize,
         ModelsDevId = ModelsDevId,
         MaxOutputTokens = MaxOutputTokens,

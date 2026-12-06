@@ -149,6 +149,11 @@ public static class CloudModelCatalogResolver
             Label = string.IsNullOrWhiteSpace(existing.Label) || existing.Label == existing.Name
                 ? discovered.Label
                 : existing.Label,
+            SupportsChat = existing.UserOverrideChat
+                ? existing.SupportsChat
+                : preserveExistingFlags && existing.SupportsChat is not null
+                    ? existing.SupportsChat
+                    : discovered.SupportsChat ?? existing.SupportsChat,
             SupportsTools = existing.UserOverrideTools
                 ? existing.SupportsTools
                 : preserveExistingFlags ? existing.SupportsTools : discovered.SupportsTools,
@@ -184,10 +189,14 @@ public static class CloudModelCatalogResolver
             IsEdit = existing.UserOverrideEdit
                 ? existing.IsEdit
                 : preserveExistingFlags ? existing.IsEdit : discovered.IsEdit,
-            IsTts = preserveExistingFlags ? (existing.IsTts || discovered.IsTts) : discovered.IsTts,
-            IsTranscription = preserveExistingFlags
-                ? (existing.IsTranscription || discovered.IsTranscription)
-                : discovered.IsTranscription,
+            IsTts = existing.UserOverrideTts
+                ? existing.IsTts
+                : preserveExistingFlags ? (existing.IsTts || discovered.IsTts) : discovered.IsTts,
+            IsTranscription = existing.UserOverrideStt
+                ? existing.IsTranscription
+                : preserveExistingFlags
+                    ? (existing.IsTranscription || discovered.IsTranscription)
+                    : discovered.IsTranscription,
             IsEmbeddings = preserveExistingFlags
                 ? (existing.IsEmbeddings || discovered.IsEmbeddings)
                 : discovered.IsEmbeddings,
@@ -198,8 +207,11 @@ public static class CloudModelCatalogResolver
             UserOverrideTools = existing.UserOverrideTools,
             UserOverrideVision = existing.UserOverrideVision,
             UserOverrideContext = existing.UserOverrideContext,
+            UserOverrideChat = existing.UserOverrideChat,
             UserOverrideImage = existing.UserOverrideImage,
-            UserOverrideEdit = existing.UserOverrideEdit
+            UserOverrideEdit = existing.UserOverrideEdit,
+            UserOverrideTts = existing.UserOverrideTts,
+            UserOverrideStt = existing.UserOverrideStt
         };
     }
 
@@ -270,6 +282,7 @@ public static class CloudModelCatalogResolver
 
                 var inputs = m.InputModalities ?? new List<string>();
                 var outputs = m.OutputModalities ?? new List<string>();
+                next.SupportsChat = true;
                 next.SupportsVision = inputs.Any(x => x.Equals("image", StringComparison.OrdinalIgnoreCase));
                 if (outputs.Any(x => x.Equals("image", StringComparison.OrdinalIgnoreCase)))
                     next.IsImage = true;
@@ -313,6 +326,7 @@ public static class CloudModelCatalogResolver
                 byName.TryGetValue(m.Id, out var existing);
                 var next = existing?.Clone() ?? new CloudModelSettings { Name = m.Id, Label = m.Id };
                 next.IsImage = true;
+                next.SupportsChat ??= false;
                 next.SupportsTools = false;
                 var inputs = m.InputModalities ?? new List<string>();
                 next.IsEdit = inputs.Any(x => x.Equals("image", StringComparison.OrdinalIgnoreCase));
@@ -393,6 +407,7 @@ public static class CloudModelCatalogResolver
         {
             Name = id,
             Label = id,
+            SupportsChat = !isImage && !isTts && !isStt && !isEmbeddings && !isRerank,
             SupportsTools = !isImage && !isTts && !isStt && !isEmbeddings && !isRerank,
             SupportsVision = vision && !isImage && !isTts && !isStt,
             ContextSize = context,

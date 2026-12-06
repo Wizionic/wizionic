@@ -24,11 +24,35 @@ public sealed class CloudSpeechService : ICloudSpeechService
         return p.HasXaiStt || p.HasOpenAiAudio || p.Models.Any(m => m.IsTranscription);
     }
 
+    public bool IsSttAvailable(string providerId, string? modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName))
+            return IsSttAvailable(providerId);
+
+        var p = _keyStore.GetCloudProvider(providerId);
+        if (p == null) return false;
+        return p.Models.Any(m =>
+            m.IsTranscription &&
+            m.Name.Equals(modelName.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     public bool IsTtsAvailable(string providerId)
     {
         var p = _keyStore.GetCloudProvider(providerId);
         if (p == null) return false;
         return p.HasXaiTts || p.HasOpenAiAudio || p.Models.Any(m => m.IsTts);
+    }
+
+    public bool IsTtsAvailable(string providerId, string? modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName))
+            return IsTtsAvailable(providerId);
+
+        var p = _keyStore.GetCloudProvider(providerId);
+        if (p == null) return false;
+        return p.Models.Any(m =>
+            m.IsTts &&
+            m.Name.Equals(modelName.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     public string? DefaultSttModel(string providerId)

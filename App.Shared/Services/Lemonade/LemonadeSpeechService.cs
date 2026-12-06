@@ -75,13 +75,16 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
             return LemonadeTranscriptionResult.Fail(
                 "No speech-to-text model configured. Refresh Lemonade models on Local AI and set a default STT model (e.g. Whisper-Tiny).");
 
+        var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
+            _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Stt) ?? model;
+
         var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/audio/transcriptions";
 
         try
         {
             using var content = new MultipartFormDataContent();
-            content.Add(new StringContent(model), "model");
+            content.Add(new StringContent(endpointModel), "model");
             if (!string.IsNullOrWhiteSpace(request.Language))
                 content.Add(new StringContent(request.Language.Trim()), "language");
             content.Add(new StringContent("json"), "response_format");
@@ -143,6 +146,9 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
             return LemonadeSpeechResult.Fail(
                 "No text-to-speech model configured. Refresh Lemonade models on Local AI and set a default TTS model (e.g. kokoro-v1).");
 
+        var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
+            _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Tts) ?? model;
+
         var voice = string.IsNullOrWhiteSpace(request.Voice) ? DefaultVoice : request.Voice.Trim();
         var format = string.IsNullOrWhiteSpace(request.ResponseFormat) ? "mp3" : request.ResponseFormat.Trim().ToLowerInvariant();
         var speed = request.Speed <= 0 ? 1.0 : request.Speed;
@@ -152,7 +158,7 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
 
         var body = new Dictionary<string, object?>
         {
-            ["model"] = model,
+            ["model"] = endpointModel,
             ["input"] = text,
             ["voice"] = voice ?? "shimmer",
             ["speed"] = speed,

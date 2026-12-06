@@ -23,6 +23,7 @@
 @using App.Core.Homeserver
 @using App.Core.Sync
 @using App.Core.Chat
+@using App.Core.Cloud
 @using App.Core.Tools
 @using App.Shared.Services
 @using App.Shared.Services.Tools
@@ -597,6 +598,12 @@
                         <option value="@m.Id">@m.Label</option>
                     }
                 </select>
+                @if (ProfileChatIsOmni)
+                {
+                    <div class="ollama-field-hint">
+                        Lemonade Omni uses its own server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled for this profile.
+                    </div>
+                }
             </div>
             <div>
                 <label>Routing model (optional override)</label>
@@ -1313,7 +1320,7 @@
             .ToList();
 
         profileImageOptions = catalog
-            .Where(m => m.IsImageGeneration)
+            .Where(m => m.IsImageGeneration || m.SupportsImage)
             .Select(m => (m.Id, m.Label))
             .ToList();
         profileEditOptions = catalog
@@ -1329,15 +1336,48 @@
         profileTtsOptions = new();
         profileSttOptions = new();
         foreach (var m in KeyStore.LemonadeModelSettingsList.Where(x => x.IsTts))
-            profileTtsOptions.Add(("lemonade/" + m.Name, (string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label) + " (Lemonade)"));
+        {
+            var name = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+            var target = string.IsNullOrWhiteSpace(m.TtsTargetModel) ? null : $" → {m.TtsTargetModel}";
+            profileTtsOptions.Add(("lemonade/" + m.Name, name + " (Lemonade)" + target));
+        }
         foreach (var m in KeyStore.LemonadeModelSettingsList.Where(x => x.IsTranscription))
-            profileSttOptions.Add(("lemonade/" + m.Name, (string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label) + " (Lemonade)"));
+        {
+            var name = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+            var target = string.IsNullOrWhiteSpace(m.SttTargetModel) ? null : $" → {m.SttTargetModel}";
+            profileSttOptions.Add(("lemonade/" + m.Name, name + " (Lemonade)" + target));
+        }
         foreach (var p in KeyStore.CloudProviders)
         {
-            if (p.HasXaiTts || p.HasOpenAiAudio || p.Models.Any(m => m.IsTts))
+            if (p.HasXaiTts || p.HasOpenAiAudio)
                 profileTtsOptions.Add(("cloud/" + p.Id, p.DisplayName + " (TTS API)"));
-            if (p.HasXaiStt || p.HasOpenAiAudio || p.Models.Any(m => m.IsTranscription))
+            if (p.HasXaiStt || p.HasOpenAiAudio)
                 profileSttOptions.Add(("cloud/" + p.Id, p.DisplayName + " (STT API)"));
+
+            foreach (var m in p.Models.Where(x => x.IsTts))
+            {
+                var name = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+                profileTtsOptions.Add((CloudModelId.Format(p.Id, m.Name), p.DisplayName + " · " + name + " (TTS)"));
+            }
+            foreach (var m in p.Models.Where(x => x.IsTranscription))
+            {
+                var name = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+                profileSttOptions.Add((CloudModelId.Format(p.Id, m.Name), p.DisplayName + " · " + name + " (STT)"));
+            }
+        }
+    }
+
+    private bool ProfileChatIsOmni
+    {
+        get
+        {
+            const string prefix = "lemonade/";
+            if (string.IsNullOrWhiteSpace(profileChatDraft)
+                || !profileChatDraft.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var name = profileChatDraft[prefix.Length..];
+            return KeyStore.GetLemonadeModelSettings(name)?.IsOmniCollection == true;
         }
     }
 

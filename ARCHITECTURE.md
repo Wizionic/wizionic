@@ -160,7 +160,7 @@ Wizionic treats **two local OpenAI-compatible servers** as first-class peers. Bo
 ### Dual config UI
 
 - Separate base URL (and optional Lemonade API key) fields; **Refresh models** per section.
-- Per-model: label, context size, vision, tools (Ollama); Lemonade models also get modality flags from labels (`chat`, `image`, `edit`, `tts`, `transcription`, collections).
+- Per-model: label, context size, chat, tools, vision (Ollama); Lemonade/cloud also store image/edit/TTS/STT and, for Omni collections, the concrete component targets.
 - Pointing the **Ollama** base URL at Lemonade is supported: list + context use OpenAI-compatible endpoints when Ollama `/api/tags` / `/api/show` are missing.
 - Browser HTTPS → local HTTP is **mixed content**; prefer MAUI, or set CORS origins (`OLLAMA_ORIGINS`, `LEMONADE_ALLOWED_ORIGINS`) and avoid mixed content on the public site.
 
@@ -183,11 +183,24 @@ Wizionic treats **two local OpenAI-compatible servers** as first-class peers. Bo
 | `ollama/*` chat model | Streaming chat completion to Ollama |
 | `lemonade/*` chat model | Streaming chat completion to Lemonade |
 | `lemonade/*` **image** model (`IsImageGeneration`) | Send = image generate/edit (not the chat loop); param strip (steps, CFG, size, seed, upscale) |
-| `lemonade/*` **Omni** collection (`IsOmniCollection`) | Chat completion with **client tools disabled** so Lemonade’s server-side planner owns image/edit/TTS |
+| `lemonade/*` **Omni** collection (`IsOmniCollection`) | Chat completion with **client tools disabled** so Lemonade’s server-side planner owns image/edit/TTS. The collection also exposes image/edit/TTS/STT roles through its components. |
+| `cloud/*` multi-modal model | Chat, plus image/edit/TTS/STT when the model has those roles |
 
-Capability icons and toolbar actions (palette, mic, TTS) follow the **selected model** and whether Lemonade modalities are available.
+Capability icons and toolbar actions follow the **selected model’s own capabilities**. A model profile overrides a role when its slot is set; an empty slot falls back to the chat model’s capability.
 
-**Key files:** `LocalAiPage.razor`, `LemonadeModelSettings.cs` / `OllamaModelSettings` (Core), `LemonadeModelCatalogResolver.cs`, `OllamaCapabilitiesResolver.cs`, `WasmKeyStore` / `SqliteKeyStore`, `ChatModelCatalogService.cs`, `ChatModelInfo.cs`
+### Model capabilities and profiles
+
+Capabilities live on the model, independent of how a profile selects it:
+
+- `SupportsChat` is explicit (nullable for legacy data). A model can be Chat + STT + TTS at the same time.
+- `SupportsTools`, `SupportsVision`, `IsImage`, `IsEdit`, `IsTts`, `IsTranscription`, `IsEmbeddings`, `IsReranking`.
+- Lemonade Omni collections store `ImageTargetModel`, `EditTargetModel`, `TtsTargetModel`, and `SttTargetModel`. `LemonadeModelCatalogResolver.ResolveTargetModel` maps the Omni entry to the concrete endpoint model (`kokoro-v1`, `Whisper-Tiny`, the image component).
+- Resolution order for palette/mic/Speak/Read aloud: **profile slot → selected chat model capability → off**.
+- Profiles remain useful for pinning a stack across providers; they are no longer the only place a modality can exist.
+
+**Key files:** `LemonadeModelSettings.cs`, `CloudProviderConfig.cs`, `ChatModelInfo.cs`, `LemonadeModelCatalogResolver.cs`, `CloudModelCatalogResolver.cs`, `ChatModelCatalogService.cs`, `ChatPage.razor`, `SettingsPage.razor`, `ChatCompletionService.cs`
+
+**Key files (legacy model list):** `LocalAiPage.razor`, `OllamaModelSettings` (Core), `OllamaCapabilitiesResolver.cs`, `WasmKeyStore` / `SqliteKeyStore`
 
 ---
 
@@ -357,7 +370,7 @@ Is selected model vision-capable?
                               → text-only model receives description, not raw bytes
 ```
 
-1. User picks **one** vision-capable model as the proxy (only one active at a time).
+1. The user picks a vision-capable model as the **vision proxy** on a model profile (Settings → Model profiles).
 2. On send, `WasmChatCompletionService.ApplyVisionProxyAsync` finds the latest user message with image/PDF attachments.
 3. Each attachment is sent to the proxy model with a describe/summarize prompt.
 4. Descriptions are prepended as `[Image context — described by vision proxy model '…']` and **attachments are stripped** from the payload to the target model.
@@ -367,9 +380,11 @@ Is selected model vision-capable?
 
 | Surface | Where | Purpose |
 |---------|-------|---------|
-| **Local AI** (`LocalAi.razor`) | Per-Ollama-model editor → **Vision proxy** checkbox | Mark a local vision model (e.g. `llava`, `moondream`) as the browser-side proxy. Requires **Vision Support** enabled on that model. Stored in `WasmKeyStore` / `OllamaModelSettings.IsVisionProxy`. |
+| **Model profiles** (`SettingsPage.razor`) | Profile → **Vision proxy** | The only user-facing vision-proxy slot. `ModelProfile.VisionProxyModelId` is resolved by `ModelProfileId.ResolveVisionProxyModelId`. |
 | **Server proxied providers** (`appsettings` + `AiProviderProxyOptions`) | `IsVisionProxy` on a model entry | Same pattern for CORS-restricted cloud models routed via `POST /api/proxy/chat`. Handled in `AiProviderProxyService.ApplyVisionProxyAsync`. |
 | **Chat UI** (`Chat.razor`) | Eye icon on input bar | Shows when the current model relies on a proxy; tooltip names the proxy model. |
+
+Per-model local vision-proxy checkboxes (`OllamaModelSettings.IsVisionProxy`, `LemonadeModelSettings.IsVisionProxy`) were removed; model capabilities are separate from the profile’s vision-proxy slot.
 
 ### Code paths
 
@@ -380,12 +395,12 @@ Is selected model vision-capable?
 
 ### Design notes & future direction
 
-- **Single proxy per scope** — only one Ollama model can be `IsVisionProxy` at a time (`WasmKeyStore` clears others on save). Same for server provider config.
+- **Single proxy per profile** — each model profile has at most one vision proxy (`ModelProfile.VisionProxyModelId`). Server provider config keeps its own `IsVisionProxy` entry.
 - **Last user turn only** — proxy runs on the most recent user message with attachments (not the full history), keeping token cost bounded.
 - **PDF support** — PDFs are treated like images through the same describe/summarize prompt path.
 - **Expansion candidate** — this routing slot could grow into richer orchestration (e.g. route by attachment type, pick cheapest vision model, or a custom trained routing model) without changing the chat UI contract.
 
-**Key files:** `LocalAi.razor`, `OllamaModelSettings.cs`, `WasmKeyStore.cs`, `WasmChatCompletionService.cs`, `AiProviderProxyService.cs`, `AiProviderProxyOptions.cs`, `Chat.razor`
+**Key files:** `SettingsPage.razor`, `ModelProfile.cs`, `ChatPage.razor`, `ChatCompletionService.cs`, `AiProviderProxyService.cs`, `AiProviderProxyOptions.cs`
 
 ---
 
@@ -1121,8 +1136,8 @@ Exported/applied by `SettingsSyncStore` over WebRTC (`SyncItemKind.Settings`):
 
 | Category id | Contents |
 |-------------|----------|
-| `local-ai` | Ollama URL, models, vision proxy, tool-routing mode/model |
-| `lemonade` | Lemonade URL, key, modality defaults, models |
+| `local-ai` | Ollama URL, models, tool-routing mode/model |
+| `lemonade` | Lemonade URL, key, model capabilities (incl. Omni components) |
 | `cloud-providers` | User API keys (encrypted at rest on each device) |
 | `model-profiles` | Named chat/image/speech stacks |
 | `home-assistant` | HA URL + token (desktop). Wake word is **not** in this blob. |
@@ -1352,7 +1367,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Components/GalleryPage.razor` | `/gallery` | Albums, grid, lightbox, password-protect, save-from-chat |
  | `Components/CalendarPage.razor` | `/calendar` | Multi-calendar Day/Week/Month/Year, ICS import/export |
  | `Components/SyncPresencePage.razor` | `/sync` | Device list, sync targets (incl. gallery/calendar/settings), AI server pick |
- | `Components/LocalAiPage.razor` | `/local-ai` | Ollama + Lemonade URLs, model discovery, modality defaults, tool routing model |
+ | `Components/LocalAiPage.razor` | `/local-ai` | Ollama + Lemonade URLs, model discovery, shared model edit card, tool routing model |
  | `Components/CloudProvidersPage.razor` | `/cloud-providers` | Add OpenAI-compatible cloud providers (name, base URL, key); refresh models |
  | `Components/SettingsPage.razor` | `/settings` | Voice (wake word), profile, custom instructions (additive), help answer/embed models, preferences, setup wizard entry |
  | `Components/HelpPage.razor` | `/help` | Full-page help (browse + optional Ask) |
@@ -1458,7 +1473,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  7. For **Gallery** → `GalleryPage.razor`, `IGalleryStore`, `GalleryToolModule`, `IConversationMediaBuffer`, gallery sync kinds.
  8. For **Calendar** → `CalendarPage.razor`, `ICalendarStore`, `CalendarToolModule`, `CalendarIcs`, calendar sync kinds.
  9. For **storage/privacy** → Core store interfaces + `App.Client` / `App.Maui` implementations (encryption + password-protect flags).
- 10. For **vision proxy / model routing** → `LocalAiPage.razor`, `ChatCompletionService`, `WasmKeyStore`/`SqliteKeyStore`.
+ 10. For **vision proxy / model routing** → `SettingsPage.razor`, `ModelProfile.cs`, `ChatCompletionService`, `ChatPage.razor`.
  11. For **sync (content + settings)** → `ISyncService`, `WebRtcSyncCoordinator`, `SettingsSyncStore`, `SyncPresencePage.razor`, platform sync services.
  12. For **new API endpoints** → `WasmApiEndpoints.cs`, `AiProxyEndpoints.cs`, OAuth/connector APIs; register in host `Program.cs`.
  13. For **tools / MCP / OAuth connectors** → `ToolsPage.razor`, `McpToolSource`, `OpenApiConnectorToolSource`, `CompositeToolProvider`, OAuth broker endpoints, SQLite `Connectors` / `OAuthProviders`.

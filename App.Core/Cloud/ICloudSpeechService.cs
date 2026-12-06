@@ -3,7 +3,9 @@ namespace App.Core.Cloud;
 public interface ICloudSpeechService
 {
     bool IsSttAvailable(string providerId);
+    bool IsSttAvailable(string providerId, string? modelName);
     bool IsTtsAvailable(string providerId);
+    bool IsTtsAvailable(string providerId, string? modelName);
     string? DefaultSttModel(string providerId);
     string? DefaultTtsModel(string providerId);
     string? DefaultVoice(string providerId);

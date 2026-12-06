@@ -807,20 +807,26 @@ public class WasmKeyStore : IKeyStore
 
         if (previous == null)
         {
+            settings.UserOverrideChat = true;
             settings.UserOverrideTools = true;
             settings.UserOverrideVision = true;
             settings.UserOverrideContext = true;
             settings.UserOverrideImage = true;
             settings.UserOverrideEdit = true;
+            settings.UserOverrideTts = true;
+            settings.UserOverrideStt = true;
         }
         else
         {
             // Only pin fields the user actually changed so metadata refresh keeps working.
+            settings.UserOverrideChat = previous.UserOverrideChat || settings.SupportsChat != previous.SupportsChat;
             settings.UserOverrideTools = previous.UserOverrideTools || settings.SupportsTools != previous.SupportsTools;
             settings.UserOverrideVision = previous.UserOverrideVision || settings.SupportsVision != previous.SupportsVision;
             settings.UserOverrideContext = previous.UserOverrideContext || settings.ContextSize != previous.ContextSize;
             settings.UserOverrideImage = previous.UserOverrideImage || settings.IsImage != previous.IsImage;
             settings.UserOverrideEdit = previous.UserOverrideEdit || settings.IsEdit != previous.IsEdit;
+            settings.UserOverrideTts = previous.UserOverrideTts || settings.IsTts != previous.IsTts;
+            settings.UserOverrideStt = previous.UserOverrideStt || settings.IsTranscription != previous.IsTranscription;
         }
 
         if (idx >= 0)
@@ -1029,21 +1035,6 @@ public class WasmKeyStore : IKeyStore
         settings.UserOverrideTools = true;
         settings.UserOverrideVision = true;
         settings.UserOverrideContext = true;
-
-        if (!settings.SupportsVision)
-            settings.IsVisionProxy = false;
-
-        if (settings.IsVisionProxy)
-        {
-            foreach (var key in map.Keys.ToList())
-            {
-                if (!key.Equals(settings.Name, StringComparison.OrdinalIgnoreCase) && map[key].IsVisionProxy)
-                    map[key].IsVisionProxy = false;
-            }
-
-            // Single global vision proxy: clear Lemonade proxies too.
-            await ClearLemonadeVisionProxiesAsync(ct);
-        }
 
         map[settings.Name] = settings;
         _ollamaConfig = _ollamaConfig with
@@ -1305,20 +1296,6 @@ public class WasmKeyStore : IKeyStore
         settings.UserOverrideVision = true;
         settings.UserOverrideContext = true;
 
-        if (!settings.SupportsVision)
-            settings.IsVisionProxy = false;
-
-        if (settings.IsVisionProxy)
-        {
-            foreach (var key in map.Keys.ToList())
-            {
-                if (!key.Equals(settings.Name, StringComparison.OrdinalIgnoreCase) && map[key].IsVisionProxy)
-                    map[key].IsVisionProxy = false;
-            }
-
-            await ClearOllamaVisionProxiesAsync(ct);
-        }
-
         map[settings.Name] = settings;
         _lemonadeConfig = _lemonadeConfig with
         {
@@ -1476,46 +1453,6 @@ public class WasmKeyStore : IKeyStore
         }
 
         return loaded with { BaseUrl = baseUrl, ModelSettings = map };
-    }
-
-    private async Task ClearLemonadeVisionProxiesAsync(CancellationToken ct)
-    {
-        var map = GetLemonadeModelSettingsMap();
-        var changed = false;
-        foreach (var key in map.Keys.ToList())
-        {
-            if (map[key].IsVisionProxy)
-            {
-                map[key].IsVisionProxy = false;
-                changed = true;
-            }
-        }
-
-        if (!changed)
-            return;
-
-        _lemonadeConfig = _lemonadeConfig with { ModelSettings = map };
-        await SaveLemonadeConfigAsync(ct);
-    }
-
-    private async Task ClearOllamaVisionProxiesAsync(CancellationToken ct)
-    {
-        var map = GetModelSettingsMap();
-        var changed = false;
-        foreach (var key in map.Keys.ToList())
-        {
-            if (map[key].IsVisionProxy)
-            {
-                map[key].IsVisionProxy = false;
-                changed = true;
-            }
-        }
-
-        if (!changed)
-            return;
-
-        _ollamaConfig = _ollamaConfig with { ModelSettings = map };
-        await SaveOllamaConfigAsync(ct);
     }
 
     public IReadOnlySet<string> EnabledMcpServerNames => _enabledMcpServers;

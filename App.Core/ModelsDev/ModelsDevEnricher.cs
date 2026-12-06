@@ -40,9 +40,22 @@ public static class ModelsDevEnricher
         model.InputModalities = meta.InputModalities?.ToList() ?? model.InputModalities;
         model.OutputModalities = meta.OutputModalities?.ToList() ?? model.OutputModalities;
 
-        if (meta.IsTts.HasValue && (overwrite || meta.IsTts == true))
+        if (!model.UserOverrideChat && (overwrite || model.SupportsChat is null))
+        {
+            var outputs = meta.OutputModalities ?? Array.Empty<string>();
+            var hasText = outputs.Any(o => o.Equals("text", StringComparison.OrdinalIgnoreCase));
+            var hasAudio = outputs.Any(o => o.Equals("audio", StringComparison.OrdinalIgnoreCase));
+            var hasImage = outputs.Any(o => o.Equals("image", StringComparison.OrdinalIgnoreCase));
+
+            if (hasText)
+                model.SupportsChat = true;
+            else if (hasAudio || hasImage)
+                model.SupportsChat = false;
+        }
+
+        if (!model.UserOverrideTts && meta.IsTts.HasValue && (overwrite || meta.IsTts == true))
             model.IsTts = meta.IsTts.Value;
-        if (meta.IsTranscription.HasValue && (overwrite || meta.IsTranscription == true))
+        if (!model.UserOverrideStt && meta.IsTranscription.HasValue && (overwrite || meta.IsTranscription == true))
             model.IsTranscription = meta.IsTranscription.Value;
         if (meta.IsEmbeddings.HasValue && (overwrite || meta.IsEmbeddings == true))
             model.IsEmbeddings = meta.IsEmbeddings.Value;

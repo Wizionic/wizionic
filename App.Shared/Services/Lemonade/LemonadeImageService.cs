@@ -86,12 +86,15 @@ public sealed class LemonadeImageService : ILemonadeImageService
         if (string.IsNullOrWhiteSpace(model))
             return LemonadeImageResult.Fail("No Lemonade image model configured. Refresh models on Local AI and set a default image model.");
 
+        var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
+            _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Image) ?? model;
+
         var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/images/generations";
 
         var body = new Dictionary<string, object?>
         {
-            ["model"] = model,
+            ["model"] = endpointModel,
             ["prompt"] = request.Prompt.Trim(),
             ["size"] = string.IsNullOrWhiteSpace(request.Size) ? "512x512" : request.Size.Trim(),
             ["n"] = 1,
@@ -148,13 +151,16 @@ public sealed class LemonadeImageService : ILemonadeImageService
                 "Z-Image-Turbo is generate-only; look for Z-Image-Edit if available.");
         }
 
+        var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
+            _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Edit) ?? model;
+
         var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/images/edits";
 
         try
         {
             using var content = new MultipartFormDataContent();
-            content.Add(new StringContent(model), "model");
+            content.Add(new StringContent(endpointModel), "model");
             content.Add(new StringContent(request.Prompt.Trim()), "prompt");
             content.Add(new StringContent(string.IsNullOrWhiteSpace(request.Size) ? "512x512" : request.Size.Trim()), "size");
             content.Add(new StringContent("1"), "n");

@@ -550,7 +550,7 @@
                         }
                         else if (CurrentModelInfo?.IsOmniCollection == true)
                         {
-                            <i class="bi bi-stars capability-icon" title="Lemonade Omni collection: can plan, generate/edit images, and speak in one reply (server-side tools)."></i>
+                            <i class="bi bi-stars capability-icon" title="Lemonade Omni collection: runs its own server-side image and speech tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled for this model."></i>
                         }
                         else if (CurrentModelSupportsTools)
                         {
@@ -644,13 +644,13 @@
                     </div>
                     @if (voiceModeOn)
                     {
-                        <div style="font-size:0.75em; color:#e11d48; padding:2px 8px 6px;">
+                        <div class="composer-status composer-status-right" style="color:#e11d48;">
                             @(voiceStatusMessage ?? $"Listening for “{KeyStore.AssistantName}”… pause when you finish speaking.")
                         </div>
                     }
                     else if (isMicRecording)
                     {
-                        <div style="font-size:0.75em; color:#e11d48; padding:2px 8px 6px;">
+                        <div class="composer-status composer-status-right" style="color:#e11d48;">
                             Recording… click the mic again to stop and transcribe@(SttModelHint is { } sttHint ? $" with {sttHint}" : "").
                         </div>
                     }
@@ -1172,6 +1172,7 @@
     bool voiceBusy;
     DateTime voiceSessionUntilUtc;
     string? voiceStatusMessage;
+    CancellationTokenSource? _voiceCts;
     DotNetObjectReference<ChatPage>? _voiceDotNetRef;
 
     string ImageSizeString => $"{imageWidth}x{imageHeight}";
@@ -1227,18 +1228,38 @@
     private string? ProfileImageModelId => ModelProfileId.ResolveImageModelId(KeyStore, selectedModel);
     private string? ProfileEditModelId => ModelProfileId.ResolveEditModelId(KeyStore, selectedModel);
 
-    /// <summary>Image toolbar when a <b>profile</b> has an image slot (raw models: Send-as-image only).</summary>
+    /// <summary>
+    /// Profile image slot wins. Otherwise a raw (or profile chat) model that can
+    /// generate images uses its own image capability.
+    /// </summary>
+    private string? EffectiveImageModelId =>
+        ProfileImageModelId ??
+        (CurrentModelInfo?.SupportsImage == true ? EffectiveChatModelId : null);
+
+    private string? EffectiveEditModelId =>
+        ProfileEditModelId ??
+        (CurrentModelInfo?.SupportsImageEdit == true ? EffectiveChatModelId : null);
+
+    private bool SelectedModelSupportsTts => CurrentModelInfo?.SupportsTts == true;
+    private bool SelectedModelSupportsStt => CurrentModelInfo?.SupportsStt == true;
+
+    /// <summary>Image toolbar when a profile or the selected model can generate images.</summary>
     private bool ShowImageActions
     {
         get
         {
-            var id = ProfileImageModelId;
+            if (IsImageGenerationModel)
+                return false;
+
+            var id = EffectiveImageModelId;
             if (string.IsNullOrWhiteSpace(id))
                 return false;
-            if (ModelProfileId.TryCloudProvider(id, out var pid, out _))
-                return CloudImages.IsGenerateAvailable(pid) || CloudImages.ImageModelNames(pid).Count > 0;
+            if (ModelProfileId.TryCloudProvider(id, out var pid, out var modelName))
+                return string.IsNullOrWhiteSpace(modelName)
+                    ? CloudImages.IsGenerateAvailable(pid)
+                    : CloudImages.ModelSupportsGenerate(pid, modelName);
             if (ModelProfileId.IsLemonadeCatalog(id))
-                return LemonadeImages.IsGenerateAvailable;
+                return LemonadeImages.ModelSupportsGenerate(id);
             return false;
         }
     }
@@ -1247,31 +1268,77 @@
     {
         get
         {
-            var id = ProfileEditModelId ?? ProfileImageModelId;
+            var id = EffectiveEditModelId ?? EffectiveImageModelId;
             if (string.IsNullOrWhiteSpace(id))
                 return false;
-            if (ModelProfileId.TryCloudProvider(id, out var pid, out _))
-                return CloudImages.IsEditAvailable(pid) || CloudImages.EditModelNames(pid).Count > 0;
+            if (ModelProfileId.TryCloudProvider(id, out var pid, out var modelName))
+                return string.IsNullOrWhiteSpace(modelName)
+                    ? CloudImages.IsEditAvailable(pid)
+                    : CloudImages.ModelSupportsEdit(pid, modelName);
             if (ModelProfileId.IsLemonadeCatalog(id))
-                return LemonadeImages.IsEditAvailable;
+                return LemonadeImages.ModelSupportsEdit(id);
             return false;
         }
     }
 
     private bool ShowSpeechActions => !IsImageGenerationModel;
 
-    private bool UseCloudSpeech =>
-        ModelProfileId.TryCloudProvider(ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel), out _, out _)
-        || ModelProfileId.TryCloudProvider(ModelProfileId.ResolveSttModelId(KeyStore, selectedModel), out _, out _);
-
-    private string? SpeechCloudProviderId
+    private bool UseCloudStt
     {
         get
         {
-            if (ModelProfileId.TryCloudProvider(ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel), out var ttsPid, out _))
-                return ttsPid;
-            if (ModelProfileId.TryCloudProvider(ModelProfileId.ResolveSttModelId(KeyStore, selectedModel), out var sttPid, out _))
-                return sttPid;
+            var slot = ModelProfileId.ResolveSttModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
+                && CloudSpeech.IsSttAvailable(slotPid, slotModel))
+                return true;
+            return SelectedModelSupportsStt
+                   && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
+                   && CloudSpeech.IsSttAvailable(rawPid, rawModel);
+        }
+    }
+
+    private string? CloudSttProviderId
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveSttModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
+                && CloudSpeech.IsSttAvailable(slotPid, slotModel))
+                return slotPid;
+            if (SelectedModelSupportsStt
+                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
+                && CloudSpeech.IsSttAvailable(rawPid, rawModel))
+                return rawPid;
+            return null;
+        }
+    }
+
+    private bool UseCloudTts
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
+                && CloudSpeech.IsTtsAvailable(slotPid, slotModel))
+                return true;
+            return SelectedModelSupportsTts
+                   && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
+                   && CloudSpeech.IsTtsAvailable(rawPid, rawModel);
+        }
+    }
+
+    private string? CloudTtsProviderId
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
+                && CloudSpeech.IsTtsAvailable(slotPid, slotModel))
+                return slotPid;
+            if (SelectedModelSupportsTts
+                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
+                && CloudSpeech.IsTtsAvailable(rawPid, rawModel))
+                return rawPid;
             return null;
         }
     }
@@ -1281,10 +1348,25 @@
         get
         {
             var id = ModelProfileId.ResolveSttModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(id, out var pid, out _))
-                return CloudSpeech.IsSttAvailable(pid);
-            if (ModelProfileId.IsLemonadeCatalog(id))
-                return LemonadeSpeech.IsSttAvailable;
+            if (ModelProfileId.TryCloudProvider(id, out var pid, out var modelName))
+            {
+                if (CloudSpeech.IsSttAvailable(pid, modelName))
+                    return true;
+            }
+            else if (ModelProfileId.IsLemonadeCatalog(id))
+            {
+                if (LemonadeCatalogSupports(id, LemonadeModelRole.Stt))
+                    return true;
+            }
+
+            if (SelectedModelSupportsStt)
+            {
+                if (ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel))
+                    return CloudSpeech.IsSttAvailable(rawPid, rawModel);
+                if (ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId))
+                    return LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Stt);
+            }
+
             return false;
         }
     }
@@ -1294,12 +1376,42 @@
         get
         {
             var id = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(id, out var pid, out _))
-                return CloudSpeech.IsTtsAvailable(pid);
-            if (ModelProfileId.IsLemonadeCatalog(id))
-                return LemonadeSpeech.IsTtsAvailable;
+            if (ModelProfileId.TryCloudProvider(id, out var pid, out var modelName))
+            {
+                if (CloudSpeech.IsTtsAvailable(pid, modelName))
+                    return true;
+            }
+            else if (ModelProfileId.IsLemonadeCatalog(id))
+            {
+                if (LemonadeCatalogSupports(id, LemonadeModelRole.Tts))
+                    return true;
+            }
+
+            if (SelectedModelSupportsTts)
+            {
+                if (ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel))
+                    return CloudSpeech.IsTtsAvailable(rawPid, rawModel);
+                if (ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId))
+                    return LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Tts);
+            }
+
             return false;
         }
+    }
+
+    private bool LemonadeCatalogSupports(string? catalogId, LemonadeModelRole role)
+    {
+        if (!ModelProfileId.IsLemonadeCatalog(catalogId)
+            || catalogId!.Split('/', 2) is not { Length: 2 } parts)
+            return false;
+
+        var settings = KeyStore.GetLemonadeModelSettings(parts[1]);
+        return role switch
+        {
+            LemonadeModelRole.Tts => settings?.IsTts == true,
+            LemonadeModelRole.Stt => settings?.IsTranscription == true,
+            _ => false
+        };
     }
 
     private string? SttModelHint
@@ -1310,8 +1422,89 @@
             if (ModelProfileId.TryCloudProvider(id, out var pid, out var name))
                 return name ?? CloudSpeech.DefaultSttModel(pid) ?? "STT";
             if (ModelProfileId.IsLemonadeCatalog(id))
-                return id!.Split('/', 2)[1];
+                return LemonadeSttModelName ?? "STT";
+
+            if (SelectedModelSupportsStt)
+            {
+                if (ModelProfileId.TryCloudProvider(EffectiveChatModelId, out _, out var rawName))
+                    return rawName ?? CurrentModelInfo?.Label ?? "STT";
+                if (ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId))
+                    return LemonadeSttModelName ?? CurrentModelInfo?.Label ?? "STT";
+            }
+
             return null;
+        }
+    }
+
+    /// <summary>Cloud STT model name for the current profile/raw selection, if any.</summary>
+    private string? EffectiveSttModelName
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveSttModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var name)
+                && !string.IsNullOrWhiteSpace(name)
+                && CloudSpeech.IsSttAvailable(slotPid, name))
+                return name;
+            if (SelectedModelSupportsStt
+                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out _, out var rawName))
+                return rawName;
+            return null;
+        }
+    }
+
+    /// <summary>Cloud TTS model name for the current profile/raw selection, if any.</summary>
+    private string? EffectiveTtsModelName
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
+            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var name)
+                && !string.IsNullOrWhiteSpace(name)
+                && CloudSpeech.IsTtsAvailable(slotPid, name))
+                return name;
+            if (SelectedModelSupportsTts
+                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out _, out var rawName))
+                return rawName;
+            return null;
+        }
+    }
+
+    /// <summary>Lemonade STT model for the current profile/raw selection.</summary>
+    private string? LemonadeSttModelName
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveSttModelId(KeyStore, selectedModel);
+            if (ModelProfileId.IsLemonadeCatalog(slot)
+                && LemonadeCatalogSupports(slot, LemonadeModelRole.Stt)
+                && slot!.Split('/', 2) is { Length: 2 } slotParts)
+                return slotParts[1];
+            if (SelectedModelSupportsStt
+                && ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId)
+                && LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Stt)
+                && EffectiveChatModelId.Split('/', 2) is { Length: 2 } rawParts)
+                return rawParts[1];
+            return LemonadeSpeech.DefaultSttModel;
+        }
+    }
+
+    /// <summary>Lemonade TTS model for the current profile/raw selection.</summary>
+    private string? LemonadeTtsModelName
+    {
+        get
+        {
+            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
+            if (ModelProfileId.IsLemonadeCatalog(slot)
+                && LemonadeCatalogSupports(slot, LemonadeModelRole.Tts)
+                && slot!.Split('/', 2) is { Length: 2 } slotParts)
+                return slotParts[1];
+            if (SelectedModelSupportsTts
+                && ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId)
+                && LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Tts)
+                && EffectiveChatModelId.Split('/', 2) is { Length: 2 } rawParts)
+                return rawParts[1];
+            return LemonadeSpeech.DefaultTtsModel;
         }
     }
 
@@ -1643,14 +1836,16 @@
                 EnsureValidModelSelection();
             }
 
+            await StopSpeechIfUnavailableAsync();
             StateHasChanged();
         });
         SyncService.OnChanged += _syncChangedHandler;
 
-        _keyStoreChangedHandler = () => InvokeAsync(() =>
+        _keyStoreChangedHandler = () => InvokeAsync(async () =>
         {
             ReloadModelListFromCatalog(preferRemote: true);
             EnsureValidModelSelection();
+            await StopSpeechIfUnavailableAsync();
             StateHasChanged();
         });
         KeyStore.Changed += _keyStoreChangedHandler;
@@ -1756,6 +1951,7 @@
             selectedModel = edit.Id;
             _ = KeyStore.SetLastSelectedModelAsync(selectedModel);
             ApplyImageParamsFromModel(selectedModel);
+            _ = StopSpeechIfUnavailableAsync();
         }
     }
 
@@ -1877,6 +2073,7 @@
         if (IsImageGenerationModel)
             ApplyImageParamsFromModel(EffectiveChatModelId);
         RefreshContextEstimate(preferServerUsage: false);
+        await StopSpeechIfUnavailableAsync();
     }
 
     private void RefreshContextEstimate(bool preferServerUsage)
@@ -2125,6 +2322,12 @@
 
     async Task StopMicAndTranscribeAsync()
     {
+        if (!IsSttAvailable)
+        {
+            await CancelMicCaptureAsync();
+            return;
+        }
+
         isMicRecording = false;
         isMicTranscribing = true;
         micStatusMessage = "Transcribing…";
@@ -2138,6 +2341,12 @@
         try
         {
             var stop = await JS.InvokeAsync<MicStopResult>("appMicStop");
+            if (ct.IsCancellationRequested)
+            {
+                micStatusMessage = null;
+                micStatusIsError = false;
+                return;
+            }
             if (stop is not { Ok: true } || string.IsNullOrWhiteSpace(stop.Base64))
             {
                 micStatusIsError = true;
@@ -2163,16 +2372,20 @@
 
             string? transcript;
             string? transcriptModel;
-            if (UseCloudSpeech && SpeechCloudProviderId != null)
+            if (UseCloudStt && CloudSttProviderId != null)
             {
-                var sttSlot = ModelProfileId.ResolveSttModelId(KeyStore);
-                ModelProfileId.TryCloudProvider(sttSlot, out _, out var sttModel);
                 var result = await CloudSpeech.TranscribeAsync(new CloudTranscriptionRequest(
-                    ProviderId: SpeechCloudProviderId,
+                    ProviderId: CloudSttProviderId,
                     WavBytes: wavBytes,
-                    Model: sttModel ?? CloudSpeech.DefaultSttModel(SpeechCloudProviderId),
+                    Model: EffectiveSttModelName ?? CloudSpeech.DefaultSttModel(CloudSttProviderId),
                     Language: null,
                     FileName: "chat-recording.wav"), ct);
+                if (ct.IsCancellationRequested)
+                {
+                    micStatusMessage = null;
+                    micStatusIsError = false;
+                    return;
+                }
                 if (!result.Success || string.IsNullOrWhiteSpace(result.Text))
                 {
                     micStatusIsError = true;
@@ -2186,9 +2399,15 @@
             {
                 var result = await LemonadeSpeech.TranscribeAsync(new LemonadeTranscriptionRequest(
                     WavBytes: wavBytes,
-                    Model: LemonadeSpeech.DefaultSttModel,
+                    Model: LemonadeSttModelName,
                     Language: null,
                     FileName: "chat-recording.wav"), ct);
+                if (ct.IsCancellationRequested)
+                {
+                    micStatusMessage = null;
+                    micStatusIsError = false;
+                    return;
+                }
                 if (!result.Success || string.IsNullOrWhiteSpace(result.Text))
                 {
                     micStatusIsError = true;
@@ -2201,6 +2420,12 @@
 
             try
             {
+                if (ct.IsCancellationRequested)
+                {
+                    micStatusMessage = null;
+                    micStatusIsError = false;
+                    return;
+                }
                 await JS.InvokeVoidAsync("appendChatTextareaText", messageTextarea, transcript);
             }
             catch
@@ -2213,6 +2438,17 @@
             micStatusMessage = $"Transcribed with {transcriptModel ?? "STT"}.";
             micStatusIsError = false;
             _ = ClearMicStatusAfterDelayAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            micStatusMessage = null;
+            micStatusIsError = false;
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested)
+        {
+            // Model switch or explicit cancel stopped this transcription.
+            micStatusMessage = null;
+            micStatusIsError = false;
         }
         catch (Exception ex)
         {
@@ -2280,6 +2516,15 @@
         var settings = KeyStore.GetLemonadeModelSettings(bare);
         if (settings == null)
             return;
+
+        // Omni collections expose an image component; use that component's defaults.
+        var role = imagePanelMode == "edit" ? LemonadeModelRole.Edit : LemonadeModelRole.Image;
+        var target = LemonadeModelCatalogResolver.ResolveTargetModel(settings, role);
+        if (!string.IsNullOrWhiteSpace(target)
+            && !target.Equals(bare, StringComparison.OrdinalIgnoreCase))
+        {
+            settings = KeyStore.GetLemonadeModelSettings(target) ?? settings;
+        }
 
         if (settings.DefaultSteps is > 0)
             imageSteps = settings.DefaultSteps.Value;
@@ -2354,6 +2599,7 @@
             ToolTrace.Changed -= _toolTraceChangedHandler;
 
         _micCts?.Cancel();
+        _voiceCts?.Cancel();
         _imageCts?.Cancel();
         _ttsCts?.Cancel();
         _sendCts?.Cancel();
@@ -2404,6 +2650,49 @@
         StateHasChanged();
     }
 
+    /// <summary>
+    /// Stop any active voice/mic work when the selected model no longer supports
+    /// the speech roles required by that work. A model switch must never leave
+    /// the JS voice listener or an in-flight transcription running.
+    /// </summary>
+    private async Task StopSpeechIfUnavailableAsync()
+    {
+        var stt = IsSttAvailable;
+        var tts = IsTtsAvailable;
+
+        if (voiceModeOn && (!stt || !tts))
+            await StopVoiceModeAsync();
+
+        if ((isMicRecording || isMicTranscribing) && !stt)
+            await CancelMicCaptureAsync();
+
+        if (!stt)
+        {
+            voiceStatusMessage = null;
+            micStatusMessage = null;
+            micStatusIsError = false;
+        }
+
+        if (!tts)
+        {
+            voiceStatusMessage = null;
+            ttsStatusMessage = null;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task CancelMicCaptureAsync()
+    {
+        _micCts?.Cancel();
+        isMicRecording = false;
+        isMicTranscribing = false;
+        micStatusMessage = null;
+        micStatusIsError = false;
+        try { await JS.InvokeVoidAsync("appMicCancel"); } catch { }
+        StateHasChanged();
+    }
+
     async Task ToggleVoiceModeAsync()
     {
         if (voiceModeOn)
@@ -2444,6 +2733,15 @@
             return;
         }
 
+        // The model may have changed while the browser was starting the mic.
+        if (!IsSttAvailable || !IsTtsAvailable)
+        {
+            try { await JS.InvokeVoidAsync("appVoiceListenStop"); } catch { }
+            return;
+        }
+
+        _voiceCts?.Cancel();
+        _voiceCts = new CancellationTokenSource();
         voiceModeOn = true;
         voiceAwaitingWake = true;
         voiceSessionUntilUtc = DateTime.MinValue;
@@ -2458,7 +2756,9 @@
         voiceBusy = false;
         voiceAwaitingWake = true;
         voiceStatusMessage = null;
+        try { _voiceCts?.Cancel(); } catch { }
         try { await JS.InvokeVoidAsync("appVoiceListenStop"); } catch { }
+        try { await JS.InvokeVoidAsync("appVoiceSetMuted", false); } catch { }
         StateHasChanged();
     }
 
@@ -2477,7 +2777,7 @@
 
     async Task HandleVoiceUtteranceAsync(string base64, int durationMs)
     {
-        if (!voiceModeOn || voiceBusy || isSending || isMicTranscribing)
+        if (!voiceModeOn || voiceBusy || isSending || isMicTranscribing || !IsSttAvailable)
             return;
         if (string.IsNullOrWhiteSpace(base64) || durationMs < 250)
             return;
@@ -2485,6 +2785,7 @@
         var followUps = KeyStore.GetUserProfile().VoiceFollowUpWithoutWake;
         var name = KeyStore.AssistantName;
         var sessionLive = followUps && DateTime.UtcNow <= voiceSessionUntilUtc;
+        var voiceCt = _voiceCts?.Token ?? CancellationToken.None;
 
         // Ambient music / long noise: don't STT unless we're in a follow-up window.
         if (durationMs > 8000 && !sessionLive)
@@ -2505,7 +2806,9 @@
                 return;
             }
 
-            var transcript = await TranscribeWavBytesAsync(wavBytes);
+            var transcript = await TranscribeWavBytesAsync(wavBytes, voiceCt);
+            if (!voiceModeOn)
+                return;
             if (string.IsNullOrWhiteSpace(transcript))
             {
                 voiceStatusMessage = $"Listening for “{name}”…";
@@ -2554,9 +2857,18 @@
             StateHasChanged();
             await Send(toSend);
         }
+        catch (OperationCanceledException) when (voiceCt.IsCancellationRequested)
+        {
+            // Voice mode was stopped or the selected model lost STT.
+        }
+        catch (Exception ex) when (voiceCt.IsCancellationRequested)
+        {
+            // Treat cancellation-related HTTP/JS errors as a clean stop.
+        }
         catch (Exception ex)
         {
-            voiceStatusMessage = "Voice error: " + ex.Message;
+            if (voiceModeOn)
+                voiceStatusMessage = "Voice error: " + ex.Message;
         }
         finally
         {
@@ -2571,27 +2883,30 @@
         }
     }
 
-    async Task<string?> TranscribeWavBytesAsync(byte[] wavBytes)
+    async Task<string?> TranscribeWavBytesAsync(byte[] wavBytes, CancellationToken ct = default)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        if (UseCloudSpeech && SpeechCloudProviderId != null)
+        if (!IsSttAvailable)
+            return null;
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(45));
+        var token = cts.Token;
+        if (UseCloudStt && CloudSttProviderId != null)
         {
-            var sttSlot = ModelProfileId.ResolveSttModelId(KeyStore);
-            ModelProfileId.TryCloudProvider(sttSlot, out _, out var sttModel);
             var result = await CloudSpeech.TranscribeAsync(new CloudTranscriptionRequest(
-                ProviderId: SpeechCloudProviderId,
+                ProviderId: CloudSttProviderId,
                 WavBytes: wavBytes,
-                Model: sttModel ?? CloudSpeech.DefaultSttModel(SpeechCloudProviderId),
+                Model: EffectiveSttModelName ?? CloudSpeech.DefaultSttModel(CloudSttProviderId),
                 Language: null,
-                FileName: "voice-mode.wav"), cts.Token);
+                FileName: "voice-mode.wav"), token);
             return result.Success ? result.Text : null;
         }
 
         var local = await LemonadeSpeech.TranscribeAsync(new LemonadeTranscriptionRequest(
             WavBytes: wavBytes,
-            Model: LemonadeSpeech.DefaultSttModel,
+            Model: LemonadeSttModelName,
             Language: null,
-            FileName: "voice-mode.wav"), cts.Token);
+            FileName: "voice-mode.wav"), token);
         return local.Success ? local.Text : null;
     }
 
@@ -2626,15 +2941,13 @@
 
             string? audioB64;
             string contentType;
-            if (UseCloudSpeech && SpeechCloudProviderId != null)
+            if (UseCloudTts && CloudTtsProviderId != null)
             {
-                var ttsSlot = ModelProfileId.ResolveTtsModelId(KeyStore);
-                ModelProfileId.TryCloudProvider(ttsSlot, out _, out var ttsModel);
                 var result = await CloudSpeech.SpeakAsync(new CloudSpeechRequest(
-                    ProviderId: SpeechCloudProviderId,
+                    ProviderId: CloudTtsProviderId,
                     Input: text,
-                    Model: ttsModel ?? CloudSpeech.DefaultTtsModel(SpeechCloudProviderId),
-                    Voice: ModelProfileId.ResolveVoice(KeyStore) ?? CloudSpeech.DefaultVoice(SpeechCloudProviderId),
+                    Model: EffectiveTtsModelName ?? CloudSpeech.DefaultTtsModel(CloudTtsProviderId),
+                    Voice: ModelProfileId.ResolveVoice(KeyStore) ?? CloudSpeech.DefaultVoice(CloudTtsProviderId),
                     Speed: 1.0,
                     ResponseFormat: "mp3"), ct);
                 if (!result.Success || result.AudioBytes is not { Length: > 0 })
@@ -2649,7 +2962,7 @@
             {
                 var result = await LemonadeSpeech.SpeakAsync(new LemonadeSpeechRequest(
                     Input: text,
-                    Model: LemonadeSpeech.DefaultTtsModel,
+                    Model: LemonadeTtsModelName,
                     Voice: LemonadeSpeech.DefaultVoice,
                     Speed: 1.0,
                     ResponseFormat: "mp3"), ct);
@@ -4160,7 +4473,7 @@
         imageEditSourceBytes = null;
         imageEditPreviewUrl = null;
         imagePrompt = "";
-        imagePanelUsesCloud = ModelProfileId.TryCloudProvider(ProfileImageModelId, out var imgPid, out var imgName);
+        imagePanelUsesCloud = ModelProfileId.TryCloudProvider(EffectiveImageModelId, out var imgPid, out var imgName);
         imagePanelCloudProviderId = imagePanelUsesCloud ? imgPid : null;
         if (imagePanelUsesCloud && imagePanelCloudProviderId != null)
         {
@@ -4168,6 +4481,11 @@
                          ?? CloudImages.DefaultImageModel(imagePanelCloudProviderId)
                          ?? CloudImages.ImageModelNames(imagePanelCloudProviderId).FirstOrDefault()
                          ?? "";
+        }
+        else if (ModelProfileId.IsLemonadeCatalog(EffectiveImageModelId))
+        {
+            imageModel = EffectiveImageModelId!.Split('/', 2) is { Length: 2 } parts ? parts[1] : "";
+            ApplyImageParamsFromModel(imageModel);
         }
         else
         {
@@ -4179,7 +4497,7 @@
 
     void OpenImageEditPanel(int? messageIndex)
     {
-        imagePanelUsesCloud = ModelProfileId.TryCloudProvider(ProfileEditModelId ?? ProfileImageModelId, out var editPid, out _);
+        imagePanelUsesCloud = ModelProfileId.TryCloudProvider(EffectiveEditModelId ?? EffectiveImageModelId, out var editPid, out _);
         imagePanelCloudProviderId = imagePanelUsesCloud ? editPid : null;
         var editAvailable = imagePanelUsesCloud
             ? CloudImages.IsEditAvailable(imagePanelCloudProviderId!)
@@ -4230,6 +4548,12 @@
             imageModel = CloudImages.DefaultEditModel(imagePanelCloudProviderId)
                          ?? CloudImages.EditModelNames(imagePanelCloudProviderId).FirstOrDefault()
                          ?? "";
+        }
+        else if (ModelProfileId.IsLemonadeCatalog(EffectiveEditModelId ?? EffectiveImageModelId))
+        {
+            var editId = EffectiveEditModelId ?? EffectiveImageModelId;
+            imageModel = editId!.Split('/', 2) is { Length: 2 } parts ? parts[1] : "";
+            ApplyImageParamsFromModel(imageModel);
         }
         else
         {

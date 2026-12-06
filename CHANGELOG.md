@@ -9,6 +9,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Model capabilities now live on the model: **Chat, Tools, Vision, Image, Edit, TTS, STT**, plus concrete Lemonade component targets. A raw model uses its own roles in Chat; a model profile overrides a role when its slot is set and falls back to the chat model when empty.
+- Lemonade Omni collections are parsed into their components. `LMX-Omni-*` now exposes Chat + Vision + Image + TTS + STT and routes speech/image calls to `kokoro-v1`, `Whisper-Tiny`, and the image component instead of sending the Omni name to those endpoints.
+- Cloud models can be Chat and STT/TTS at the same time. A model such as `qwen3.8-omni-flash` stays in the Chat picker when STT is enabled.
+- Lemonade page: the model list and edit card are side by side, the browser split is draggable and defaults to 50/50, and model rows use a compact role/context line with hover-revealed edit actions.
+- Lemonade, Ollama, and Cloud share the same model edit card, capability toggles, row styling, and metadata layout.
 - Home Server startup diagnostics: the installed host writes `data/logs/host.log` (content root, listen URL, database path, migrations, and startup exceptions), and the installer records service status, SCM output, recent event-log entries, and the host-log tail when a start fails.
 - Web search provider settings moved to **Settings → Web search**. Providers: **Automatic**, **Wizionic Search**, **DuckDuckGo**, and **Custom**. A **Test** button next to the dropdown checks the selected configuration; Automatic reports which provider actually answered. Automatic uses Custom when a URL is set, then Wizionic Search, then DuckDuckGo. Page reading always uses Jina Reader.
 - Custom search accepts an HTTPS URL template with `{query}` and an optional API key sent as `X-API-Key`; responses may use a `results` array with `title`, `url`, and `content`/`snippet`/`description` (plus `web.results`/`organic_results`). The URL is stored on-device and the key is encrypted at rest.
@@ -23,6 +28,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Lemonade Omni models and profiles now state that Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled because Omni runs its own server-side tools.
+- The per-model **Vision proxy** checkbox was removed from Lemonade and Ollama. Vision proxy is now only a model-profile slot under **Settings → Model profiles**. Existing profile values are unchanged.
+- Model profile TTS/STT dropdowns include per-model cloud entries (`cloud/{provider}/{model}`) and Lemonade Omni/component targets, not just provider-level APIs.
 - Home Server on Windows is service-only again: the setup wizard and **Start** install, repair, and start the **Wizionic Home Server** service (including from the Microsoft Store build) and wait for `http://localhost:5150` to answer. There is no per-user fallback.
 - Starting an existing Home Server repairs a service that points at another install root, waits for a previous process to release port 5150, and retries once on a cold first start. Install/update writes the database path only after the final install root is known.
 - The setup wizard pulls `lfm3:1.7b` for the small Ollama chat model instead of `lfm2.5-thinking:1.2b`.
@@ -31,6 +39,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- Voice mode now stops when switching to a model without speech-to-text or text-to-speech; its status clears and any in-flight capture/transcription is canceled instead of falling back to Lemonade's default STT.
+- Cloud models with STT/TTS flags no longer disappear from the Chat picker; Chat is an explicit capability instead of “no other modality flags”.
+- Raw Lemonade Omni models show the mic, voice mode, Speak/Read aloud, and image palette again, using the model’s own components.
 - The setup wizard no longer reports “The Windows Service could not be installed” when the service has started but the provisioning script’s result line is missing or SCM has not reported Running yet. It now verifies the service definition, waits for the service, and probes `localhost:5150` before declaring success; the generated script and its output are recorded in the install log.
 - Re-running the setup wizard from Settings no longer asks for the first Home Server account when you are already signed in through this Home Server.
 - The sign-in page now refreshes its first-account status when the setup wizard closes. If the Home Server already has the account (a stale "no users yet" page), creating it switches to password sign-in with the username filled in and shows "Account created. Sign in with your password." instead of a contradictory "already exists" error.

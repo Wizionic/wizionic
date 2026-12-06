@@ -33,28 +33,31 @@ Example for xAI / Grok: base URL `https://api.x.ai/v1`.
 Refresh lists every model the vendor exposes — often hundreds. Only models you **Add** appear in Chat, Skills, Workflows, and Settings pickers.
 
 1. Expand a provider with **Models**.
-2. Click **Add** on each model you want; an **Added** badge confirms it. Use the filter box or **Added only** to find rows.
+2. Click **+** on each model you want; an **Added** badge confirms it. Use the filter box or **Added only** to find rows.
 3. Click the trash can to remove a model from the pickers again.
+4. Click the pencil to edit the model in the card beside the list: label, context, Chat, Tools, Vision, Image, Edit, TTS, and STT.
 
-Refresh keeps your Add choices and capability checkboxes; new vendor models start un-added.
+Refresh keeps your Add choices and capability overrides; new vendor models start un-added.
 
 ## What Chat can do
 
-After a refresh, capabilities follow the selected model and what that provider exposes:
+Capabilities live on the model. A model can carry several roles at once — for example an Omni model with **Chat + Vision + STT + TTS** — and appears in every picker for its roles.
 
-- **Chat models** — streaming replies, tools when the model supports them, image attachments when vision is on.
-- **Image models** — Send generates; palette / edit when the provider has generate or edit models.
-- **Voice** — mic (speech-to-text) and Speak (text-to-speech) when the provider has those endpoints. This is not a live Realtime voice session.
+- **Chat** — streaming replies, tools when enabled, and image attachments when vision is on.
+- **Image / Edit** — palette and image editing when the model has those roles.
+- **TTS / STT** — mic (speech-to-text) and Speak (text-to-speech) when the model has those roles. This is not a live Realtime voice session.
+- **Profiles** — a profile on [Settings → Model profiles](/settings) overrides which model is used for each role. An empty slot falls back to the selected chat model’s own capability.
 
-### What the checkboxes mean
+### What the capability toggles mean
 
-**Refresh models** guesses flags from the vendor catalog and models.dev. They are “what this row *is*”, not a list of features you must turn on by hand.
+**Refresh models** guesses flags from the vendor catalog and models.dev. They describe what the model can do, not a list of features you must enable by hand.
 
-- **Tools / Vision** — chat models. Leave them on for Grok chat (`grok-4.6`, `latest`, …) unless a model cannot do that job.
-- **Image / Edit** — only on image generators (`grok-imagine-image`). Do not check these on a chat model.
-- **TTS / STT** — only when the *model id* is a speech deployment (Whisper, Kokoro, `tts-1`). xAI almost never lists those as models. Assign xAI TTS/STT on [Settings → Model profiles](/settings), not by checking boxes on `grok-4.6`.
+- **Chat** — leave on for any text model, including multi-modal models that also do speech or images.
+- **Tools / Vision** — leave on for chat models that support them.
+- **Image / Edit** — image generators and editors. A combined chat+image model keeps Chat on too.
+- **TTS / STT** — models that expose a speech endpoint. Per-model speech uses the model id; provider-level `/tts` and `/stt` APIs remain available as profile slots.
 
-You can override a wrong guess. You do not need to reverse-engineer every Grok chat model for voice.
+You can override a wrong guess. The model card is the only place capabilities are edited.
 
 ## Hosted / proxied models
 
