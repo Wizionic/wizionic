@@ -25,12 +25,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - Home Server on Windows is service-only again: the setup wizard and **Start** install, repair, and start the **Wizionic Home Server** service (including from the Microsoft Store build) and wait for `http://localhost:5150` to answer. There is no per-user fallback.
 - Starting an existing Home Server repairs a service that points at another install root, waits for a previous process to release port 5150, and retries once on a cold first start. Install/update writes the database path only after the final install root is known.
+- The setup wizard pulls `lfm3:1.7b` for the small Ollama chat model instead of `lfm2.5-thinking:1.2b`.
 - Web search: the DuckDuckGo fallback now decodes redirect links, sends a normal browser user agent, and supplements the instant-answer API with the HTML results page when it returns fewer than the requested number of results.
 - Dark theme: user message bubbles use the previous assistant surface, and assistant replies now share the page background so they blend into the canvas. Chat Markdown accents were retuned to a more vivid purple, orange, green, and blue closer to the OpenCode palette.
 
 ### Fixed
 
 - The setup wizard no longer reports “The Windows Service could not be installed” when the service has started but the provisioning script’s result line is missing or SCM has not reported Running yet. It now verifies the service definition, waits for the service, and probes `localhost:5150` before declaring success; the generated script and its output are recorded in the install log.
+- Re-running the setup wizard from Settings no longer asks for the first Home Server account when you are already signed in through this Home Server.
 - The sign-in page now refreshes its first-account status when the setup wizard closes. If the Home Server already has the account (a stale "no users yet" page), creating it switches to password sign-in with the username filled in and shows "Account created. Sign in with your password." instead of a contradictory "already exists" error.
 - The setup wizard no longer skips the first account when the Home Server service does not answer. It starts/repairs the service, probes `localhost:5150`, and stays on the Home Server step with **Retry** and the log path instead of silently advancing.
 - A Home Server install that reported success while the service was stopped now fails visibly, and the service start is retried once (cold first start / antivirus scan) before reporting an error.
