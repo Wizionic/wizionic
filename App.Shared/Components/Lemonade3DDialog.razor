@@ -156,14 +156,14 @@
                 else if (_savedToGallery)
                 {
                     <div class="setup-msg is-ok">
-                        Saved to Gallery → 3D Models.
-                        <a href="/gallery" @onclick:stopPropagation>Open Gallery</a>
+                        Saved to Creations → 3D Models.
+                        <a href="/gallery" @onclick:stopPropagation>Open Creations</a>
                     </div>
                 }
                 else if (!string.IsNullOrEmpty(_saveError))
                 {
                     <div class="setup-msg is-err">
-                        Could not save to Gallery: @_saveError. Use Download to keep this model.
+                        Could not save to Creations: @_saveError. Use Download to keep this model.
                     </div>
                 }
 

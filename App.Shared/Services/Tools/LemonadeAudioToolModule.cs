@@ -9,7 +9,7 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Native Lemonade audio tools: music (ACE-Step) and sound effects (ThinkSound).
-/// WAV results are buffered for an inline chat player and auto-saved to Gallery → Audio.
+/// WAV results are buffered for an inline chat player and auto-saved to Creations → Audio.
 /// </summary>
 public sealed class LemonadeAudioToolModule : IToolModule
 {
@@ -57,7 +57,7 @@ public sealed class LemonadeAudioToolModule : IToolModule
                     Description =
                         "Generate a music track locally with Lemonade (ACE-Step). Use for songs, jingles, " +
                         "background music, or a soundtrack. Pass structured lyrics for vocals; omit them for " +
-                        "instrumental music. The WAV is shown in chat and saved to Gallery → Audio. " +
+                        "instrumental music. The WAV is shown in chat and saved to Creations → Audio. " +
                         "Returns a short artifact_id only (never re-output audio data)."
                 }),
             AIFunctionFactory.Create(GenerateSoundEffectAsync,
@@ -66,7 +66,7 @@ public sealed class LemonadeAudioToolModule : IToolModule
                     Name = "lemonade_generate_sound_effect",
                     Description =
                         "Generate a short sound effect locally with Lemonade (ThinkSound). Use for impacts, " +
-                        "ambience, foley, or UI sounds. The WAV is shown in chat and saved to Gallery → Audio. " +
+                        "ambience, foley, or UI sounds. The WAV is shown in chat and saved to Creations → Audio. " +
                         "Returns a short artifact_id only (never re-output audio data)."
                 })
         ];
@@ -223,12 +223,12 @@ public sealed class LemonadeAudioToolModule : IToolModule
                 Kind: kind), ct);
 
             savedNote = saved.Success
-                ? "Saved to Gallery → Audio."
-                : "Could not save to Gallery: " + (saved.Error ?? "unknown error") + ".";
+                ? "Saved to Creations → Audio."
+                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
         }
         catch (Exception ex)
         {
-            savedNote = "Could not save to Gallery: " + ex.Message + ".";
+            savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
 
         _trace.Record($"   ✅ Audio ready → artifact_id={artifactId}. {savedNote}");

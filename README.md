@@ -46,7 +46,7 @@ Windows 10 and 11. The Store app is signed and updates itself.
 - **🏠 Home Assistant**  — Control your smart home with natural language. *"Hey Wizionic, set all the lights in my house to random colors and play some wild music"*.
 - **🔒 Privacy-First Architecture:** All your data lives locally on your devices and is encrypted at rest (AES-256-GCM).
 - **🔄 Peer to Peer (P2P) Sync:** Wizionic isn't just an isolated app—it's designed to connect all of your devices. Sync chats, notes, calendar, bookmarks, settings across all your devices via encrypted **WebRTC**. No cloud storage required to keep your data backed up and private.  
-- 🍋 **AMD Lemonade integration** — Image generation & editing, **image-to-3D (GLB)** reconstruction with an interactive viewer and a native `lemonade_generate_3d` chat tool, **music and sound-effect generation** with inline playback and a Gallery **Audio** album, **text/image-to-video** with an inline player and a Gallery **Videos** album, speech-to-text, text-to-speech, and Omni multimodal collections are first-class. The setup wizard can install Lemonade for you.
+- 🍋 **AMD Lemonade integration** — Image generation & editing, **image-to-3D (GLB)** reconstruction with an interactive viewer and a native `lemonade_generate_3d` chat tool, **music and sound-effect generation** with inline playback and a Creations **Audio** album, **text/image-to-video** with an inline player and a Creations **Videos** album, speech-to-text, text-to-speech, and Omni multimodal collections are first-class. The setup wizard can install Lemonade for you.
 - **🛠️Tools + Skills + Workflows + Agents** — Built-in tools (web search, browser, notes, gallery, calendar, Lemonade modalities, Home Assistant), MCP servers, OAuth connectors, Agent Skills (`SKILL.md`), and scheduled Workflows. All your workflows are displayed on the Calendar. **Agents** lets one signed-in device run a skill on another device and watch each step come back. The worker keeps the log. 
 - **🔎 Web search providers** — Configure search in **Settings → Web search**: Automatic, Wizionic Search (a private SearXNG instance), DuckDuckGo, or Custom (any HTTPS JSON search endpoint with an optional API key). Page reading uses Jina Reader. Automatic uses Custom when set, then Wizionic Search, then DuckDuckGo.
 - **🗂️ Projects** — Group chats, files, notes, linked skills, and workflows in one workspace. Linked notes open beside the chat and can be edited in place; drag the preview divider to resize the note pane. Project-scoped search covers files, linked notes, and chats; the capped run panel and grouped recent runs keep long executions readable.
@@ -117,10 +117,10 @@ Wizionic includes a full-featured Notebook tool.  Chat messages can manually be 
 <p align="center"><img src="wwwroot/screenshots/Notebooks.png" alt="Notebook Tool"></p>
 *Agentic browsing: The AI can navigate to URLs, extract content, and interact with web pages.*
 
-### 7. Gallery Tool
+### 7. Creations Tool
 AI-generated images are automatically saved to the "My Media" album. Images from chat can also be organized into custom albums that you create. Photos and images uploaded to the gallery automatically sync across your devices. The gallery is also available as a tool for AI: `list_gallery_albums`, `list_recent_chat_images`, `save_to_gallery` . 
 
-<p align="center"><img src="wwwroot/screenshots/Gallery.png" alt="Gallery Tool"></p>
+<p align="center"><img src="wwwroot/screenshots/Gallery.png" alt="Creations Tool"></p>
 
 ### 8. Calendar Tool
 Scheduled AI workflows are shown on the workflows calendar. This calendar tool supports multiple calendars and is available to AI as tool through `list_calendars`, `list_events`, `add_calendar_event`, `update_calendar_event`, `delete_calendar_event` .

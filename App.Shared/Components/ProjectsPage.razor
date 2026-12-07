@@ -150,6 +150,14 @@
          <span class="project-toolbar-spacer"></span>
          <span class="project-muted">@files.Count file@(files.Count==1?"":"s") · @noteLinks.Count note@(noteLinks.Count==1?"":"s")</span>
        </div>
+       @if(files.Count>0){
+         <div class="project-media-filter" role="group" aria-label="Filter files">
+           @foreach(var filter in new[]{"All","Images","3D","Audio","Video","Documents"}){
+             <button type="button" class="project-filter-btn @(mediaFilter==filter?"active":"")"
+                     aria-pressed="@(mediaFilter==filter)" @onclick="()=>mediaFilter=filter">@filter</button>
+           }
+         </div>
+       }
        @if(showNotePicker){<div class="project-picker project-picker-inline">
            <select aria-label="Notebook" value="@notePickNote" @onchange="SelectNotePick"><option value="">Choose notebook…</option>@foreach(var n in noteIndex){<option value="@n.Id">@n.Title</option>}</select>
            <select aria-label="Entry" value="@notePickEntry" @onchange='e=>notePickEntry=e.Value?.ToString()??""'><option value="">Whole notebook</option>@foreach(var en in noteEntries){<option value="@en.ItemId">@NoteEntryLabel(en)</option>}</select>
@@ -159,7 +167,7 @@
          <div class="project-empty"><i class="bi bi-folder2" aria-hidden="true"></i><p>No files in this project yet.</p></div>
        } else {
          <div class="project-list">
-           @foreach(var f in files){
+           @foreach(var f in FilteredFiles){
              <article class="project-row">
                <span class="project-row-icon"><i class="bi @FileIcon(f.Mime)" aria-hidden="true"></i></span>
                <button type="button" class="project-row-title" @onclick="()=>View(f)">@f.Name</button>
@@ -171,7 +179,7 @@
                  } else {
                    <button type="button" class="project-icon-btn" title="Rename file" aria-label="Rename @f.Name" @onclick="()=>{rename=f.Id;renameText=f.Name;}"><i class="bi bi-pencil"></i></button>
                  }
-                 @if(f.Mime.StartsWith("image/")){<button type="button" class="project-icon-btn" title="Attach to chat" aria-label="Attach to chat" @onclick="()=>Attach(f)"><i class="bi bi-paperclip"></i></button>}
+                 <button type="button" class="project-icon-btn" title="Attach to chat" aria-label="Attach @f.Name to chat" @onclick="()=>Attach(f)"><i class="bi bi-paperclip"></i></button>
                  <button type="button" class="project-icon-btn danger" title="Delete file" aria-label="Delete @f.Name" @onclick="()=>Delete(f)"><i class="bi bi-trash"></i></button>
                </div>
              </article>
@@ -462,12 +470,29 @@
     Dictionary<string, ProjectSkillLink> skillLinks=new(StringComparer.OrdinalIgnoreCase);
     string projectSkillId="", projectSkillLinkId="", projectSkillMessage="";
     bool projectSkillRunning;
+    string mediaFilter="All";
     string searchQuery="";
     ProjectSearchResult? searchResult;
     bool searchRunning;
 
     private List<ProjectSkillLink> LinkedSkills =>
         skillLinks.Values.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private IEnumerable<ProjectFile> FilteredFiles => mediaFilter switch
+    {
+        "Images" => files.Where(f => f.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)),
+        "3D" => files.Where(f => f.Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase)),
+        "Audio" => files.Where(f => f.Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)),
+        "Video" => files.Where(f => f.Mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase)),
+        "Documents" => files.Where(f => !IsMedia(f)),
+        _ => files
+    };
+
+    private static bool IsMedia(ProjectFile f) =>
+        f.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+        || f.Mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+        || f.Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+        || f.Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<string> LinkableSkillOptions =>
         skillOptions.Where(name =>
@@ -556,7 +581,7 @@
     async Task RefreshChats(){var id=project;if(id==null){chats=[];return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;chats=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).ToList();}
     async Task Select(string? id)
     {
-        project=id;chat=null;files=[];noteLinks=[];info=null;await ClosePreview();tab="Chat";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
+        project=id;chat=null;files=[];noteLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -589,7 +614,7 @@
         await RefreshChats();
         if(chat==chatId)NewChat();
     });
-    const string FileTypes=".pdf,.txt,.md,.html,.htm,.docx,.png,.jpg,.jpeg,.webp,.gif";
+    const string FileTypes=".pdf,.txt,.md,.html,.htm,.docx,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.wav,.mp3,.glb,.gltf,.stl";
     ElementReference dialog;
     IJSObjectReference? dialogModule;
     string description=""; string? editId,dialogError;
@@ -635,7 +660,7 @@
         foreach(var row in (await Store.IndexAsync()).Where(r=>r.Id.StartsWith(id+":")&&!ProjectStore.Deleted(r))){if(ProjectStore.IsCache(row.Id))await Library.DeleteAsync(row.Id);else await Store.DeleteAsync(row.Id);}
         await Store.DeleteAsync(id);Sync.ScheduleProjectSync();if(project==id)await Select(null);else await Refresh();
     });
-    static string Mime(string name)=>Path.GetExtension(name).ToLowerInvariant() switch{".pdf"=>"application/pdf",".txt"=>"text/plain",".md"=>"text/markdown",".html" or ".htm"=>"text/html",".docx"=>ProjectRetrieval.DocxMime,".png"=>"image/png",".jpg" or ".jpeg"=>"image/jpeg",".gif"=>"image/gif",".webp"=>"image/webp",_=>throw new IOException("Unsupported file type.")};
+    static string Mime(string name)=>Path.GetExtension(name).ToLowerInvariant() switch{".pdf"=>"application/pdf",".txt"=>"text/plain",".md"=>"text/markdown",".html" or ".htm"=>"text/html",".docx"=>ProjectRetrieval.DocxMime,".png"=>"image/png",".jpg" or ".jpeg"=>"image/jpeg",".gif"=>"image/gif",".webp"=>"image/webp",".mp4"=>"video/mp4",".webm"=>"video/webm",".wav"=>"audio/wav",".mp3"=>"audio/mpeg",".glb"=>"model/gltf-binary",".gltf"=>"model/gltf+json",".stl"=>"model/stl",_=>throw new IOException("Unsupported file type.")};
     async Task<Preview> AddFile(string id,IBrowserFile b){var mime=Mime(b.Name);using var s=b.OpenReadStream(ProjectStore.MaxSize);using var mem=new MemoryStream();await s.CopyToAsync(mem);var bytes=mem.ToArray();var f=await Store.AddFileAsync(id,b.Name,mime,bytes);return new(f.Name,mime,bytes,Id:f.Id);}
     Task Upload(InputFileChangeEventArgs e)=>Guard(async()=>{var id=project!;if(!await CommitNoteAsync())return;notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;foreach(var b in e.GetMultipleFiles(20)){var selected=await AddFile(id,b);Sync.ScheduleProjectSync();if(project==id)preview=selected;await Refresh();}});
     Task Rename(ProjectFile f)=>Guard(async()=>{if(string.IsNullOrWhiteSpace(renameText))return;await Store.SaveAsync(f.Id,renameText.Trim(),f with{Name=renameText.Trim()});rename=null;Sync.ScheduleProjectSync();await Refresh();});
@@ -667,7 +692,7 @@
         preview=null;draft=null;
         notePreviewId=link.NoteId;notePreviewEntryId=link.EntryId;notePreviewTitle=link.Title;
     });
-    Task Attach(ProjectFile f)=>Guard(async()=>{if(await Store.BytesAsync(f) is {} data){tab="Chat";chatView?.AttachProjectImage(new(f.Name,f.Mime,Convert.ToBase64String(data),data.Length));}});
+    Task Attach(ProjectFile f)=>Guard(async()=>{if(await Store.BytesAsync(f) is {} data){tab="Chat";chatView?.AttachProjectFile(new(f.Name,f.Mime,Convert.ToBase64String(data),data.Length));}});
     async Task<bool> CommitNoteAsync()
     {
         if(notePanel is null)return true;
@@ -741,6 +766,9 @@
         "application/pdf" => "bi-file-earmark-pdf",
         "text/markdown" or "text/plain" or "text/html" => "bi-file-earmark-text",
         _ when mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-image",
+        _ when mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-play",
+        _ when mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-music",
+        _ when mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase) => "bi-box",
         _ => "bi-file-earmark"
     };
 

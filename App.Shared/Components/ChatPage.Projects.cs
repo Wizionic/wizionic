@@ -18,7 +18,7 @@ public partial class ChatPage
     [Parameter] public EventCallback<ProjectFile> OnOutput {get;set;}
     [Parameter] public EventCallback<ProjectSource> OnSource {get;set;}
     [Parameter] public EventCallback<Attachment> OnPreview {get;set;}
-    public void AttachProjectImage(Attachment image){pendingFiles.Add(image);StateHasChanged();}
+    public void AttachProjectFile(Attachment image){pendingFiles.Add(image);StateHasChanged();}
     private List<ProjectSource>? pendingSources;
     private byte[]? inlinePdf; private string inlinePdfName="";
     async Task PreviewPdf(Attachment att){if(ProjectId!=null)await OnPreview.InvokeAsync(att);else{inlinePdf=Convert.FromBase64String(att.DataBase64);inlinePdfName=att.Name;StateHasChanged();}}

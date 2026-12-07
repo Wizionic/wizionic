@@ -31,7 +31,7 @@
         <nav class="cf-nav cf-column">
             <div class="cf-item">
                 <span class="cf-link small">
-                   <h4>Gallery</h4>
+                   <h4>Creations</h4>
                     <div class="menu" @onclick:stopPropagation>
                         <button id="gallery-menu-btn" class="menu-button" @onclick:stopPropagation @onclick="ToggleExportAllMenu" title="Gallery options">⋮</button>
                     </div>
@@ -212,13 +212,38 @@
                                     ? $"aspect-ratio:{captured.Width}/{captured.Height};"
                                     : "";
                                 <div class="gallery-tile" style="@(layoutMode == LayoutMode.Masonry ? aspect : "")" @onclick="() => OpenLightbox(captured.Id)">
-                                    @if (capturedIsVideo || capturedIsAudio)
+                                    @if (capturedIsVideo)
                                     {
-                                        <div class="@(capturedIsVideo ? "gallery-tile-video" : "gallery-tile-audio")" title="@captured.Name">
-                                            <i class="bi @(capturedIsVideo ? "bi-camera-video" : "bi-soundwave")" aria-hidden="true"></i>
+                                        @if (!string.IsNullOrWhiteSpace(captured.ThumbnailUrl))
+                                        {
+                                            <div class="gallery-tile-video-poster">
+                                                <img src="@captured.ThumbnailUrl" alt="@captured.Name" loading="lazy" />
+                                                <span class="gallery-tile-play" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
+                                            </div>
+                                        }
+                                        else if (_videoTileUrls.TryGetValue(captured.Id, out var videoTileUrl))
+                                        {
+                                            <div class="gallery-tile-video-poster">
+                                                <video src="@videoTileUrl" muted playsinline preload="auto" aria-label="@captured.Name"></video>
+                                                <span class="gallery-tile-play" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="gallery-tile-video" title="@captured.Name">
+                                                <i class="bi bi-camera-video" aria-hidden="true"></i>
+                                                <span>@captured.Name</span>
+                                            </div>
+                                        }
+                                        <span class="gallery-tile-badge" title="Video clip">Video</span>
+                                    }
+                                    else if (capturedIsAudio)
+                                    {
+                                        <div class="gallery-tile-audio" title="@captured.Name">
+                                            <i class="bi bi-soundwave" aria-hidden="true"></i>
                                             <span>@captured.Name</span>
                                         </div>
-                                        <span class="gallery-tile-badge" title="@(capturedIsVideo ? "Video clip" : "Audio clip")">@(capturedIsVideo ? "Video" : "Audio")</span>
+                                        <span class="gallery-tile-badge" title="Audio clip">Audio</span>
                                     }
                                     else
                                     {
@@ -563,6 +588,10 @@
     private string? lightboxContentType;
     private bool lightboxLoading;
     private ElementReference lightboxRoot;
+    private readonly Dictionary<string, string> _videoTileUrls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _videoTileLoading = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _videoTileFailed = new(StringComparer.OrdinalIgnoreCase);
+    private bool _disposed;
 
     private enum LayoutMode { Masonry, Square }
     private LayoutMode layoutMode = LayoutMode.Masonry;
@@ -664,6 +693,7 @@
         {
             if (albums.All(a => a.Id != activeAlbumId))
             {
+                await RevokeVideoTileUrlsAsync();
                 activeAlbumId = albums.OrderByDescending(a => a.LastUpdated).FirstOrDefault()?.Id;
                 currentImages = new();
                 InvalidateLiveImages();
@@ -696,6 +726,7 @@
 
     private async Task LoadAlbum(string id)
     {
+        await RevokeVideoTileUrlsAsync();
         activeAlbumId = id;
         ClearLightbox();
 
@@ -1824,12 +1855,74 @@
         new string(name.Select(c => InvalidFileNameChars.Contains(c) ? '_' : c).ToArray())
             .Replace(" ", "_");
 
-    public ValueTask DisposeAsync()
+    private async Task RevokeVideoTileUrlsAsync()
     {
+        foreach (var url in _videoTileUrls.Values)
+        {
+            try { await GalleryStore.RevokeDisplayUrlAsync(url); } catch { /* ignore */ }
+            try { await JS.InvokeVoidAsync("galleryRevokeObjectUrl", url); } catch { /* ignore */ }
+        }
+        _videoTileUrls.Clear();
+        _videoTileLoading.Clear();
+        _videoTileFailed.Clear();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (string.IsNullOrEmpty(activeAlbumId) || IsActiveAlbumLocked)
+            return;
+
+        var candidates = new List<GalleryImage>();
+        foreach (var image in LiveImages.Where(i => IsVideoAsset(i) && string.IsNullOrWhiteSpace(i.ThumbnailUrl)).Take(6))
+        {
+            if (_videoTileUrls.ContainsKey(image.Id)
+                || _videoTileFailed.Contains(image.Id)
+                || !_videoTileLoading.Add(image.Id))
+                continue;
+            candidates.Add(image);
+        }
+
+        if (candidates.Count == 0)
+            return;
+
+        var changed = false;
+        foreach (var image in candidates)
+        {
+            if (_disposed)
+                break;
+            try
+            {
+                var url = await GalleryStore.CreateDisplayUrlAsync(activeAlbumId, image.Id);
+                if (string.IsNullOrWhiteSpace(url))
+                {
+                    _videoTileFailed.Add(image.Id);
+                    continue;
+                }
+
+                _videoTileUrls[image.Id] = url;
+                changed = true;
+            }
+            catch
+            {
+                _videoTileFailed.Add(image.Id);
+            }
+            finally
+            {
+                _videoTileLoading.Remove(image.Id);
+            }
+        }
+
+        if (changed && !_disposed)
+            await InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
         if (_sidebarStateChangedHandler is not null)
             SidebarState.OnChanged -= _sidebarStateChangedHandler;
         if (_gallerySyncChangedHandler is not null)
             SyncBridge.OnGalleryChanged -= _gallerySyncChangedHandler;
-        return ValueTask.CompletedTask;
+        await RevokeVideoTileUrlsAsync();
     }
 }

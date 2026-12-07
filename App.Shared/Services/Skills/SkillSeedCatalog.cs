@@ -103,7 +103,7 @@ Create one clean subject image and keep it in the **Concepts** album.
 2. Generate the image with `lemonade_generate_image` (or the available image tool).
 3. Ensure a Gallery album named exactly `Concepts` exists.
 4. Save the generated image to it with `save_to_gallery` (use the latest chat image).
-5. Tell the user the image is in chat and saved to Gallery → Concepts.
+5. Tell the user the image is in chat and saved to Creations → Concepts.
 
 ## Examples
 - "Create a concept image of a ceramic lamp"
@@ -119,7 +119,7 @@ Create one clean subject image and keep it in the **Concepts** album.
 name: make-it-3d
 description: >
   Turn the latest image in the conversation into a textured 3D model (GLB) with Lemonade,
-  saved to Gallery → 3D Models. Use for "make this image 3D", "turn this into a 3D model",
+  saved to Creations → 3D Models. Use for "make this image 3D", "turn this into a 3D model",
   or /make-it-3d.
 license: MIT
 compatibility: Wizionic with Lemonade and a model labeled 3D (for example TRELLIS-3D)
@@ -134,13 +134,13 @@ allowed-tools: Lemonade3D Gallery lemonade_generate_3d
 # Make it 3D
 
 ## Purpose
-Reconstruct a 3D mesh from an image already in the chat. The GLB is shown in an orbit viewer and saved to **Gallery → 3D Models**.
+Reconstruct a 3D mesh from an image already in the chat. The GLB is shown in an orbit viewer and saved to **Creations → 3D Models**.
 
 ## Steps
 1. Use the latest image in this conversation — generated or attached. If the user gives a `generation_id`, pass it to the tool.
 2. Call `lemonade_generate_3d`. Omit `generation_id` to use the latest image. If there is no image and the user gave a description, pass it as `prompt` so the tool can create a source image.
 3. Do not paste base64 or claim a model exists if the tool failed.
-4. Tell the user the model is shown in chat and saved under Gallery → 3D Models.
+4. Tell the user the model is shown in chat and saved under Creations → 3D Models.
 
 ## Examples
 - "Can you make this image 3D?"
@@ -156,7 +156,7 @@ Reconstruct a 3D mesh from an image already in the chat. The GLB is shown in an 
 name: make-a-song
 description: >
   Generate an original music track (with optional vocals) using Lemonade ACE-Step,
-  save it to Gallery → Audio, and share it in chat. Use for songs, jingles, or background music.
+  save it to Creations → Audio, and share it in chat. Use for songs, jingles, or background music.
 license: MIT
 compatibility: Wizionic with Lemonade and an audio-generation model (ACE-Step-Music)
 metadata:
@@ -171,13 +171,13 @@ allowed-tools: LemonadeAudio Gallery lemonade_generate_music
 # Make a song
 
 ## Purpose
-Create a short original track and keep it in **Gallery → Audio**.
+Create a short original track and keep it in **Creations → Audio**.
 
 ## Steps
 1. Turn the request into a music style prompt: genre, mood, tempo, instruments, and voice (for example “warm acoustic folk ballad, fingerpicked guitar, gentle female vocals”).
 2. If the user supplies lyrics or asks for vocals, keep the line breaks and section tags (`[verse]`, `[chorus]`, `[bridge]`). Otherwise omit lyrics for an instrumental.
 3. Call `lemonade_generate_music`. Use a duration of 30 seconds unless the user asks for shorter or longer (max 180).
-4. Do not paste base64. Tell the user the track is in chat and saved to Gallery → Audio.
+4. Do not paste base64. Tell the user the track is in chat and saved to Creations → Audio.
 
 ## Examples
 - "Make a 30-second upbeat synthwave theme"
@@ -193,7 +193,7 @@ Create a short original track and keep it in **Gallery → Audio**.
 name: sound-design
 description: >
   Generate a short sound effect or ambience with Lemonade ThinkSound, save it to
-  Gallery → Audio, and share it in chat. Use for impacts, foley, UI sounds, or ambience.
+  Creations → Audio, and share it in chat. Use for impacts, foley, UI sounds, or ambience.
 license: MIT
 compatibility: Wizionic with Lemonade and an audio-generation model (ThinkSound-SFX)
 metadata:
@@ -207,12 +207,12 @@ allowed-tools: LemonadeAudio Gallery lemonade_generate_sound_effect
 # Sound design
 
 ## Purpose
-Create a short, descriptive sound effect and keep it in **Gallery → Audio**.
+Create a short, descriptive sound effect and keep it in **Creations → Audio**.
 
 ## Steps
 1. Describe the sound physically: source, material, action, and space (“glass shattering on a stone floor”, “heavy wooden door creaking in a quiet hallway”).
 2. Call `lemonade_generate_sound_effect`. Use 5 seconds by default; keep it under 30.
-3. Do not paste base64. Tell the user the clip is in chat and saved to Gallery → Audio.
+3. Do not paste base64. Tell the user the clip is in chat and saved to Creations → Audio.
 
 ## Examples
 - "Sound effect of glass shattering"
@@ -228,7 +228,7 @@ Create a short, descriptive sound effect and keep it in **Gallery → Audio**.
 name: animate-image
 description: >
   Animate the latest image in the conversation into a short video with Lemonade,
-  saved to Gallery → Videos. Use for "animate this image", "turn this into a video",
+  saved to Creations → Videos. Use for "animate this image", "turn this into a video",
   or /animate-image.
 license: MIT
 compatibility: Wizionic with Lemonade and a video model (image-to-video for start images)
@@ -243,12 +243,12 @@ allowed-tools: LemonadeVideo Gallery lemonade_generate_video
 # Animate an image
 
 ## Purpose
-Turn the latest image in the conversation into a short video and keep it in **Gallery → Videos**.
+Turn the latest image in the conversation into a short video and keep it in **Creations → Videos**.
 
 ## Steps
 1. Use the latest image in this conversation. If the user names a `generation_id`, pass it.
 2. Call `lemonade_generate_video` with `use_latest_image=true` (or `generation_id`) and a short motion prompt. Use about 4 seconds unless the user asks for more (max 20).
-3. Do not paste base64. Tell the user the video is in chat and saved to Gallery → Videos.
+3. Do not paste base64. Tell the user the video is in chat and saved to Creations → Videos.
 4. If the selected video model does not accept a start image, say an image-to-video model is needed.
 
 ## Examples

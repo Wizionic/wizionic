@@ -26,7 +26,8 @@ public sealed record LemonadeVideoCreationRequest(
     string ContentType,
     string? Model = null,
     string? Prompt = null,
-    double? Duration = null);
+    double? Duration = null,
+    string? ThumbnailBase64 = null);
 
 public sealed record LemonadeVideoCreationResult(
     bool Success,

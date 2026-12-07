@@ -280,8 +280,8 @@
                                                             <i class="bi bi-clipboard"></i> Copy
                                                         </button>
                                                         <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
-                                                                title="Save to Gallery" @onclick="() => OpenSaveToGallery(att)" @onclick:stopPropagation>
-                                                            <i class="bi bi-images"></i> Save to Gallery
+                                                                title="Save to Creations" @onclick="() => OpenSaveToGallery(att)" @onclick:stopPropagation>
+                                                            <i class="bi bi-images"></i> Save to Creations
                                                         </button>
                                                         @if (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
                                                         {
@@ -1007,7 +1007,7 @@
             </button>
             <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);"
                     @onclick="OpenSaveToGalleryFromPreview">
-                <i class="bi bi-images"></i> Save to Gallery
+                <i class="bi bi-images"></i> Save to Creations
             </button>
             @if ((Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
                  && !string.IsNullOrWhiteSpace(imagePreviewBase64))
@@ -1030,7 +1030,7 @@
 {
     <div class="newnote-overlay" style="z-index:60;" @onclick="CloseSaveToGallery">
         <div class="newnote-modal move-notebook-modal" @onclick:stopPropagation>
-            <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Save to Gallery</h4>
+            <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Save to Creations</h4>
             @if (saveToGalleryBusy)
             {
                 <p style="font-size:0.85rem;color:var(--cf-text-muted);">Saving…</p>

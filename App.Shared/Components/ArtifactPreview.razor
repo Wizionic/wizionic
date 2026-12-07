@@ -15,6 +15,10 @@
         <section><canvas @ref="canvas"></canvas></section>
     }
     else if (Mime is "image/png" or "image/jpeg" or "image/webp" or "image/gif") { <section><img src="@image" alt="@Name" /></section> }
+    else if (Mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase)) { <section class="artifact-media"><VideoBlobPlayer Base64="@Base64" ContentType="@Mime" /></section> }
+    else if (Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) { <section class="artifact-media"><AudioBlobPlayer Base64="@Base64" ContentType="@Mime" /></section> }
+    else if (Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase) && Mime.Contains("gltf", StringComparison.OrdinalIgnoreCase)) { <section class="artifact-media artifact-media-3d"><Lemonade3DViewer Base64="@Base64" ContentType="@Mime" FileName="@Name" Height="520" /></section> }
+    else if (Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase)) { <section><pre>Preview unavailable for this 3D format. Download the file to open it in a 3D app.</pre></section> }
     else if (previewHtml != null) { <section class="doc-frame"><iframe sandbox="" srcdoc="@previewHtml" title="@Name"></iframe></section> }
     else { <section><pre>@text</pre></section> }
     @if (error != null) { <p role="status">@error</p> }
@@ -27,8 +31,11 @@
     [Parameter] public string? OpenHref { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     IJSObjectReference? module; ElementReference canvas; int page=1,count; double zoom=1; string? image,text,error,previewHtml;
+    private string _base64 = "";
+    private string Base64 => _base64;
     protected override void OnInitialized() {
-        if (Mime.StartsWith("image/")) image=$"data:{Mime};base64,{Convert.ToBase64String(Bytes)}";
+        _base64 = Convert.ToBase64String(Bytes);
+        if (Mime.StartsWith("image/")) image=$"data:{Mime};base64,{_base64}";
         else if (Mime == "application/pdf") { }
         else if (Mime == "text/html") previewHtml = ProjectRetrieval.SafePreviewHtml(System.Text.Encoding.UTF8.GetString(Bytes));
         else if (Mime == "text/markdown") previewHtml = ProjectRetrieval.SafePreviewHtml(Markdown.ToHtml(System.Text.Encoding.UTF8.GetString(Bytes), new MarkdownPipelineBuilder().UseAdvancedExtensions().Build()));
@@ -44,6 +51,6 @@
     async Task Draw(){ if(module!=null) await module.InvokeVoidAsync("draw",canvas,page,zoom); }
     async Task Turn(int delta){page=Math.Clamp(page+delta,1,count); await Draw();}
     async Task Zoom(double delta){zoom=Math.Clamp(zoom+delta,.5,3); await Draw();}
-    async Task Export()=>await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(Bytes),Name,Mime);
+    async Task Export()=>await JS.InvokeVoidAsync("downloadBase64File",_base64,Name,Mime);
     public async ValueTask DisposeAsync(){ if(module!=null) try { await module.InvokeVoidAsync("close",canvas); await module.DisposeAsync(); } catch(JSException){} }
 }

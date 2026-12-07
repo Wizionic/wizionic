@@ -90,7 +90,7 @@
                 }
                 @if (NavLayout.ShowGallery)
                 {
-                    <button type="button" @onclick="ToggleGallery" title="Gallery"
+                    <button type="button" @onclick="ToggleGallery" title="Creations"
                             class="topbar-toggle-btn @(IsGalleryActive ? "active" : "")">
                         <i class="bi bi-images" style="font-size: var(--app-nav-icon-size, 24px);"></i>
                     </button>
@@ -126,7 +126,7 @@
                 }
                 @if (NavLayout.ShowGallery)
                 {
-                    <a href="/gallery" title="Gallery" class="@(IsOnGalleryPage() ? "active" : null)">
+                    <a href="/gallery" title="Creations" class="@(IsOnGalleryPage() ? "active" : null)">
                         <i class="bi bi-images" style="font-size: var(--app-nav-icon-size, 24px);"></i>
                     </a>
                 }
@@ -306,7 +306,7 @@
         <button type="button"
                 class="app-nav-context-menu-item @(NavLayout.ShowGallery ? "is-selected" : "")"
                 @onclick="() => TogglePrimaryIconAsync(NavPrimaryIcon.Gallery)">
-            Show Gallery icon
+            Show Creations icon
         </button>
         <button type="button"
                 class="app-nav-context-menu-item @(NavLayout.ShowCalendar ? "is-selected" : "")"

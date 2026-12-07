@@ -641,3 +641,32 @@
         opacity: 1;
     }
 }
+
+.project-media-filter {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    padding: 0 1rem 0.5rem;
+}
+
+.project-filter-btn {
+    border: 1px solid var(--cf-border, #e5e7eb);
+    background: var(--cf-bg-subtle, #f8f9fa);
+    color: var(--color-text-muted, #6b7280);
+    border-radius: 999px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.project-filter-btn:hover,
+.project-filter-btn:focus-visible {
+    border-color: var(--cf-accent, #3b82f6);
+    color: var(--color-text);
+}
+
+.project-filter-btn.active {
+    background: var(--cf-accent, #3b82f6);
+    color: #fff;
+    border-color: transparent;
+}

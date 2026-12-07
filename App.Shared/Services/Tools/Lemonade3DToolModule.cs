@@ -9,7 +9,7 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Native <c>lemonade_generate_3d</c> tool: reconstructs a GLB from the latest chat image.
-/// Results are buffered for the chat attachment and auto-saved to Gallery → 3D Models.
+/// Results are buffered for the chat attachment and auto-saved to Creations → 3D Models.
 /// </summary>
 public sealed class Lemonade3DToolModule : IToolModule
 {
@@ -61,7 +61,7 @@ public sealed class Lemonade3DToolModule : IToolModule
                         "Turn an image into a textured 3D model (GLB) with Lemonade. " +
                         "Use when the user asks to make an image 3D, create a mesh/model, or reconstruct an object. " +
                         "Uses the latest image in this conversation unless generation_id is given. " +
-                        "The model is shown in chat and saved to Gallery → 3D Models. " +
+                        "The model is shown in chat and saved to Creations → 3D Models. " +
                         "Returns short ids only (never re-output model data)."
                 })
         ];
@@ -200,12 +200,12 @@ public sealed class Lemonade3DToolModule : IToolModule
                 Model: result.Model), ct);
 
             savedNote = saved.Success
-                ? "Saved to Gallery → 3D Models."
-                : "Could not save to Gallery: " + (saved.Error ?? "unknown error") + ".";
+                ? "Saved to Creations → 3D Models."
+                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
         }
         catch (Exception ex)
         {
-            savedNote = "Could not save to Gallery: " + ex.Message + ".";
+            savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
 
         _trace.Record($"   ✅ 3D model ready → artifact_id={artifactId}. {savedNote}");

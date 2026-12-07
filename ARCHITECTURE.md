@@ -118,12 +118,12 @@ Streaming tokens → UI (TTFT / total / ctx used/limit); IConversationStore save
 | **Protection** | Password-protected notebooks blocked for tools until unlocked in the UI |
 | **Sync** | Auto-sync after a **dirty** local save via `INotesSyncBridge` (click-to-edit with no HTML change does not stamp `ModifiedAt` or enqueue). Entry merge is `NoteSyncMerger` (per-entry LWW). Notebook titles LWW via `TitleChangedTicks` (placeholder/id titles never overwrite a real name). Note items jump the WebRTC queue ahead of gallery images. Audio bytes do not sync |
 
-### Gallery (albums + AI tools)
+### Creations (Gallery albums + AI tools)
 
 | Piece | Detail |
 |-------|--------|
-| **UI** | `GalleryPage.razor` (`/gallery`) — albums, grid, lightbox, password-protect album, reorder |
-| **Store** | `IGalleryStore` — album meta + encrypted image bytes; thumbs for grid; short-lived display URLs for lightbox (avoid multi-MB data URLs in Blazor) |
+| **UI** | `GalleryPage.razor` (`/gallery`, shown as **Creations**) — albums, grid, lightbox, video poster tiles, password-protect album, reorder |
+| **Store** | `IGalleryStore` — album meta + encrypted image/3D/audio/video bytes; thumbs for grid (including video posters); short-lived display URLs for lightbox (avoid multi-MB data URLs in Blazor) |
 | **Chat handoff** | Lemonade/chat-generated images can be saved into albums; `IConversationMediaBuffer` + `IGalleryChatHandoff` |
 | **AI tools** | `GalleryToolModule`: `list_gallery_albums`, `list_recent_chat_images`, `save_to_gallery` |
 | **Routing** | Gallery intent heuristics, or image generate + “save to gallery” paths; often co-attached with Lemonade |
@@ -1268,7 +1268,7 @@ Interaction conventions (see also **UI** in `AGENTS.md`):
 | Surface | Behavior |
 |---------|----------|
 | **Chat** | Embedded `ChatPage`; project files, instructions, linked notes, and linked skills are retrieved as evidence. |
-| **Files** | `ProjectStore` files (PDF, Markdown, text, HTML, Word, images; 32 MB each) with preview, rename, attach, delete, and linked notes. A linked note opens in the side preview: every visible entry is editable there through the shared `NoteEntryEditor` (basic formatting only), and the preview divider drags to resize; width persists per user in `projectPreviewInterop.js`. Notes still open in `/notes` for AI editing, dictation, and version history. |
+| **Files** | `ProjectStore` files (PDF, Markdown, text, HTML, Word, images, video, audio, GLB; 32 MB each) with preview, rename, attach, delete, media filters, and linked notes. `ArtifactPreview` plays video/audio and renders GLB beside documents and images. A linked note opens in the side preview: every visible entry is editable there through the shared `NoteEntryEditor` (basic formatting only), and the preview divider drags to resize; width persists per user in `projectPreviewInterop.js`. Notes still open in `/notes` for AI editing, dictation, and version history. |
 | **Skills** | Link skills with `ProjectSkillLink` (`project:s:`); `IProjectSkillRunService` runs one with project context. The run list contains linked skills only; cards show the last run and **Run** / **Unlink**. **Recent runs** can rerun with the stored message. |
 | **Search** | `ProjectSearchService` + `ProjectRetrieval.SearchAsync` return file page hits, linked-note hits, and chat-message hits with snippets. |
 | **Workflows** | Link device workflows (`project:w:`); run them from the project with the referenced skill and model. |
@@ -1398,7 +1398,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Components/LoginPage.razor` | `/` | Landing, magic-link / password / 2FA sign-in (required), login server URL |
  | `Components/ChatPage.razor` | `/chat` | Main chat UI, sidebar, attachments, streaming, Lemonade image/STT/TTS, **Voice mode** (wake word), context compact, password-protect chats |
  | `Components/NotesPage.razor` | `/notes` | Notebooks, Quill entries, floating add button |
- | `Components/GalleryPage.razor` | `/gallery` | Albums, grid, lightbox, password-protect, save-from-chat |
+ | `Components/GalleryPage.razor` | `/gallery` | Creations: albums, grid, lightbox, video posters, password-protect, save-from-chat |
  | `Components/CalendarPage.razor` | `/calendar` | Multi-calendar Day/Week/Month/Year, ICS import/export |
  | `Components/SyncPresencePage.razor` | `/sync` | Device list, sync targets (incl. gallery/calendar/settings), AI server pick |
  | `Components/LocalAiPage.razor` | `/local-ai` | Ollama + Lemonade URLs, model discovery, shared model edit card, tool routing model |

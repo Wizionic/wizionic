@@ -63,6 +63,9 @@ public sealed class LemonadeVideoCreationStore : ILemonadeVideoCreationStore
                 ContentType: contentType,
                 DataBase64: Convert.ToBase64String(request.VideoBytes),
                 Size: request.VideoBytes.LongLength,
+                ThumbnailBase64: string.IsNullOrWhiteSpace(request.ThumbnailBase64)
+                    ? null
+                    : request.ThumbnailBase64,
                 Timestamp: now,
                 ModifiedAt: now);
 

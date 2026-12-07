@@ -4,12 +4,13 @@ using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Native <c>lemonade_generate_video</c> tool. Starts a Lemonade video job, polls it,
-/// buffers the clip for the chat player, and auto-saves it to Gallery → Videos.
+/// buffers the clip for the chat player, and auto-saves it to Creations → Videos.
 /// </summary>
 public sealed class LemonadeVideoToolModule : IToolModule
 {
@@ -58,7 +59,7 @@ public sealed class LemonadeVideoToolModule : IToolModule
                         "Generate a short video locally with Lemonade. Use for text-to-video or to animate an image. " +
                         "For “animate this image”, pass use_latest_image=true or the image's generation_id; " +
                         "for text-to-video, leave both empty. Generation runs as a job and can take minutes. " +
-                        "The clip is shown in chat and saved to Gallery → Videos. " +
+                        "The clip is shown in chat and saved to Creations → Videos. " +
                         "Returns a short artifact_id only (never re-output video data)."
                 })
         ];
@@ -179,6 +180,7 @@ public sealed class LemonadeVideoToolModule : IToolModule
         var fileName = $"lemonade-video-{DateTime.UtcNow:yyyyMMdd-HHmmss}.{extension}";
         var actualDuration = result.Duration ?? duration;
 
+        string? poster = null;
         var artifactId = _media.AddArtifact(
             convoId,
             Convert.ToBase64String(bytes),
@@ -187,14 +189,29 @@ public sealed class LemonadeVideoToolModule : IToolModule
             "lemonade_generate_video");
 
         string savedNote;
+        using var scope = App.Shared.Services.AppEnvironment.IsMaui
+            ? _scopeFactory.CreateScope()
+            : null;
+        var provider = scope?.ServiceProvider ?? _services;
+
         try
         {
-            // WASM uses the app scope so the Gallery sync bridge is the live instance.
-            // MAUI's tool module is a singleton, so resolve the scoped gallery store in its own scope.
-            using var scope = App.Shared.Services.AppEnvironment.IsMaui
-                ? _scopeFactory.CreateScope()
-                : null;
-            var provider = scope?.ServiceProvider ?? _services;
+            var js = provider.GetRequiredService<IJSRuntime>();
+            poster = await js.InvokeAsync<string?>(
+                "galleryVideoPosterFromBase64",
+                Convert.ToBase64String(bytes),
+                contentType,
+                480);
+            if (!string.IsNullOrWhiteSpace(poster))
+                _trace.Record("   🖼️ Video poster captured.");
+        }
+        catch
+        {
+            // Poster frames are optional; keep the icon fallback.
+        }
+
+        try
+        {
             var store = provider.GetRequiredService<ILemonadeVideoCreationStore>();
             var saved = await store.SaveAsync(new LemonadeVideoCreationRequest(
                 VideoBytes: bytes,
@@ -202,15 +219,16 @@ public sealed class LemonadeVideoToolModule : IToolModule
                 ContentType: contentType,
                 Model: result.Model,
                 Prompt: prompt,
-                Duration: actualDuration), ct);
+                Duration: actualDuration,
+                ThumbnailBase64: poster), ct);
 
             savedNote = saved.Success
-                ? "Saved to Gallery → Videos."
-                : "Could not save to Gallery: " + (saved.Error ?? "unknown error") + ".";
+                ? "Saved to Creations → Videos."
+                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
         }
         catch (Exception ex)
         {
-            savedNote = "Could not save to Gallery: " + ex.Message + ".";
+            savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
 
         _trace.Record($"   ✅ Video ready → artifact_id={artifactId}. {savedNote}");

@@ -67,4 +67,61 @@
     window.galleryRevokeObjectUrl = window.galleryRevokeObjectUrl || function (url) {
         try { if (url) URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
     };
+
+    /**
+     * Extract a JPEG poster frame from a base64 video. Returns base64 (no data: prefix)
+     * or null when the browser cannot decode the clip.
+     */
+    window.galleryVideoPosterFromBase64 = async function (b64, contentType, maxEdge) {
+        try {
+            if (!b64) return null;
+
+            const bytes = base64ToUint8(b64);
+            const blob = new Blob([bytes], { type: contentType || 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            const video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = 'auto';
+
+            try {
+                video.src = url;
+
+                await new Promise(function (resolve, reject) {
+                    const timer = setTimeout(function () { reject(new Error('video load timeout')); }, 15000);
+                    video.onloadeddata = function () { clearTimeout(timer); resolve(); };
+                    video.onerror = function () { clearTimeout(timer); reject(new Error('video decode failed')); };
+                });
+
+                const duration = Number.isFinite(video.duration) ? video.duration : 0;
+                const target = duration > 0.2
+                    ? Math.min(duration * 0.1, Math.max(0.05, duration - 0.05))
+                    : 0;
+
+                if (target > 0) {
+                    await new Promise(function (resolve, reject) {
+                        const timer = setTimeout(function () { reject(new Error('video seek timeout')); }, 10000);
+                        video.onseeked = function () { clearTimeout(timer); resolve(); };
+                        video.currentTime = target;
+                    });
+                }
+
+                const w = video.videoWidth || 640;
+                const h = video.videoHeight || 360;
+                const scale = Math.min(1, (maxEdge || 480) / Math.max(w, h));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(w * scale));
+                canvas.height = Math.max(1, Math.round(h * scale));
+                canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+                return dataUrl.substring(dataUrl.indexOf(',') + 1);
+            } finally {
+                try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+            }
+        } catch (e) {
+            console.warn('galleryVideoPosterFromBase64 failed', e);
+            return null;
+        }
+    };
 })();
