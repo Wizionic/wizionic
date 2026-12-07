@@ -5,7 +5,7 @@ title: Tools, MCP, and connectors
 
 # Tools, MCP, and connectors
 
-Open [Tools](/tools). Tabs: **Tools**, **Skills**, **Workflows**, **Agents**.
+Open [Tools](/tools). Tabs: **Tools**, **Skills**, **Workflows**, **Agents**. The toolbar icon reopens the last tab you used; a first visit opens **Tools**.
 
 ## Built-in tools
 

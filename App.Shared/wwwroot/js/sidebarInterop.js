@@ -8,6 +8,7 @@ window.appSidebar = (function () {
     const DEFAULT_WIDTH = 250;
     const MIN_WIDTH = 180;
     const MAX_WIDTH = 420;
+    const AUTO_COLLAPSE_WIDTH = 960;
     const LOG_PREFIX = '[appSidebar]';
     const DEBUG = false;
 
@@ -17,6 +18,8 @@ window.appSidebar = (function () {
     let clickDelegationBound = false;
     let widthCache = null;
     let resizerEl = null;
+    let autoCollapsed = false;
+    let responsiveBound = false;
 
     function storageKey() {
         return (storagePrefix || '') + BASE_STORAGE_KEY;
@@ -286,6 +289,10 @@ window.appSidebar = (function () {
         const source = (options && options.source) || 'setCollapsed';
         const skipNotify = options && options.skipNotify;
 
+        // A real user toggle wins over the responsive auto-collapse state.
+        if (source !== 'responsive' && source !== 'initForViewport' && source !== 'WasmSidebarSync.reload')
+            autoCollapsed = false;
+
         if (collapsedCache === next && skipNotify) {
             applyDom(next);
             return;
@@ -343,9 +350,50 @@ window.appSidebar = (function () {
         log('ensureClickDelegation:bound');
     }
 
+    function isNarrowViewport() {
+        return window.innerWidth <= AUTO_COLLAPSE_WIDTH;
+    }
+
+    function hasSidebar() {
+        return !!document.querySelector('.sidebar');
+    }
+
+    function applyResponsiveCollapse() {
+        if (!hasSidebar())
+            return;
+
+        if (isNarrowViewport()) {
+            if (!getCollapsed()) {
+                autoCollapsed = true;
+                setCollapsed(true, { source: 'responsive' });
+            }
+        } else if (autoCollapsed) {
+            autoCollapsed = false;
+            setCollapsed(false, { source: 'responsive' });
+        }
+    }
+
+    function initResponsive() {
+        if (responsiveBound)
+            return;
+        responsiveBound = true;
+
+        const query = window.matchMedia('(max-width: ' + AUTO_COLLAPSE_WIDTH + 'px)');
+        const onChange = function () { applyResponsiveCollapse(); };
+        if (query.addEventListener)
+            query.addEventListener('change', onChange);
+        else if (query.addListener)
+            query.addListener(onChange);
+
+        applyResponsiveCollapse();
+    }
+
     function initForViewport() {
-        if (typeof window.isMobileViewport === 'function' && window.isMobileViewport()) {
-            setCollapsed(true, { source: 'initForViewport' });
+        if (isNarrowViewport()) {
+            if (!getCollapsed()) {
+                autoCollapsed = true;
+                setCollapsed(true, { source: 'initForViewport' });
+            }
             return true;
         }
         return false;
@@ -358,12 +406,14 @@ window.appSidebar = (function () {
         registerListener: registerListener,
         unregisterListener: unregisterListener,
         initForViewport: initForViewport,
+        isNarrowViewport: isNarrowViewport,
         ensureClickDelegation: ensureClickDelegation,
         applyToggleButtonUi: applyToggleButtonUi,
         getWidth: readWidth,
         setWidth: function (w) { applyWidth(w); writeWidth(w); },
         ensureResizer: ensureResizer,
-        initWidthUi: initWidthUi
+        initWidthUi: initWidthUi,
+        initResponsive: initResponsive
     };
 })();
 
@@ -382,3 +432,4 @@ window.initWasmSidebarForViewport = function () {
 };
 
 window.appSidebar.ensureClickDelegation();
+window.appSidebar.initResponsive();

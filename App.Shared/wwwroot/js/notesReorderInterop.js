@@ -81,6 +81,17 @@ window.appNotesReorder = window.appNotesReorder || {
                 return;
             }
 
+            // A completed drag must not also fire the row's normal click handler.
+            const suppressClick = (ev) => {
+                ev.stopPropagation();
+                ev.preventDefault();
+                document.removeEventListener('click', suppressClick, true);
+            };
+            document.addEventListener('click', suppressClick, true);
+            setTimeout(function () {
+                document.removeEventListener('click', suppressClick, true);
+            }, 400);
+
             const clientX = e.clientX ?? (e.changedTouches && e.changedTouches[0]?.clientX);
             const clientY = e.clientY ?? (e.changedTouches && e.changedTouches[0]?.clientY);
             let targetId = '';

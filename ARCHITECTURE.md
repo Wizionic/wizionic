@@ -1039,11 +1039,15 @@ Color themes are shared across WASM and MAUI via `ThemeService` + `ThemeBootstra
 | `ThemeInterop` | `ThemeInterop.cs` → `themeInterop.js` | `localStorage` persistence, `data-theme` on `<html>`, OS scheme listener |
 | Settings UI | `SettingsPage.razor` | Theme dropdown |
 
+**Settings layout:** `SettingsPage.razor` is a two-column layout with a left category rail (Appearance, Voice, You, Chat & AI, Device, Advanced, and About; Device and About are desktop-only). Only the selected category is visible; the rail becomes a horizontal strip below 720px. The content stays centered at 860px. Chat & AI shows Model profiles first, then Reply length, Tool routing, Web search, Help answers, and Custom instructions.
+
 **MAUI-only:** Settings also exposes **navigation bar position** (`INavLayoutState` / `NavLayoutService`) — top bar vs left vertical icon rail.
 
 **Auto-hide nav** (all shells): `autoHide` nav pref (right-click the nav bar, or Settings → Appearance). `navLayoutInterop.js` slides the bar off-screen, reclaims its space via `--app-nav-height`/`--app-nav-width`, and reveals it as an overlay on edge hover, keyboard focus, or a touch handle pill.
 
-**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets) and `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
+**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), auto-collapses the workspace sidebar below 960px before the center column is squeezed, and `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
+
+**Project content width:** `ProjectsPage.razor.css` centers the Chat toolbar and every project tab section at 840px (`--project-content-max`) so Files, Skills, Workflows, Search, and Instructions do not stretch across an ultra-wide window. `ProjectStore` remains device/sync-agnostic for sidebar order, which is stored in per-user `localStorage`; Creations album order uses `IGalleryStore.ReorderAlbumsAsync`.
 
 CSS variables live in `App.Shared/wwwroot/css/app.css` (theme blocks keyed by `data-theme`).
 Chat, Notes, and Projects share sidebar styles and opt into a continuous workspace canvas in Light, Dark, and Slate.

@@ -9,6 +9,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Settings category rail**: Settings uses a left-side category list (Appearance, Voice, You, Chat & AI, Device, Advanced, and About; Device and About are desktop-only) so the page no longer grows into one long scroll. On narrow screens the categories become a horizontal strip. Chat & AI starts with Model profiles; Web search sits just above Help answers. App update controls now live under **About → Wizionic**.
+- **Reorder Projects and Creations sidebars**: drag project rows or album rows the same way as notes. Project order is stored on this device; **My Media** stays pinned first in Creations.
+- The **Tools** toolbar icon reopens the last used tab (**Tools**, **Skills**, **Workflows**, or **Agents**) and defaults to **Tools** on a first visit.
 - Model capabilities now live on the model: **Chat, Tools, Vision, Image, Edit, TTS, STT**, plus concrete Lemonade component targets. A raw model uses its own roles in Chat; a model profile overrides a role when its slot is set and falls back to the chat model when empty.
 - Lemonade Omni collections are parsed into their components. `LMX-Omni-*` now exposes Chat + Vision + Image + TTS + STT and routes speech/image calls to `kokoro-v1`, `Whisper-Tiny`, and the image component instead of sending the Omni name to those endpoints.
 - Cloud models can be Chat and STT/TTS at the same time. A model such as `qwen3.8-omni-flash` stays in the Chat picker when STT is enabled.
@@ -40,6 +43,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- Main toolbar icons no longer show a border at rest or on hover; the active icon uses a soft border only. Tooltips now read **Tools, Skills, and Workflows** and **Media and Creations**, and the Projects icon is a closed folder.
+- Workspace sidebars on Notes, Chat, Projects, Creations, and Calendar collapse automatically before the centered content column is squeezed on narrower windows.
+- Project tab content is centered at a comfortable maximum width: the Draft row and chat actions, Files, Skills, Workflows, Search, and Instructions no longer stretch edge to edge on wide screens.
 - Lemonade Omni models and profiles now state that Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled because Omni runs its own server-side tools.
 - The per-model **Vision proxy** checkbox was removed from Lemonade and Ollama. Vision proxy is now only the profile **Vision** slot under **Settings → Model profiles**. Existing profile values are unchanged.
 - Model profiles now put **Routing**, **Chat**, and **Vision** first, followed by the media and speech slots. The old “Vision proxy (optional)” label is now **Vision**, and Chat/Routing drop “model” from their labels.

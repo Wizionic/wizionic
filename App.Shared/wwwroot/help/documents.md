@@ -5,7 +5,7 @@ title: Projects and files
 
 # Projects and files
 
-Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a name, optionally add a description and files, then select **Create**. Click the project title to edit its details. Older PDFs are under **Unfiled documents**.
+Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a name, optionally add a description and files, then select **Create**. Click the project title to edit its details. Older PDFs are under **Unfiled documents**. Drag projects in the left list to reorder them; the order is saved on this device.
 
 ## Chats
 

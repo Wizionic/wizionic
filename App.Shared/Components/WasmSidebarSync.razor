@@ -20,7 +20,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || AppEnvironment.IsMaui || _initialized)
+        if (!firstRender || _initialized)
             return;
 
         _initialized = true;
@@ -39,9 +39,6 @@
 
     private async Task OnAuthChangedAsync()
     {
-        if (AppEnvironment.IsMaui)
-            return;
-
         try
         {
             await ReloadSidebarPreferenceAsync();
