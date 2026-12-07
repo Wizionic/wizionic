@@ -50,6 +50,8 @@
             <label>Base URL</label>
             <input type="text"
                    @bind="lemonadeBaseUrl"
+                   @bind:event="oninput"
+                   @bind:after="MarkLemonadeUrlEdited"
                    placeholder="http://localhost:13305"
                    class="form-control" />
             <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
@@ -57,7 +59,7 @@
             </div>
 
             <label style="margin-top: 0.5rem;">API key (optional)</label>
-            <input type="password" @bind="lemonadeApiKey" placeholder="Only if LEMONADE_API_KEY is set" class="form-control" autocomplete="off" />
+            <input type="password" @bind="lemonadeApiKey" @bind:event="oninput" @bind:after="MarkLemonadeApiKeyEdited" placeholder="Only if LEMONADE_API_KEY is set" class="form-control" autocomplete="off" />
             <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
                 Sent as <code>Authorization: Bearer …</code> when set.
             </div>
@@ -328,6 +330,10 @@
     CancellationTokenSource? _saveFeedbackCts;
     CancellationTokenSource? _pageFeedbackCts;
 
+    // A keystore reload can finish while the user is typing; never overwrite their draft.
+    bool _urlDirty;
+    bool _apiKeyDirty;
+
     /// <summary>Bump to force iframe reload.</summary>
     int embedKey;
     string embedUrl = "http://localhost:13305";
@@ -379,9 +385,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await KeyStore.LoadAsync();
+        // Restore the signed-in identity first: the keystore namespace depends on it.
         await AuthService.LoadAsync();
+        await KeyStore.LoadAsync();
         ReloadFromKeyStore();
+        KeyStore.Changed += OnKeyStoreChanged;
         SettingsSync.OnSettingsChanged += OnSettingsSynced;
         SyncService.OnSettingsChanged += OnSettingsSynced;
     }
@@ -428,21 +436,35 @@
     static bool IsMobileClientOs(string? os) =>
         os is "android" or "ios" or "ipad";
 
-    void ReloadFromKeyStore()
+    void MarkLemonadeUrlEdited() => _urlDirty = true;
+    void MarkLemonadeApiKeyEdited() => _apiKeyDirty = true;
+
+    void ReloadFromKeyStore(bool preserveDraft = false)
     {
-        lemonadeBaseUrl = KeyStore.LemonadeBaseUrl;
-        lemonadeApiKey = KeyStore.LemonadeApiKey ?? "";
+        if (!preserveDraft || !_urlDirty)
+            lemonadeBaseUrl = KeyStore.LemonadeBaseUrl;
+        if (!preserveDraft || !_apiKeyDirty)
+            lemonadeApiKey = KeyStore.LemonadeApiKey ?? "";
         SyncEmbedUrl();
         ReloadAll();
     }
 
-    void OnSettingsSynced()
+    void OnKeyStoreChanged()
     {
-        // Apply already updated this KeyStore instance. Do not LoadAsync here —
-        // WasmKeyStore.LoadAsync resets in-memory config to localhost first.
         _ = InvokeAsync(() =>
         {
-            ReloadFromKeyStore();
+            ReloadFromKeyStore(preserveDraft: true);
+            StateHasChanged();
+            return Task.CompletedTask;
+        });
+    }
+
+    void OnSettingsSynced()
+    {
+        // A sync apply already updated this KeyStore instance.
+        _ = InvokeAsync(() =>
+        {
+            ReloadFromKeyStore(preserveDraft: true);
             StateHasChanged();
             return Task.CompletedTask;
         });
@@ -450,6 +472,7 @@
 
     public void Dispose()
     {
+        KeyStore.Changed -= OnKeyStoreChanged;
         SettingsSync.OnSettingsChanged -= OnSettingsSynced;
         SyncService.OnSettingsChanged -= OnSettingsSynced;
         _saveFeedbackCts?.Cancel();
@@ -560,6 +583,8 @@
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
             lemonadeBaseUrl = KeyStore.LemonadeBaseUrl;
+            _urlDirty = false;
+            _apiKeyDirty = false;
             SyncEmbedUrl();
             ReloadEmbed();
             var health = await LemonadeModelCatalogResolver.FetchHealthAsync(
@@ -589,6 +614,8 @@
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
             lemonadeBaseUrl = KeyStore.LemonadeBaseUrl;
             lemonadeApiKey = KeyStore.LemonadeApiKey ?? "";
+            _urlDirty = false;
+            _apiKeyDirty = false;
             SyncEmbedUrl();
             ReloadEmbed();
             ReloadAll();
@@ -624,6 +651,8 @@
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await KeyStore.AddLemonadeModelAsync(newLemonadeModel);
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
+            _urlDirty = false;
+            _apiKeyDirty = false;
             ReloadAll();
             newLemonadeModel = "";
         }
@@ -656,6 +685,8 @@
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await KeyStore.SaveLemonadeModelSettingsAsync(lemonadeEditDraft);
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
+            _urlDirty = false;
+            _apiKeyDirty = false;
             var ctxNote = "";
             if (lemonadeEditDraft.IsChatEligible && lemonadeEditDraft.ContextSize > 0)
             {

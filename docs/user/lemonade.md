@@ -12,7 +12,7 @@ title: Lemonade (local AI)
 - Desktop app: Settings → **Run setup wizard**, or install from [the Lemonade guide](https://lemonade-server.ai/docs/guide/install/).
 - On Windows, if Lemonade would download the NVIDIA CUDA llama.cpp package, the wizard installs and selects Vulkan instead. That CUDA package needs Windows 11 22H2 to unpack, and a failed unpack hangs the first chat. AMD ROCm and CPU-only PCs are left on Lemonade’s own choice.
 - Enter the base URL (and an API key only if you set `LEMONADE_API_KEY` on the server).
-- **Save and Test**, then **Refresh Models from Lemonade**.
+- **Save and Test**, then **Refresh Models from Lemonade**. The URL stays saved on this device; desktop startup refreshes models from that URL instead of replacing it with `localhost`. Signing in keeps a LAN URL configured by the setup wizard.
 - Use each model’s edit card to turn **Chat** on and review its image, speech, and other roles. Refresh fills capabilities from Lemonade labels and Omni components.
 - **Context size** is filled from Lemonade’s advertised window when you Refresh models. Chat loads the model with that size (Wizionic will not leave Lemonade at the 4096 auto-load default). Save the model only if you type a different number.
 - When Lemonade omits a context window, Wizionic can fill it from [models.dev](https://models.dev). Lemonade's labels and the size it reports always win.

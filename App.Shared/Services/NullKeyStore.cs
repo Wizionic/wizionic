@@ -147,6 +147,8 @@ public sealed class NullKeyStore : IKeyStore
     public Task RemoveLemonadeModelAsync(string model, CancellationToken ct = default) => Task.CompletedTask;
     public Task SaveLemonadeModelSettingsAsync(LemonadeModelSettings settings, CancellationToken ct = default) =>
         Task.CompletedTask;
+    public Task ReplaceLemonadeModelsAsync(IReadOnlyList<LemonadeModelSettings> models, CancellationToken ct = default) =>
+        Task.CompletedTask;
     public Task RefreshLemonadeModelsFromServerAsync(
         HttpClient http, string? baseUrl = null, string? apiKey = null, CancellationToken ct = default) =>
         Task.CompletedTask;

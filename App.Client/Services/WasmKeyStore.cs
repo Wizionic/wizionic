@@ -46,6 +46,8 @@ public class WasmKeyStore : IKeyStore
     private readonly IJSRuntime _js;
     private readonly IAuthService _auth;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private string? _loadedPrefix;
 
     private List<CloudProviderConfig> _cloudProviders = new();
     private List<ModelProfile> _modelProfiles = new();
@@ -80,10 +82,45 @@ public class WasmKeyStore : IKeyStore
         _js = js;
         _auth = auth;
         _scopeFactory = scopeFactory;
-        _auth.OnChanged += () => _ = LoadAsync();
+        _auth.OnChanged += () => _ = ReloadAfterAuthChangeAsync();
+    }
+
+    /// <summary>
+    /// Re-read the namespaced settings when the signed-in identity changes. Skipping the
+    /// reload for the same user keeps callers from seeing a reset-to-defaults window.
+    /// </summary>
+    private async Task ReloadAfterAuthChangeAsync()
+    {
+        try
+        {
+            var prefix = StorageNamespace.GetPrefix(_auth);
+            if (string.Equals(prefix, _loadedPrefix, StringComparison.Ordinal))
+                return;
+
+            await LoadAsync();
+        }
+        catch
+        {
+            // A later page load retries; never tear down the auth transition.
+        }
     }
 
     public async Task LoadAsync(CancellationToken ct = default)
+    {
+        await _loadGate.WaitAsync(ct);
+        try
+        {
+            await LoadCoreAsync(ct);
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+
+        RaiseChanged();
+    }
+
+    private async Task LoadCoreAsync(CancellationToken ct)
     {
         ResetInMemoryState();
 
@@ -265,6 +302,7 @@ public class WasmKeyStore : IKeyStore
             _userProfile.AssistantName = storedName.Trim();
 
         await MigrateAssistantNameFromHomeAssistantAsync(ct);
+        _loadedPrefix = StorageNamespace.GetPrefix(_auth);
     }
 
     private void ResetInMemoryState()
@@ -322,6 +360,31 @@ public class WasmKeyStore : IKeyStore
 
     private Task RemoveItemAsync(string baseKey, CancellationToken ct = default) =>
         _js.InvokeVoidAsync("localStorage.removeItem", ct, Prefixed(baseKey)).AsTask();
+
+    /// <summary>
+    /// The setup wizard can save local-AI settings before sign-in. Copy those two blobs into
+    /// the user namespace once so a custom server URL survives the first sign-in.
+    /// </summary>
+    public async Task AdoptGuestLocalAiConfigAsync(CancellationToken ct = default)
+    {
+        await AdoptGuestItemAsync(LemonadeConfigKey, ct);
+        await AdoptGuestItemAsync(OllamaConfigKey, ct);
+    }
+
+    private async Task AdoptGuestItemAsync(string baseKey, CancellationToken ct)
+    {
+        var userKey = Prefixed(baseKey);
+        var existing = await _js.InvokeAsync<string?>("localStorage.getItem", ct, userKey);
+        if (!string.IsNullOrWhiteSpace(existing))
+            return;
+
+        var guest = await _js.InvokeAsync<string?>(
+            "localStorage.getItem", ct, StorageNamespace.GuestPrefix + baseKey);
+        if (string.IsNullOrWhiteSpace(guest))
+            return;
+
+        await _js.InvokeVoidAsync("localStorage.setItem", ct, userKey, guest);
+    }
 
     public string LastSelectedModel => _lastSelectedModel;
     public bool HasCustomInstructions => _systemPromptCustomized;
@@ -1297,6 +1360,30 @@ public class WasmKeyStore : IKeyStore
         settings.UserOverrideContext = true;
 
         map[settings.Name] = settings;
+        _lemonadeConfig = _lemonadeConfig with
+        {
+            Models = map.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
+            ModelSettings = map
+        };
+        await SaveLemonadeConfigAsync(ct);
+    }
+
+    public async Task ReplaceLemonadeModelsAsync(
+        IReadOnlyList<LemonadeModelSettings> models, CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, LemonadeModelSettings>(StringComparer.OrdinalIgnoreCase);
+        foreach (var model in models)
+        {
+            if (string.IsNullOrWhiteSpace(model.Name))
+                continue;
+
+            var copy = model.Clone();
+            copy.Name = model.Name.Trim();
+            if (string.IsNullOrWhiteSpace(copy.Label))
+                copy.Label = copy.Name;
+            map[copy.Name] = copy;
+        }
+
         _lemonadeConfig = _lemonadeConfig with
         {
             Models = map.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),

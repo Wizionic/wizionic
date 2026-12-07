@@ -63,6 +63,9 @@ public sealed class LocalAiCatalogWarmup
     {
         try
         {
+            // Setup-wizard settings live under the signed-out prefix; adopt them once so a
+            // custom server URL survives sign-in.
+            await _keyStore.AdoptGuestLocalAiConfigAsync();
             await _keyStore.LoadAsync();
 
             var lemonadeNeeded = _lemonade.IsSupported && _lemonade.IsInstalled;
@@ -72,13 +75,12 @@ public sealed class LocalAiCatalogWarmup
 
             if (lemonadeNeeded)
             {
-                if (string.IsNullOrWhiteSpace(_keyStore.LemonadeBaseUrl))
-                    await _keyStore.SetLemonadeBaseUrlAsync(_lemonade.DefaultBaseUrl);
                 try
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    // Refresh the saved server (LAN or localhost); never replace its URL.
                     await _keyStore.RefreshLemonadeModelsFromServerAsync(
-                        _http, _lemonade.DefaultBaseUrl, null, cts.Token);
+                        _http, null, null, cts.Token);
                     lemonadeOk = true;
                 }
                 catch
@@ -89,13 +91,11 @@ public sealed class LocalAiCatalogWarmup
 
             if (ollamaNeeded)
             {
-                if (string.IsNullOrWhiteSpace(_keyStore.OllamaBaseUrl))
-                    await _keyStore.SetOllamaBaseUrlAsync(_ollama.DefaultBaseUrl);
                 try
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                     await _keyStore.RefreshOllamaModelsFromServerAsync(
-                        _http, _ollama.DefaultBaseUrl, cts.Token);
+                        _http, null, cts.Token);
                     ollamaOk = true;
                 }
                 catch

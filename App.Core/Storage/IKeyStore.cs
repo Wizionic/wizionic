@@ -16,6 +16,12 @@ public interface IKeyStore
     /// </summary>
     Task EnsureLoadedAsync(CancellationToken ct = default) => LoadAsync(ct);
 
+    /// <summary>
+    /// Copies Lemonade/Ollama connection settings saved before sign-in (setup wizard uses the
+    /// signed-out prefix) into the signed-in namespace. Never overwrites an existing user config.
+    /// </summary>
+    Task AdoptGuestLocalAiConfigAsync(CancellationToken ct = default) => Task.CompletedTask;
+
     string LastSelectedModel { get; }
     /// <summary>True when the user has additive custom instructions (the locked core is never stored).</summary>
     bool HasCustomInstructions { get; }
@@ -150,6 +156,8 @@ public interface IKeyStore
     Task AddLemonadeModelAsync(string model, CancellationToken ct = default);
     Task RemoveLemonadeModelAsync(string model, CancellationToken ct = default);
     Task SaveLemonadeModelSettingsAsync(LemonadeModelSettings settings, CancellationToken ct = default);
+    /// <summary>Replace the whole Lemonade model list (used by settings sync apply).</summary>
+    Task ReplaceLemonadeModelsAsync(IReadOnlyList<LemonadeModelSettings> models, CancellationToken ct = default);
     Task RefreshLemonadeModelsFromServerAsync(HttpClient http, string? baseUrl = null, string? apiKey = null, CancellationToken ct = default);
 
     IReadOnlySet<string> EnabledMcpServerNames { get; }

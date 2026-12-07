@@ -390,8 +390,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await KeyStore.LoadAsync();
+        // Restore the signed-in identity first: the keystore namespace depends on it.
         await AuthService.LoadAsync();
+        await KeyStore.LoadAsync();
         Reload();
         presetOptions = CuratedPresets
             .Select(p => new PresetOption(p.Key, p.DisplayName, p.BaseUrl, p.ModelsDevId))

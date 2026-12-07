@@ -53,6 +53,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- Lemonade and Ollama settings no longer revert to `localhost` between launches. The desktop warmup now refreshes the saved server URL instead of overwriting it, sign-in adopts setup-wizard settings from the signed-out namespace, and the settings pages load after auth so a background reload cannot display or save stale defaults. A peer’s default localhost URL also no longer replaces a saved LAN URL during settings sync.
 - The Make it 3D dialog now receives the selected image bytes, content type, and filename correctly instead of their variable names, so generated PNG images no longer fail with “image is not a supported format.” Uploaded chat images and gallery tiles can start 3D reconstruction through the same dialog.
 - Voice mode now stops when switching to a model without speech-to-text or text-to-speech; its status clears and any in-flight capture/transcription is canceled instead of falling back to Lemonade's default STT.
 - Cloud models with STT/TTS flags no longer disappear from the Chat picker; Chat is an explicit capability instead of “no other modality flags”.

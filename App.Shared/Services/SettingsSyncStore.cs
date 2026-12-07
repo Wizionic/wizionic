@@ -434,15 +434,20 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         var dto = JsonSerializer.Deserialize<LocalAiSyncDto>(dataJson, JsonOpts);
         if (dto == null) return;
 
-        if (!string.IsNullOrWhiteSpace(dto.BaseUrl))
+        if (!string.IsNullOrWhiteSpace(dto.BaseUrl) && ShouldAdoptSyncedUrl(
+                dto.BaseUrl, _keys.OllamaBaseUrl, IsLocalOllamaUrl))
             await _keys.SetOllamaBaseUrlAsync(dto.BaseUrl, ct);
 
         if (dto.Models != null)
         {
-            foreach (var m in dto.Models)
+            var models = dto.Models.Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+            if (models.Count > 0)
             {
-                if (string.IsNullOrWhiteSpace(m.Name)) continue;
-                await _keys.SaveOllamaModelSettingsAsync(m, ct);
+                // Replace the catalog; saves from another device may have removed models.
+                await _keys.SetOllamaModelsAsync(
+                    models.Select(m => m.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), ct);
+                foreach (var m in models)
+                    await _keys.SaveOllamaModelSettingsAsync(m, ct);
             }
         }
     }
@@ -452,7 +457,8 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         var dto = JsonSerializer.Deserialize<LemonadeSyncDto>(dataJson, JsonOpts);
         if (dto == null) return;
 
-        if (!string.IsNullOrWhiteSpace(dto.BaseUrl))
+        if (!string.IsNullOrWhiteSpace(dto.BaseUrl) && ShouldAdoptSyncedUrl(
+                dto.BaseUrl, _keys.LemonadeBaseUrl, IsLocalLemonadeUrl))
             await _keys.SetLemonadeBaseUrlAsync(dto.BaseUrl, ct);
 
         await _keys.SetLemonadeApiKeyAsync(dto.ApiKey, ct);
@@ -465,13 +471,34 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
             ct);
 
         if (dto.Models != null)
-        {
-            foreach (var m in dto.Models)
-            {
-                if (string.IsNullOrWhiteSpace(m.Name)) continue;
-                await _keys.SaveLemonadeModelSettingsAsync(m, ct);
-            }
-        }
+            await _keys.ReplaceLemonadeModelsAsync(dto.Models, ct);
+    }
+
+    /// <summary>
+    /// Localhost means "this device", so a peer's default URL must not replace a LAN/custom
+    /// URL. A peer may still fill in the default when this device has no custom URL yet.
+    /// </summary>
+    private static bool ShouldAdoptSyncedUrl(
+        string incoming, string local, Func<string?, bool> isLocalUrl)
+    {
+        if (string.IsNullOrWhiteSpace(incoming))
+            return false;
+        return !isLocalUrl(incoming) || isLocalUrl(local);
+    }
+
+    private static bool IsLocalOllamaUrl(string? url)
+    {
+        var value = (url ?? "").Trim().TrimEnd('/');
+        return value.Length == 0
+            || string.Equals(value, "http://localhost:11434", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "http://127.0.0.1:11434", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLocalLemonadeUrl(string? url)
+    {
+        var value = LemonadeModelCatalogResolver.NormalizeBaseUrl(url);
+        return string.Equals(value, "http://localhost:13305", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "http://127.0.0.1:13305", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task ApplyModelProfilesAsync(string dataJson, CancellationToken ct)
