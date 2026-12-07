@@ -13,13 +13,18 @@ Each project can hold several chats. Under the project in the left list, the **C
 
 ## Files and answers
 
-Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), or images (32 MB per file). Select a filename to preview it beside chat. PDF controls change pages and zoom; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis.
+Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), images, video, audio, or 3D models (32 MB per file). Select a filename to preview it beside chat. PDF controls change pages and zoom; video and audio play inline; 3D models open in the orbit viewer; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis.
 
 Text is indexed automatically on this device, including up to two million characters per file. HTML and Word are indexed by their visible text. Scanned PDFs without a text layer are preview-only. Use the **Search** tab to search files, linked notes, and chats; keyword search works without an embedding model, and configuring a local Help embedding model also enables semantic project search. Source buttons under an answer open the passages supplied to the model, at their original pages. Deleting a file removes it from future retrieval. Existing answers can still contain quotations.
 
-## Linking notes
+## Linking notes and Creations media
 
-In **Files**, select the note icon to link an existing notebook or a single entry. The link opens beside chat and follows the note as it changes. Select an entry (or its pencil) to edit it there with the basic formatting toolbar; the check button saves and the X cancels. For a whole-notebook link every entry is editable, while a single-entry link shows just that entry. The open icon still opens the notebook in Notes, where AI editing, dictation, and version history are available. Drag the divider between the workspace and the preview to make the note pane wider or narrower; double-click the divider to reset it. Unlinking removes it from the project but keeps the note. When you ask project chat to save something as a note, Wizionic adds the link under **Files** and as a preview card in the chat. Links sync with the project; the note itself syncs through Notes. A linked note shows **Waiting for note sync** until it arrives on this device, and protected notebooks must be unlocked in Notes before they can be viewed or edited.
+In **Files**, select the link icon:
+
+- **Link a note…** opens the notebook/entry picker. The link opens beside chat and follows the note as it changes.
+- **Link from Creations…** opens a picker for images, 3D models, audio clips, and video from your Creations albums, including My Media. The item stays in Creations; the project stores a link, not a copy. Select the linked item in Files to preview it beside chat; **Unlink** removes it from the project only.
+
+For linked notes, select an entry (or its pencil) to edit it there with the basic formatting toolbar; the check button saves and the X cancels. For a whole-notebook link every entry is editable, while a single-entry link shows just that entry. The open icon still opens the notebook in Notes, where AI editing, dictation, and version history are available. Drag the divider between the workspace and the preview to make the pane wider or narrower; double-click the divider to reset it. Unlinking removes it from the project but keeps the note. When you ask project chat to save something as a note, Wizionic adds the link under **Files** and as a preview card in the chat. Links sync with the project; the note itself syncs through Notes. A linked note shows **Waiting for note sync** until it arrives on this device, and protected notebooks must be unlocked in Notes before they can be viewed or edited. A linked Creations item shows **Waiting for this item from Creations sync** until that media arrives on this device.
 
 ## Creating outputs
 

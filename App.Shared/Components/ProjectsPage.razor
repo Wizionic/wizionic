@@ -1,5 +1,7 @@
 @using App.Core.Skills
+@using App.Core.Storage
 @using App.Core.Workflows
+@using App.Shared.Services
 @using App.Shared.Services.Projects
 @implements IAsyncDisposable
 @inject ProjectStore Store
@@ -13,6 +15,8 @@
 @inject ISkillRunLogStore SkillLogs
 @inject IProjectSkillRunService ProjectSkillRun
 @inject App.Shared.Services.Projects.IProjectSearchService ProjectSearch
+@inject IGalleryStore GalleryStore
+@inject IChatMediaLibrary ChatMedia
 @inject ISyncService Sync
 @inject IAuthService Auth
 @inject INoteStore Notes
@@ -146,11 +150,53 @@
            <i class="bi bi-upload" aria-hidden="true"></i>
            <InputFile multiple accept="@FileTypes" aria-label="Upload files" OnChange="Upload" />
          </label>
-         <button type="button" class="project-icon-btn" title="Link a note" aria-label="Link a note" @onclick='()=>{showNotePicker=!showNotePicker;notePickNote="";notePickEntry="";}'><i class="bi bi-journal-plus"></i></button>
+         <div class="project-link-wrap">
+           <button type="button" class="project-icon-btn" title="Link" aria-label="Link" aria-expanded="@showLinkMenu" @onclick="ToggleLinkMenu"><i class="bi bi-link-45deg"></i></button>
+           @if(showLinkMenu){
+             <div class="project-link-menu" role="menu">
+               <button type="button" role="menuitem" @onclick="OpenNotePicker"><i class="bi bi-journal-plus" aria-hidden="true"></i> Link a note…</button>
+               <button type="button" role="menuitem" @onclick="OpenMediaPicker"><i class="bi bi-images" aria-hidden="true"></i> Link from Creations…</button>
+             </div>
+           }
+         </div>
          <span class="project-toolbar-spacer"></span>
-         <span class="project-muted">@files.Count file@(files.Count==1?"":"s") · @noteLinks.Count note@(noteLinks.Count==1?"":"s")</span>
+         <span class="project-muted">@files.Count file@(files.Count==1?"":"s") · @mediaLinks.Count link@(mediaLinks.Count==1?"":"s") · @noteLinks.Count note@(noteLinks.Count==1?"":"s")</span>
        </div>
-       @if(files.Count>0){
+       @if(showMediaPicker){
+         <div class="project-media-picker">
+           <div class="project-media-picker-head">
+             <strong>Link from Creations</strong>
+             <button type="button" class="project-icon-btn" title="Close" aria-label="Close" @onclick="()=>showMediaPicker=false"><i class="bi bi-x-lg"></i></button>
+           </div>
+           <div class="project-media-filter" role="group" aria-label="Filter Creations media">
+             @foreach(var filter in new[]{"All","Images","3D","Audio","Video"}){
+               <button type="button" class="project-filter-btn @(linkMediaFilter==filter?"active":"")"
+                       aria-pressed="@(linkMediaFilter==filter)" @onclick="()=>linkMediaFilter=filter">@filter</button>
+             }
+           </div>
+           @if(linkMediaLoading){
+             <div class="project-muted" role="status" style="padding:0.5rem 0.75rem;">Loading Creations…</div>
+           } else if(!FilteredLinkMedia.Any()){
+             <div class="project-muted" style="padding:0.5rem 0.75rem;">No media in this filter.</div>
+           } else {
+             <div class="project-media-picker-list">
+               @foreach(var x in FilteredLinkMedia){
+                 <article class="project-row">
+                   <span class="project-row-icon"><i class="bi @FileIcon(x.Item.ContentType)" aria-hidden="true"></i></span>
+                   <div class="project-row-body">
+                     <strong>@x.Item.Name</strong>
+                     <span class="project-muted">@x.AlbumTitle · @MediaLabel(x.Item.ContentType)</span>
+                   </div>
+                   <div class="project-row-actions">
+                     <button type="button" class="btn btn-primary btn-sm" @onclick="()=>LinkMedia(x)">Link</button>
+                   </div>
+                 </article>
+               }
+             </div>
+           }
+         </div>
+       }
+       @if(files.Count>0 || mediaLinks.Count>0){
          <div class="project-media-filter" role="group" aria-label="Filter files">
            @foreach(var filter in new[]{"All","Images","3D","Audio","Video","Documents"}){
              <button type="button" class="project-filter-btn @(mediaFilter==filter?"active":"")"
@@ -163,7 +209,7 @@
            <select aria-label="Entry" value="@notePickEntry" @onchange='e=>notePickEntry=e.Value?.ToString()??""'><option value="">Whole notebook</option>@foreach(var en in noteEntries){<option value="@en.ItemId">@NoteEntryLabel(en)</option>}</select>
            <button type="button" class="project-icon-btn" title="Link note" aria-label="Link note" disabled="@(notePickNote.Length==0)" @onclick="LinkNote"><i class="bi bi-check2"></i></button>
        </div>}
-       @if(files.Count==0 && noteLinks.Count==0){
+       @if(files.Count==0 && noteLinks.Count==0 && mediaLinks.Count==0){
          <div class="project-empty"><i class="bi bi-folder2" aria-hidden="true"></i><p>No files in this project yet.</p></div>
        } else {
          <div class="project-list">
@@ -184,7 +230,17 @@
                </div>
              </article>
            }
-           @foreach(var nl in noteLinks){
+           @foreach(var ml in FilteredMediaLinks){
+              <article class="project-row">
+                <span class="project-row-icon"><i class="bi @FileIcon(ml.Link.Mime)" aria-hidden="true"></i></span>
+                <button type="button" class="project-row-title" @onclick="()=>ViewLinkedMedia(ml.Link)">@ml.Link.Title</button>
+                <span class="project-row-meta">Linked from Creations · @MediaLabel(ml.Link.Mime)</span>
+                <div class="project-row-actions">
+                  <button type="button" class="project-icon-btn danger" title="Unlink media" aria-label="Unlink @ml.Link.Title" @onclick="()=>UnlinkMedia(ml.Row)"><i class="bi bi-link-45deg"></i></button>
+                </div>
+              </article>
+            }
+            @foreach(var nl in noteLinks){
              <article class="project-row">
                <span class="project-row-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
                <button type="button" class="project-row-title" @onclick="()=>ViewNote(nl.Link)">@nl.Link.Title</button>
@@ -462,6 +518,7 @@
 
 @code {
     record Preview(string Name,string Mime,byte[] Bytes,int Page=1,string? Id=null,string? OpenHref=null);
+    record LinkMediaItem(string AlbumId,string AlbumTitle,GalleryImage Item);
     readonly string[] tabs=["Chat","Files","Skills","Workflows","Search","Instructions"];
     List<LibraryDocument> rows=[],unfiled=[]; List<ProjectFile> files=[]; List<LocalConvo> chats=[];
     List<string> skillOptions=[];
@@ -494,6 +551,25 @@
         || f.Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
         || f.Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase);
 
+    private IEnumerable<(LibraryDocument Row, ProjectMediaLink Link)> FilteredMediaLinks => mediaFilter switch
+    {
+        "Images" => mediaLinks.Where(m => m.Link.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)),
+        "3D" => mediaLinks.Where(m => m.Link.Mime.StartsWith("model/", StringComparison.OrdinalIgnoreCase)),
+        "Audio" => mediaLinks.Where(m => m.Link.Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)),
+        "Video" => mediaLinks.Where(m => m.Link.Mime.StartsWith("video/", StringComparison.OrdinalIgnoreCase)),
+        "Documents" => Enumerable.Empty<(LibraryDocument, ProjectMediaLink)>(),
+        _ => mediaLinks
+    };
+
+    private IEnumerable<LinkMediaItem> FilteredLinkMedia => linkMediaFilter switch
+    {
+        "Images" => linkMediaItems.Where(x => x.Item.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)),
+        "3D" => linkMediaItems.Where(x => x.Item.ContentType.StartsWith("model/", StringComparison.OrdinalIgnoreCase)),
+        "Audio" => linkMediaItems.Where(x => x.Item.ContentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)),
+        "Video" => linkMediaItems.Where(x => x.Item.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)),
+        _ => linkMediaItems
+    };
+
     private IEnumerable<string> LinkableSkillOptions =>
         skillOptions.Where(name =>
         {
@@ -516,6 +592,10 @@
     string draftFormat="";
     List<LocalNote> noteIndex=[]; List<ChatMessage> noteEntries=[];
     List<(LibraryDocument Row, ProjectNoteLink Link)> noteLinks=[];
+    List<(LibraryDocument Row, ProjectMediaLink Link)> mediaLinks=[];
+    bool showLinkMenu, showMediaPicker, linkMediaLoading;
+    string linkMediaFilter="All";
+    List<LinkMediaItem> linkMediaItems=[];
     bool showNotePicker; string notePickNote="",notePickEntry="";
     bool showChatPicker; List<LocalConvo> availableChats=[];
     readonly CancellationTokenSource lifetime=new(); readonly HashSet<string> indexing=[];readonly Dictionary<string,string> searchStatus=[];
@@ -539,7 +619,7 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();await ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";await ClosePreview();
         if(owner==null)return;
         try
         {
@@ -558,6 +638,7 @@
     async Task Refresh(){var owner=loadedWorkspace;if(owner==null)return;var storedRows=await Store.IndexAsync();var storedUnfiled=await Library.LoadIndexAsync();if(owner!=loadedWorkspace)return;rows=storedRows;unfiled=storedUnfiled;var id=project;if(id==null)return;
         var next=new List<ProjectFile>();foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":f:") && r.Id.Count(c=>c==':')==3 && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectFile>(d.Id) is {} f && f.Id==d.Id)next.Add(f);} if(id!=project)return;files=next;
         var links=new List<(LibraryDocument,ProjectNoteLink)>();foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":n:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectNoteLink>(d.Id) is {} l)links.Add((d,l));} if(id!=project)return;noteLinks=links;
+        var mLinks=new List<(LibraryDocument,ProjectMediaLink)>();foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":m:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectMediaLink>(d.Id) is {} ml)mLinks.Add((d,ml));} if(id!=project)return;mediaLinks=mLinks;
         var wfLinks=new Dictionary<string,ProjectWorkflow>(StringComparer.OrdinalIgnoreCase);
         foreach(var d in rows.Where(r=>r.Id.StartsWith(id+":w:") && !ProjectStore.Deleted(r))){if(await Store.ReadAsync<ProjectWorkflow>(d.Id) is {} wl)wfLinks[d.Id]=wl;}
         if(id!=project)return;workflowLinks=wfLinks;
@@ -581,7 +662,7 @@
     async Task RefreshChats(){var id=project;if(id==null){chats=[];return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;chats=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).ToList();}
     async Task Select(string? id)
     {
-        project=id;chat=null;files=[];noteLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
+        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -674,6 +755,55 @@
     async Task SelectNotePick(ChangeEventArgs e){notePickNote=e.Value?.ToString()??"";notePickEntry="";noteEntries=[];if(notePickNote.Length>0){try{noteEntries=(await Notes.LoadNoteAsync(notePickNote)).Where(ChatMessageHelper.IsVisible).ToList();}catch{noteEntries=[];}}}
     static string NoteEntryLabel(ChatMessage en){var t=System.Text.RegularExpressions.Regex.Replace(en.Content??"","<[^>]+>"," ");t=System.Net.WebUtility.HtmlDecode(t).Trim();if(t.Length>48)t=t[..48]+"…";return t.Length>0?t:"(entry)";}
     string NoteStatus(ProjectNoteLink l)=>noteIndex.Any(n=>n.Id==l.NoteId)?"Linked note":"Waiting for note sync";
+
+    void ToggleLinkMenu(){showLinkMenu=!showLinkMenu;if(showLinkMenu){showMediaPicker=false;showNotePicker=false;}}
+    void OpenNotePicker(){showLinkMenu=false;showMediaPicker=false;showNotePicker=true;notePickNote="";notePickEntry="";noteEntries=[];}
+    async Task OpenMediaPicker()
+    {
+        showLinkMenu=false;showNotePicker=false;showMediaPicker=true;linkMediaLoading=true;linkMediaItems=[];
+        try
+        {
+            var items=new List<LinkMediaItem>();
+            foreach(var item in (await ChatMedia.LoadThumbsAsync()).Where(IsLinkableMedia))
+                items.Add(new(GalleryConstants.MyMediaAlbumId,GalleryConstants.MyMediaAlbumTitle,item));
+            foreach(var album in (await GalleryStore.LoadIndexAsync()).Where(a=>!a.IsPasswordProtected && !GalleryConstants.IsMyMediaAlbum(a.Id)))
+                foreach(var item in (await GalleryStore.LoadAlbumThumbsAsync(album.Id)).Where(IsLinkableMedia))
+                    items.Add(new(album.Id,album.Title,item));
+            linkMediaItems=items.OrderBy(x=>x.AlbumTitle,StringComparer.OrdinalIgnoreCase)
+                                .ThenBy(x=>x.Item.Name,StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch(Exception ex){status="Could not load Creations: "+ex.Message;}
+        finally{linkMediaLoading=false;StateHasChanged();}
+    }
+    static bool IsLinkableMedia(GalleryImage item)=>
+        item.ContentType.StartsWith("image/",StringComparison.OrdinalIgnoreCase)
+        || item.ContentType.StartsWith("model/",StringComparison.OrdinalIgnoreCase)
+        || item.ContentType.StartsWith("audio/",StringComparison.OrdinalIgnoreCase)
+        || item.ContentType.StartsWith("video/",StringComparison.OrdinalIgnoreCase);
+    static string MediaLabel(string mime)=>
+        mime.StartsWith("image/",StringComparison.OrdinalIgnoreCase)?"Image"
+        :mime.StartsWith("model/",StringComparison.OrdinalIgnoreCase)?"3D"
+        :mime.StartsWith("audio/",StringComparison.OrdinalIgnoreCase)?"Audio"
+        :mime.StartsWith("video/",StringComparison.OrdinalIgnoreCase)?"Video":"File";
+    Task LinkMedia(LinkMediaItem x)=>Guard(async()=>{
+        if(project==null)return;
+        if(mediaLinks.Any(m=>string.Equals(m.Link.AlbumId,x.AlbumId,StringComparison.OrdinalIgnoreCase)
+                           && string.Equals(m.Link.ImageId,x.Item.Id,StringComparison.OrdinalIgnoreCase)))
+        {status="That media is already linked.";return;}
+        var linkId=project+":m:"+Guid.NewGuid().ToString("N");
+        await Store.SaveAsync(linkId,x.Item.Name,new ProjectMediaLink(x.AlbumId,x.Item.Id,x.Item.Name,x.Item.ContentType));
+        Sync.ScheduleProjectSync();showMediaPicker=false;await Refresh();StateHasChanged();});
+    Task UnlinkMedia(LibraryDocument row)=>Guard(async()=>{await Store.DeleteAsync(row.Id);Sync.ScheduleProjectSync();await Refresh();});
+    async Task<GalleryImage?> LoadLinkedMediaAsync(ProjectMediaLink link)=>
+        GalleryConstants.IsMyMediaAlbum(link.AlbumId)
+            ? await ChatMedia.LoadImageAsync(link.ImageId)
+            : await GalleryStore.LoadImageAsync(link.AlbumId,link.ImageId);
+    Task ViewLinkedMedia(ProjectMediaLink link)=>Guard(async()=>{
+        var item=await LoadLinkedMediaAsync(link);
+        if(item==null || string.IsNullOrEmpty(item.DataBase64)){status="Waiting for this item from Creations sync.";return;}
+        await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;
+        preview=new(item.Name,item.ContentType,Convert.FromBase64String(item.DataBase64));draft=null;StateHasChanged();});
+
     Task LinkNote()=>Guard(async()=>{if(project==null||notePickNote.Length==0)return;var note=noteIndex.FirstOrDefault(n=>n.Id==notePickNote);var title=note?.Title??"Note";var entryId=notePickEntry.Length>0?notePickEntry:null;
         if(noteLinks.Any(n=>n.Link.NoteId==notePickNote && n.Link.EntryId==entryId)){status="That note is already linked.";return;}
         var linkId=project+":n:"+Guid.NewGuid().ToString("N");await Store.SaveAsync(linkId,title,new ProjectNoteLink(notePickNote,entryId,title));Sync.ScheduleProjectSync();showNotePicker=false;notePickNote="";notePickEntry="";await Refresh();});

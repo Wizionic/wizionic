@@ -7,6 +7,7 @@ public record ProjectFile(string Id, string Name, string Mime, int Size, int Par
 public record ProjectInfo(string Name, string Instructions, string? Description = null);
 public record ProjectWorkflow(string Id, string Name, string Yaml, string? DeviceId);
 public record ProjectNoteLink(string NoteId, string? EntryId, string Title, string? ChatId = null);
+public record ProjectMediaLink(string AlbumId, string ImageId, string Title, string Mime);
 public record ProjectChatLink(string ChatId);
 public record ProjectSkillLink(string SkillId, string Name);
 public record ProjectBlock(string Id, string Name, string Version, byte[] Bytes);
@@ -54,7 +55,7 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
 
     public async Task<bool> ApplyAsync(ProjectBlock b, bool local = false)
     {
-        if (!Regex.IsMatch(b.Id, @"^proj:[0-9a-f]{32}(?::(?:f|w|n|c|s):[0-9a-f]{32}(?::(?:[0-9]{1,3}|index))?)?$") || (!local && IsCache(b.Id)) ||
+        if (!Regex.IsMatch(b.Id, @"^proj:[0-9a-f]{32}(?::(?:f|w|n|c|s|m):[0-9a-f]{32}(?::(?:[0-9]{1,3}|index))?)?$") || (!local && IsCache(b.Id)) ||
             !Regex.IsMatch(b.Version, "^[VZ][0-9]{19}[0-9a-f]{32}$") || b.Name.Length > 512 || b.Bytes.Length == 0 || (!IsCache(b.Id) && b.Bytes.Length > PartSize))
             throw new InvalidDataException("Invalid project record.");
         await Writes.WaitAsync();
