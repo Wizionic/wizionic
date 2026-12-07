@@ -47,8 +47,11 @@
             {
                 var isActive = activeAlbumId == a.Id;
                 var isMyMedia = GalleryConstants.IsMyMediaAlbum(a.Id);
-                <div class="conversation-item @(isActive ? "active" : "")"
-                     @onclick="() => SelectAlbum(a.Id)">
+                <div class="conversation-item @(isActive ? "active" : "") @(_dragAlbumId == a.Id ? "note-dragging" : "") @(_dragOverAlbumId == a.Id ? "note-drag-over" : "")"
+                     data-reorder-id="@a.Id"
+                     @onclick="() => SelectAlbum(a.Id)"
+                     @onpointerdown="e => OnAlbumPointerDown(e, a.Id, !isMyMedia)"
+                     @onpointerdown:preventDefault="false">
                     <div class="row-top">
                         <div class="title">
                             @if (a.IsPasswordProtected)
@@ -61,7 +64,7 @@
                             }
                             @a.Title
                         </div>
-                        <div class="menu" @onclick:stopPropagation>
+                        <div class="menu" @onclick:stopPropagation @onpointerdown:stopPropagation>
                             <button id="menu-btn-@a.Id" class="menu-button" @onclick:stopPropagation @onclick="() => ToggleMenu(a.Id)">⋮</button>
                         </div>
                     </div>
@@ -552,6 +555,8 @@
 
 @code {
     private List<LocalAlbum> albums = new();
+    private string? _dragAlbumId, _dragOverAlbumId;
+    private DotNetObjectReference<GalleryPage>? _reorderDotNetRef;
     private string? activeAlbumId;
     private List<GalleryImage> currentImages = new();
     private List<GalleryImage>? _liveImagesCache;
@@ -722,6 +727,76 @@
         }
         activeAlbumId = id;
         await LoadAlbum(id);
+    }
+
+    private async Task OnAlbumPointerDown(PointerEventArgs e, string albumId, bool canReorder)
+    {
+        if (string.Equals(e.PointerType, "mouse", StringComparison.OrdinalIgnoreCase) && e.Button != 0)
+            return;
+
+        _reorderDotNetRef ??= DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("appNotesReorder.start", _reorderDotNetRef, albumId, e.ClientX, e.ClientY, canReorder);
+        }
+        catch { /* click still selects the album */ }
+    }
+
+    [JSInvokable]
+    public void OnReorderDragStarted(string albumId)
+    {
+        _dragAlbumId=albumId;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnReorderDragOver(string? overAlbumId)
+    {
+        if(_dragOverAlbumId==overAlbumId)return;
+        _dragOverAlbumId=overAlbumId;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnReorderClick(string albumId)
+    {
+        if(_dragAlbumId is null && _dragOverAlbumId is null)return;
+        _dragAlbumId=null;
+        _dragOverAlbumId=null;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnReorderDrop(string sourceId, string targetId)
+    {
+        _dragAlbumId=null;
+        _dragOverAlbumId=null;
+
+        if(string.IsNullOrEmpty(sourceId) || string.IsNullOrEmpty(targetId) || sourceId==targetId)
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var ordered=albums
+            .Where(a=>!GalleryConstants.IsMyMediaAlbum(a.Id))
+            .OrderBy(a=>a.SortOrder)
+            .ThenByDescending(a=>a.LastUpdated)
+            .ToList();
+        var from=ordered.FindIndex(a=>a.Id==sourceId);
+        var to=ordered.FindIndex(a=>a.Id==targetId);
+        if(from<0 || to<0)
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var item=ordered[from];
+        ordered.RemoveAt(from);
+        ordered.Insert(to, item);
+        await GalleryStore.ReorderAlbumsAsync(ordered.Select(a=>a.Id).ToList());
+        albums=await EnsureMyMediaAndLoadIndexAsync();
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task LoadAlbum(string id)
@@ -1923,6 +1998,8 @@
             SidebarState.OnChanged -= _sidebarStateChangedHandler;
         if (_gallerySyncChangedHandler is not null)
             SyncBridge.OnGalleryChanged -= _gallerySyncChangedHandler;
+        _reorderDotNetRef?.Dispose();
+        _reorderDotNetRef=null;
         await RevokeVideoTileUrlsAsync();
     }
 }

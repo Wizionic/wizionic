@@ -13,6 +13,25 @@
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
+    --project-content-max: 840px;
+}
+
+/* Keep project tab content at a comfortable reading width on wide screens. */
+.project-section,
+.project-toolbar {
+    width: 100%;
+    max-width: var(--project-content-max);
+    margin-left: auto;
+    margin-right: auto;
+    align-self: center;
+}
+
+.project-picker {
+    width: 100%;
+    max-width: var(--project-content-max);
+    margin-left: auto;
+    margin-right: auto;
+    align-self: center;
 }
 
 .project-header {
@@ -357,6 +376,14 @@
     border: 1px solid var(--color-border, #e5e7eb);
     border-radius: 10px;
     background: var(--color-bg-surface, #fff);
+}
+
+.project-picker {
+    width: 100%;
+    max-width: var(--project-content-max);
+    margin-left: auto;
+    margin-right: auto;
+    align-self: center;
 }
 
 .project-picker-inline {

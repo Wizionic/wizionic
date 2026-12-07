@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using App.Core.Skills
 @using App.Core.Storage
 @using App.Core.Workflows
@@ -34,15 +35,18 @@
           <i class="bi bi-plus-circle" aria-hidden="true"></i>
         </button>
       </div>
-      @foreach (var p in rows.Where(r => ProjectStore.IsProject(r.Id) && !ProjectStore.Deleted(r)))
+      @foreach (var p in GetOrderedProjects())
       {
-        <div class="conversation-item @(project == p.Id && tab != "Chat" ? "active" : null)">
+        <div class="conversation-item @(project == p.Id && tab != "Chat" ? "active" : null) @(_dragProjectId == p.Id ? "note-dragging" : "") @(_dragOverProjectId == p.Id ? "note-drag-over" : "")"
+             data-reorder-id="@p.Id"
+             @onpointerdown="e => OnProjectPointerDown(e, p.Id)"
+             @onpointerdown:preventDefault="false">
           <div class="row-top">
             <button type="button" class="title workspace-row-label" @onclick="() => Select(p.Id)">
               <i class="workspace-row-icon bi @(project == p.Id ? "bi-folder2-open" : "bi-folder2")" aria-hidden="true"></i>
               <span>@p.Name</span>
             </button>
-            <div class="menu row-actions contextual-actions">
+            <div class="menu row-actions contextual-actions" @onpointerdown:stopPropagation>
               <button type="button" class="menu-button" title="New chat" aria-label="New chat in @p.Name" @onclick="() => NewChatIn(p.Id)"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
               <button type="button" class="menu-button" title="Delete project" aria-label="Delete @p.Name" @onclick="() => RemoveProject(p)"><i class="bi bi-trash" aria-hidden="true"></i></button>
             </div>
@@ -598,6 +602,9 @@
     List<LinkMediaItem> linkMediaItems=[];
     bool showNotePicker; string notePickNote="",notePickEntry="";
     bool showChatPicker; List<LocalConvo> availableChats=[];
+    List<string> _projectOrder=[];
+    string? _dragProjectId, _dragOverProjectId;
+    DotNetObjectReference<ProjectsPage>? _reorderDotNetRef;
     readonly CancellationTokenSource lifetime=new(); readonly HashSet<string> indexing=[];readonly Dictionary<string,string> searchStatus=[];
     string? loadedWorkspace;
     protected override async Task OnInitializedAsync()
@@ -619,8 +626,9 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";await ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;await ClosePreview();
         if(owner==null)return;
+        await LoadProjectOrderAsync();
         try
         {
             await Workflows.LoadAsync();
@@ -632,6 +640,109 @@
         }
         catch(Exception ex){if(owner==loadedWorkspace){loadedWorkspace=null;status="Could not load projects: "+ex.Message;}}
     }
+
+    private string ProjectOrderStorageKey =>
+        StorageNamespace.PrefixedKey(Auth, "app-project-order");
+
+    private List<LibraryDocument> GetOrderedProjects()
+    {
+        var projects=rows.Where(r=>ProjectStore.IsProject(r.Id) && !ProjectStore.Deleted(r)).ToList();
+        if(_projectOrder.Count==0)return projects;
+
+        var byId=projects.ToDictionary(p=>p.Id, StringComparer.OrdinalIgnoreCase);
+        var ordered=new List<LibraryDocument>(projects.Count);
+        foreach(var id in _projectOrder)
+            if(byId.TryGetValue(id, out var project))ordered.Add(project);
+
+        var seen=ordered.Select(p=>p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        ordered.AddRange(projects.Where(p=>!seen.Contains(p.Id)));
+        return ordered;
+    }
+
+    private async Task LoadProjectOrderAsync()
+    {
+        try
+        {
+            var json=await JS.InvokeAsync<string?>("localStorage.getItem", ProjectOrderStorageKey);
+            _projectOrder=string.IsNullOrWhiteSpace(json)
+                ? []
+                : JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch { _projectOrder=[]; }
+    }
+
+    private async Task SaveProjectOrderAsync()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.setItem", ProjectOrderStorageKey, JsonSerializer.Serialize(_projectOrder)); }
+        catch { /* localStorage may be unavailable */ }
+    }
+
+    private async Task OnProjectPointerDown(PointerEventArgs e, string projectId)
+    {
+        if (string.Equals(e.PointerType, "mouse", StringComparison.OrdinalIgnoreCase) && e.Button != 0)
+            return;
+
+        _reorderDotNetRef ??= DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("appNotesReorder.start", _reorderDotNetRef, projectId, e.ClientX, e.ClientY);
+        }
+        catch { /* click still selects the project */ }
+    }
+
+    [JSInvokable]
+    public void OnReorderDragStarted(string projectId)
+    {
+        _dragProjectId=projectId;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnReorderDragOver(string? overProjectId)
+    {
+        if(_dragOverProjectId==overProjectId)return;
+        _dragOverProjectId=overProjectId;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnReorderClick(string projectId)
+    {
+        if(_dragProjectId is null && _dragOverProjectId is null)return;
+        _dragProjectId=null;
+        _dragOverProjectId=null;
+        _=InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnReorderDrop(string sourceId, string targetId)
+    {
+        _dragProjectId=null;
+        _dragOverProjectId=null;
+
+        if(string.IsNullOrEmpty(sourceId) || string.IsNullOrEmpty(targetId) || sourceId==targetId)
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var ordered=GetOrderedProjects();
+        var from=ordered.FindIndex(p=>p.Id==sourceId);
+        var to=ordered.FindIndex(p=>p.Id==targetId);
+        if(from<0 || to<0)
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var item=ordered[from];
+        ordered.RemoveAt(from);
+        ordered.Insert(to, item);
+        _projectOrder=ordered.Select(p=>p.Id).ToList();
+        await SaveProjectOrderAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
     void Changed()=>_=InvokeAsync(async()=>{await Refresh();if(project is {} id){var current=await Store.ReadAsync<ProjectInfo>(id);if(project!=id)return;if(current==null)await Select(null);else{if(instructions==info?.Instructions)instructions=current.Instructions;if(projectName==info?.Name)projectName=current.Name;info=current;}}StateHasChanged();});
     void ChatsChanged()=>_=InvokeAsync(async()=>{await RefreshChats();StateHasChanged();});
     async Task Guard(Func<Task> action){try{await action();}catch(Exception ex){status=ex.Message;}}
@@ -1153,5 +1264,5 @@
         catch (Exception ex) { Console.WriteLine($"[Projects] Failed to save note before navigation: {ex.Message}"); }
     }
 
-    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;RunStates.Changed-=RunStatesChanged;SkillLogs.Changed-=RunLogsChanged;Nav.LocationChanged-=OnLocationChanged;try{await CommitNoteAsync();}catch{/* best effort */}if(dialogModule!=null)await dialogModule.DisposeAsync();}
+    public async ValueTask DisposeAsync(){lifetime.Cancel();Auth.OnChanged-=WorkspaceChanged;Sync.OnProjectsChanged-=Changed;Sync.OnConversationsChanged-=ChatsChanged;SidebarState.OnChanged-=SidebarChanged;RunStates.Changed-=RunStatesChanged;SkillLogs.Changed-=RunLogsChanged;Nav.LocationChanged-=OnLocationChanged;try{await CommitNoteAsync();}catch{/* best effort */}if(dialogModule!=null)await dialogModule.DisposeAsync();_reorderDotNetRef?.Dispose();_reorderDotNetRef=null;}
 }

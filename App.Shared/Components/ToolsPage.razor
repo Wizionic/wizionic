@@ -3,6 +3,7 @@
 @inject App.Core.Sync.ISyncService SyncService
 @inject NavigationManager Nav
 @inject HttpClient Http
+@inject IJSRuntime JS
 @inject App.Core.Auth.IAuthService Auth
 @inject App.Core.Connectors.IUriLauncher UriLauncher
 @inject App.Core.Connectors.OAuthReturnBridge? OAuthReturn
@@ -484,10 +485,40 @@
 @code {
     private string activeTab = "tools";
     private string? presetSkillId;
-    private void ShowSkillsTab() => activeTab = "skills";
-    private void ShowWorkflowsTab() => activeTab = "workflows";
-    private void ShowFleetTab() => activeTab = "fleet";
-    private void ShowToolsTab() => activeTab = "tools";
+
+    private string ToolsTabStorageKey =>
+        App.Core.Storage.StorageNamespace.PrefixedKey(Auth, "app-tools-tab");
+
+    private async Task ShowTabAsync(string tab)
+    {
+        activeTab = tab;
+        await PersistTabAsync();
+    }
+
+    private Task ShowSkillsTab() => ShowTabAsync("skills");
+    private Task ShowWorkflowsTab() => ShowTabAsync("workflows");
+    private Task ShowFleetTab() => ShowTabAsync("fleet");
+    private Task ShowToolsTab() => ShowTabAsync("tools");
+
+    private async Task PersistTabAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", ToolsTabStorageKey, activeTab);
+        }
+        catch { /* localStorage may be unavailable */ }
+    }
+
+    private async Task RestoreTabAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", ToolsTabStorageKey);
+            if (saved is "tools" or "skills" or "workflows" or "fleet")
+                activeTab = saved;
+        }
+        catch { /* keep the Tools default */ }
+    }
 
     /// <summary>Built-in capabilities. Native is split per function; other modules are one toggle.</summary>
     private static readonly IReadOnlyList<BuiltinToolRow> BuiltinToolRows =
@@ -648,7 +679,10 @@
         if (OAuthReturn is not null)
             OAuthReturn.Changed += OnOAuthReturnBridgeChanged;
 
-        // Default to Skills; allow ?tab=tools or ?tab=skills
+        await Auth.LoadAsync();
+
+        // An explicit ?tab= wins; otherwise reopen the last tab, defaulting to Tools.
+        var tabExplicit = false;
         try
         {
             var uri = Nav.ToAbsoluteUri(Nav.Uri);
@@ -669,6 +703,9 @@
                         activeTab = "skills";
                     else if (val.Equals("fleet", StringComparison.OrdinalIgnoreCase))
                         activeTab = "fleet";
+                    else
+                        continue;
+                    tabExplicit = true;
                 }
                 else if (key.Equals("skill", StringComparison.OrdinalIgnoreCase))
                 {
@@ -676,7 +713,12 @@
                 }
             }
         }
-        catch { /* keep default skills */ }
+        catch { /* keep the Tools default */ }
+
+        if (!tabExplicit)
+            await RestoreTabAsync();
+        else
+            await PersistTabAsync();
 
         await KeyStore.LoadAsync();
         await LoadCatalogAsync();
