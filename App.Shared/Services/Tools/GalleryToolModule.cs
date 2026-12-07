@@ -240,15 +240,24 @@ public sealed class GalleryToolModule : IToolModule
         try
         {
             using var work = OpenGalleryScope();
-            var (ok, msg) = await GallerySaveHelper.SaveImageAsync(
+            var saved = await GallerySaveHelper.SaveImageWithIdsAsync(
                 work.Gallery, work.SyncBridge, work.Quota, album_name.Trim(), raw, contentType, name);
-            if (!ok)
+            if (!saved.Ok)
             {
-                _trace.Record("   ❌ " + msg);
-                return "save_to_gallery failed: " + msg;
+                _trace.Record("   ❌ " + saved.Message);
+                return "save_to_gallery failed: " + saved.Message;
             }
 
-            var withId = string.IsNullOrEmpty(usedGenId) ? msg : msg.TrimEnd('.') + $" (generation_id={usedGenId}).";
+            if (!string.IsNullOrWhiteSpace(usedGenId)
+                && !string.IsNullOrWhiteSpace(saved.AlbumId)
+                && !string.IsNullOrWhiteSpace(saved.ImageId))
+            {
+                _media.SetImageGalleryLink(convoId, usedGenId, saved.AlbumId, saved.ImageId);
+            }
+
+            var withId = string.IsNullOrEmpty(usedGenId)
+                ? saved.Message
+                : saved.Message.TrimEnd('.') + $" (generation_id={usedGenId}).";
             _trace.Record("   ✅ " + withId);
             return withId;
         }

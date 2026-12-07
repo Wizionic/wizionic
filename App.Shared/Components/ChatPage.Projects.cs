@@ -1,5 +1,6 @@
 using App.Core.Storage;
 using App.Shared.Services;
+using App.Shared.Services.Tools;
 using Microsoft.AspNetCore.Components;
 using Markdig;
 
@@ -11,12 +12,14 @@ public partial class ChatPage
     [Inject] ProjectStore Projects {get;set;}=default!;
     [Parameter] public string? ProjectId {get;set;}
     [Parameter] public string? ProjectChatId {get;set;}
+    [Parameter] public string? ProjectName {get;set;}
     /// <summary>"" (off), "pdf", "md", "txt", or "html".</summary>
     [Parameter] public string DraftFormat {get;set;}="";
     [Parameter] public EventCallback<string> OnDraft {get;set;}
     [Parameter] public EventCallback OnProjectSaved {get;set;}
     [Parameter] public EventCallback<ProjectFile> OnOutput {get;set;}
     [Parameter] public EventCallback<ProjectSource> OnSource {get;set;}
+    [Parameter] public EventCallback<ProjectMediaLink> OnMediaOutput {get;set;}
     [Parameter] public EventCallback<Attachment> OnPreview {get;set;}
     public void AttachProjectFile(Attachment image){pendingFiles.Add(image);StateHasChanged();}
     private List<ProjectSource>? pendingSources;
@@ -98,6 +101,7 @@ public partial class ChatPage
         List<Attachment> failed=[];
         if (message.Attachments != null)
         foreach(var att in message.Attachments){try{
+            if(await TryLinkProjectMediaAsync(att, outputs)) continue;
             var f=await Projects.AddFileAsync(ProjectId,att.Name,att.ContentType,Convert.FromBase64String(att.DataBase64),ProjectChatId,message.ItemId);
             outputs.Add(new(f.Id,f.Name,1));SyncService.ScheduleProjectSync();if(!_pageDisposed)await OnOutput.InvokeAsync(f);
         }catch(Exception ex){failed.Add(att);SetAttachStatus("Could not save project output: "+ex.Message,true);}}
@@ -118,6 +122,42 @@ public partial class ChatPage
         catch { /* note links are optional */ }
 
         return message with {Attachments=failed.Count==0?null:failed,ProjectOutputs=outputs.Count>0?outputs:null};
+    }
+
+    /// <summary>
+    /// Generated media belongs in Creations. Link the existing Gallery item, or save an
+    /// unsaved generated image to the project's Creations album first, instead of copying
+    /// the bytes into project Files.
+    /// </summary>
+    private async Task<bool> TryLinkProjectMediaAsync(Attachment att, List<ProjectSource> outputs)
+    {
+        var albumId = att.GalleryAlbumId;
+        var imageId = att.GalleryImageId;
+
+        if (string.IsNullOrWhiteSpace(albumId) || string.IsNullOrWhiteSpace(imageId))
+        {
+            if (att.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                return false;
+
+            var raw = Convert.FromBase64String(att.DataBase64);
+            var albumName = string.IsNullOrWhiteSpace(ProjectName) ? "Project images" : ProjectName.Trim();
+            var saved = await GallerySaveHelper.SaveImageWithIdsAsync(
+                GalleryStore, GallerySyncBridge, StorageQuota, albumName, raw, att.ContentType, att.Name);
+            if (!saved.Ok || string.IsNullOrWhiteSpace(saved.AlbumId) || string.IsNullOrWhiteSpace(saved.ImageId))
+                return false;
+
+            albumId = saved.AlbumId;
+            imageId = saved.ImageId;
+        }
+
+        var mime = string.IsNullOrWhiteSpace(att.ContentType) ? "application/octet-stream" : att.ContentType;
+        var link = new ProjectMediaLink(albumId, imageId, att.Name, mime);
+        var linkId = ProjectId + ":m:" + Guid.NewGuid().ToString("N");
+        await Projects.SaveAsync(linkId, att.Name, link);
+        outputs.Add(new ProjectSource(linkId, att.Name, 0));
+        SyncService.ScheduleProjectSync();
+        if (!_pageDisposed) await OnMediaOutput.InvokeAsync(link);
+        return true;
     }
 
     /// <summary>After a UI "Add to notes" save in a project chat, link the note into the project.</summary>

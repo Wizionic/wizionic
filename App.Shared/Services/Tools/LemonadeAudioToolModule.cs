@@ -198,14 +198,10 @@ public sealed class LemonadeAudioToolModule : IToolModule
 
         var contentType = string.IsNullOrWhiteSpace(result.ContentType) ? "audio/wav" : result.ContentType;
         var fileName = $"lemonade-{kind}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.wav";
-        var artifactId = _media.AddArtifact(
-            convoId,
-            Convert.ToBase64String(bytes),
-            contentType,
-            fileName,
-            toolName);
 
         string savedNote;
+        string? galleryAlbumId = null;
+        string? galleryImageId = null;
         try
         {
             // WASM uses the app scope so the Gallery sync bridge is the live instance.
@@ -222,6 +218,12 @@ public sealed class LemonadeAudioToolModule : IToolModule
                 Prompt: prompt.Trim(),
                 Kind: kind), ct);
 
+            if (saved.Success)
+            {
+                galleryAlbumId = saved.AlbumId;
+                galleryImageId = saved.ImageId;
+            }
+
             savedNote = saved.Success
                 ? "Saved to Creations → Audio."
                 : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
@@ -230,6 +232,15 @@ public sealed class LemonadeAudioToolModule : IToolModule
         {
             savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
+
+        var artifactId = _media.AddArtifact(
+            convoId,
+            Convert.ToBase64String(bytes),
+            contentType,
+            fileName,
+            toolName,
+            galleryAlbumId,
+            galleryImageId);
 
         _trace.Record($"   ✅ Audio ready → artifact_id={artifactId}. {savedNote}");
         var label = kind == "music" ? "Music" : "Sound effect";

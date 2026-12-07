@@ -28,11 +28,11 @@ For linked notes, select an entry (or its pencil) to edit it there with the basi
 
 ## Creating outputs
 
-Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Project chat saves generated attachments automatically; ordinary text results stay in the chat. Ordinary chat can still save PDFs to the unfiled library.
+Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Generated images, 3D models, audio, and video are saved to **Creations** and linked into the project — the chat shows a link chip and **Files** lists the linked media. Images generated in a project chat are saved to a Creations album named after the project. Ordinary text results stay in the chat. Ordinary chat can still save PDFs to the unfiled library.
 
 ## Skills
 
-Open **Skills** to link the skills this project uses. Linked skills appear as cards with their last run; use **Run** on a card or pick one from the run list. The project's files and instructions are included as context. Text results appear in the project chat; attachments are saved under **Files**. A **Recent runs** list offers a rerun button that restores the previous message, even if the skill is no longer linked. Unlinking a skill removes it from the project only.
+Open **Skills** to link the skills this project uses. Linked skills appear as cards with their last run; use **Run** on a card or pick one from the run list. The project's files and instructions are included as context. Text results appear in the project chat; generated media is linked from **Creations**, while other attachments are saved under **Files**. A **Recent runs** list offers a rerun button that restores the previous message, even if the skill is no longer linked. Unlinking a skill removes it from the project only.
 
 ## Search
 

@@ -98,7 +98,13 @@ public record SyncManifestEntry(
     public bool IsDeleted => DeletedAtTicks.HasValue;
 }
 
-public record Attachment(string Name, string ContentType, string DataBase64, long Size)
+public record Attachment(
+    string Name,
+    string ContentType,
+    string DataBase64,
+    long Size,
+    string? GalleryAlbumId = null,
+    string? GalleryImageId = null)
 {
     public string? DataUrl => ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
         ? $"data:{ContentType};base64,{DataBase64}"

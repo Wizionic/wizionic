@@ -134,7 +134,7 @@
     @if(chat!=null){
         <ErrorBoundary @key="chat">
             <ChildContent>
-                <ChatPage @key="chat" @ref="chatView" ProjectId="@project" ProjectChatId="@chat" DraftFormat="@draftFormat" OnDraft="Draft" OnPreview="PreviewAttachment" OnProjectSaved="RefreshChats" OnOutput="Output" OnSource="Source" />
+                <ChatPage @key="chat" @ref="chatView" ProjectId="@project" ProjectChatId="@chat" ProjectName="@projectName" DraftFormat="@draftFormat" OnDraft="Draft" OnPreview="PreviewAttachment" OnProjectSaved="RefreshChats" OnOutput="Output" OnMediaOutput="MediaOutput" OnSource="Source" />
             </ChildContent>
             <ErrorContent Context="ex">
                 <p role="alert">Could not open this project chat: @ex.Message</p>
@@ -750,6 +750,7 @@
     Task View(ProjectFile f,int page=1)=>Guard(async()=>{var request=++viewRequest;var id=project;var bytes=await Store.BytesAsync(f);if(request!=viewRequest||id!=project)return;if(bytes==null){status="Waiting for file parts from a synced device.";return;}await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(f.Name,f.Mime,bytes,page,f.Id);draft=null;});
     async Task Source(ProjectSource s){
         if(s.FileId.Contains(":n:")){var nl=noteLinks.FirstOrDefault(n=>n.Row.Id==s.FileId);if(nl.Link!=null){await ViewNote(nl.Link);return;}status="This note link was removed or has not synced yet.";return;}
+        if(s.FileId.Contains(":m:")){var ml=mediaLinks.FirstOrDefault(m=>m.Row.Id==s.FileId);if(ml.Link!=null){await ViewLinkedMedia(ml.Link);return;}status="This media link was removed or has not synced yet.";return;}
         var f=files.FirstOrDefault(f=>f.Id==s.FileId);if(f!=null)await View(f,s.Page);else status="This source was removed or has not synced yet.";
     }
     async Task SelectNotePick(ChangeEventArgs e){notePickNote=e.Value?.ToString()??"";notePickEntry="";noteEntries=[];if(notePickNote.Length>0){try{noteEntries=(await Notes.LoadNoteAsync(notePickNote)).Where(ChatMessageHelper.IsVisible).ToList();}catch{noteEntries=[];}}}
@@ -857,6 +858,7 @@
         preview=new(a.Name,a.ContentType,Convert.FromBase64String(a.DataBase64));draft=null;
     }
     async Task Output(ProjectFile f){await Refresh();if(preview==null)await View(f);else status=$"{f.Name} is ready in Files.";draftFormat="";draft=null;}
+    Task MediaOutput(ProjectMediaLink link)=>Guard(async()=>{await Refresh();if(preview==null)await ViewLinkedMedia(link);else status=$"{link.Title} is linked from Creations.";draftFormat="";draft=null;});
     Task ViewLegacy(LibraryDocument d)=>Guard(async()=>{if(await Library.LoadBytesAsync(d.Id) is {} b){await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(d.Name,d.ContentType,b);}});
     Task RemoveLegacy(LibraryDocument d)=>Guard(async()=>{if(await JS.InvokeAsync<bool>("confirm",$"Delete {d.Name}?")){await Library.DeleteAsync(d.Id);await ClosePreview();await Refresh();}});
     Task Move(LibraryDocument d,string? id)=>Guard(async()=>{if(id==null||!rows.Any(r=>r.Id==id&&ProjectStore.IsProject(id)))return;var b=await Library.LoadBytesAsync(d.Id)??throw new IOException("Missing file bytes.");await Store.AddFileAsync(id,d.Name,d.ContentType,b,d.ConversationId,key:d.Id.PadLeft(32,'0'));await Library.DeleteAsync(d.Id);Sync.ScheduleProjectSync();await Select(id);tab="Files";});

@@ -12,9 +12,14 @@ public interface IConversationMediaBuffer
         string base64,
         string contentType,
         string? name = null,
-        string? source = null);
+        string? source = null,
+        string? galleryAlbumId = null,
+        string? galleryImageId = null);
 
     bool TryGetImage(string conversationId, string generationId, out BufferedImage? image);
+
+    /// <summary>Attach the Creations album/image id after a tool saves the image.</summary>
+    bool SetImageGalleryLink(string conversationId, string generationId, string albumId, string imageId);
 
     /// <summary>Most recent image for this conversation.</summary>
     bool TryGetLatestImage(string conversationId, out BufferedImage? image);
@@ -45,7 +50,9 @@ public interface IConversationMediaBuffer
         string base64,
         string contentType,
         string? name = null,
-        string? source = null);
+        string? source = null,
+        string? galleryAlbumId = null,
+        string? galleryImageId = null);
 
     bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact);
 
@@ -61,7 +68,9 @@ public sealed record BufferedImage(
     string ContentType,
     string? Name,
     string? Source,
-    DateTime CreatedUtc);
+    DateTime CreatedUtc,
+    string? GalleryAlbumId = null,
+    string? GalleryImageId = null);
 
 public sealed record BufferedImageSummary(
     string GenerationId,
@@ -93,7 +102,9 @@ public sealed record BufferedArtifact(
     string ContentType,
     string? Name,
     string? Source,
-    DateTime CreatedUtc);
+    DateTime CreatedUtc,
+    string? GalleryAlbumId = null,
+    string? GalleryImageId = null);
 
 public sealed record BufferedArtifactSummary(
     string ArtifactId,

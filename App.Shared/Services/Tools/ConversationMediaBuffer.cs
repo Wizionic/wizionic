@@ -22,24 +22,33 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
         string base64,
         string contentType,
         string? name = null,
-        string? source = null) =>
-        _images.Add(conversationId, base64, contentType, name, source);
+        string? source = null,
+        string? galleryAlbumId = null,
+        string? galleryImageId = null) =>
+        _images.Add(conversationId, base64, contentType, name, source, galleryAlbumId, galleryImageId);
 
     public bool TryGetImage(string conversationId, string generationId, out BufferedImage? image)
     {
         image = null;
         if (!_images.TryGet(conversationId, generationId, out var e))
             return false;
-        image = new BufferedImage(e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc);
+        image = new BufferedImage(
+            e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc,
+            e.GalleryAlbumId, e.GalleryImageId);
         return true;
     }
+
+    public bool SetImageGalleryLink(string conversationId, string generationId, string albumId, string imageId) =>
+        _images.SetGalleryLink(conversationId, generationId, albumId, imageId);
 
     public bool TryGetLatestImage(string conversationId, out BufferedImage? image)
     {
         image = null;
         if (!_images.TryGetLatest(conversationId, out var e))
             return false;
-        image = new BufferedImage(e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc);
+        image = new BufferedImage(
+            e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc,
+            e.GalleryAlbumId, e.GalleryImageId);
         return true;
     }
 
@@ -77,15 +86,19 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
         string base64,
         string contentType,
         string? name = null,
-        string? source = null) =>
-        _artifacts.Add(conversationId, base64, contentType, name, source);
+        string? source = null,
+        string? galleryAlbumId = null,
+        string? galleryImageId = null) =>
+        _artifacts.Add(conversationId, base64, contentType, name, source, galleryAlbumId, galleryImageId);
 
     public bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact)
     {
         artifact = null;
         if (!_artifacts.TryGet(conversationId, artifactId, out var e))
             return false;
-        artifact = new BufferedArtifact(e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc);
+        artifact = new BufferedArtifact(
+            e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc,
+            e.GalleryAlbumId, e.GalleryImageId);
         return true;
     }
 
@@ -126,14 +139,18 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
             string ContentType,
             string? Name,
             string? Source,
-            DateTime CreatedUtc);
+            DateTime CreatedUtc,
+            string? GalleryAlbumId = null,
+            string? GalleryImageId = null);
 
         public string Add(
             string conversationId,
             string base64,
             string contentType,
             string? name,
-            string? source)
+            string? source,
+            string? galleryAlbumId = null,
+            string? galleryImageId = null)
         {
             if (string.IsNullOrWhiteSpace(conversationId))
                 conversationId = "_default";
@@ -142,7 +159,7 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
 
             var id = _idPrefix + Guid.NewGuid().ToString("N")[..6];
             var ct = string.IsNullOrWhiteSpace(contentType) ? _defaultContentType : contentType;
-            var entry = new Entry(id, base64, ct, name, source, DateTime.UtcNow);
+            var entry = new Entry(id, base64, ct, name, source, DateTime.UtcNow, galleryAlbumId, galleryImageId);
 
             lock (_gate)
             {
@@ -183,6 +200,33 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
                         entry = item;
                         return true;
                     }
+                }
+            }
+
+            return false;
+        }
+
+        public bool SetGalleryLink(string conversationId, string id, string albumId, string imageId)
+        {
+            if (string.IsNullOrWhiteSpace(conversationId) || string.IsNullOrWhiteSpace(id))
+                return false;
+
+            lock (_gate)
+            {
+                if (!_byConvo.TryGetValue(conversationId, out var list))
+                    return false;
+
+                for (var node = list.First; node is not null; node = node.Next)
+                {
+                    if (!string.Equals(node.Value.Id, id, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    node.Value = node.Value with
+                    {
+                        GalleryAlbumId = albumId,
+                        GalleryImageId = imageId
+                    };
+                    return true;
                 }
             }
 

@@ -51,6 +51,12 @@ public static class GallerySaveHelper
         return t;
     }
 
+    public sealed record GallerySaveResult(
+        bool Ok,
+        string Message,
+        string? AlbumId = null,
+        string? ImageId = null);
+
     public static async Task<(bool Ok, string Message)> SaveImageAsync(
         IGalleryStore gallery,
         IGallerySyncBridge? syncBridge,
@@ -61,11 +67,26 @@ public static class GallerySaveHelper
         string imageName,
         CancellationToken ct = default)
     {
+        var result = await SaveImageWithIdsAsync(
+            gallery, syncBridge, quota, albumQuery, raw, contentType, imageName, ct);
+        return (result.Ok, result.Message);
+    }
+
+    public static async Task<GallerySaveResult> SaveImageWithIdsAsync(
+        IGalleryStore gallery,
+        IGallerySyncBridge? syncBridge,
+        IStorageQuotaService? quota,
+        string albumQuery,
+        byte[] raw,
+        string contentType,
+        string imageName,
+        CancellationToken ct = default)
+    {
         if (raw.Length == 0)
-            return (false, "Empty image.");
+            return new(false, "Empty image.");
 
         if (quota != null && !await quota.CanAcceptBytesAsync(raw.LongLength))
-            return (false, "Not enough storage under the device limit. Raise the limit on the Sync page.");
+            return new(false, "Not enough storage under the device limit. Raise the limit on the Sync page.");
 
         var albums = await gallery.LoadIndexAsync();
         var (albumId, albumTitle, created) = ResolveOrCreateAlbum(albums, albumQuery.Trim());
@@ -90,8 +111,10 @@ public static class GallerySaveHelper
             : raw.LongLength < 1024 * 1024 ? $"{raw.LongLength / 1024.0:0.#} KB"
             : $"{raw.LongLength / (1024.0 * 1024.0):0.#} MB";
 
-        return (true,
+        return new(true,
             $"Saved image \"{imageName}\" ({size}) to album \"{albumTitle}\"" +
-            (created ? " (created)." : "."));
+            (created ? " (created)." : "."),
+            albumId,
+            imageId);
     }
 }

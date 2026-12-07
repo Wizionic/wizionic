@@ -754,17 +754,33 @@ public sealed class ChatCompletionService : IChatCompletionService
                     var alreadySaved = toolTrace.Contains("save_to_gallery", StringComparison.OrdinalIgnoreCase)
                                        && toolTrace.Contains("✅", StringComparison.Ordinal);
                     if (!cancelled && galleryIntent && !alreadySaved
-                        && resultAttachments?.Any(a =>
+                        && resultAttachments is { } autoAtts
+                        && autoAtts.Any(a =>
                             a.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
-                            && !string.IsNullOrWhiteSpace(a.DataBase64)) == true)
+                            && !string.IsNullOrWhiteSpace(a.DataBase64)))
                     {
-                        var autoMsg = await TryAutoSaveGalleryAsync(
-                            lastUserMessage, conversationId, resultAttachments, ct);
-                        if (!string.IsNullOrWhiteSpace(autoMsg))
+                        var auto = await TryAutoSaveGalleryAsync(
+                            lastUserMessage, conversationId, autoAtts, ct);
+
+                        if (auto.Saved is { Ok: true, AlbumId: not null, ImageId: not null } saved
+                            && auto.Image is not null)
+                        {
+                            var index = autoAtts.IndexOf(auto.Image);
+                            if (index >= 0)
+                            {
+                                autoAtts[index] = auto.Image with
+                                {
+                                    GalleryAlbumId = saved.AlbumId,
+                                    GalleryImageId = saved.ImageId
+                                };
+                            }
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(auto.Message))
                         {
                             text = string.IsNullOrWhiteSpace(text) || text == "Generated media:"
-                                ? autoMsg
-                                : text.TrimEnd() + "\n\n" + autoMsg;
+                                ? auto.Message
+                                : text.TrimEnd() + "\n\n" + auto.Message;
                         }
                     }
 
@@ -2404,7 +2420,9 @@ public sealed class ChatCompletionService : IChatCompletionService
                 Name: img.Name ?? "generated-image.png",
                 ContentType: img.ContentType,
                 DataBase64: img.Base64,
-                Size: (long)(img.Base64.Length * 0.75)));
+                Size: (long)(img.Base64.Length * 0.75),
+                GalleryAlbumId: img.GalleryAlbumId,
+                GalleryImageId: img.GalleryImageId));
         }
         return list;
     }
@@ -2448,7 +2466,9 @@ public sealed class ChatCompletionService : IChatCompletionService
                 Name: artifact.Name ?? "artifact",
                 ContentType: artifact.ContentType,
                 DataBase64: artifact.Base64,
-                Size: (long)(artifact.Base64.Length * 0.75)));
+                Size: (long)(artifact.Base64.Length * 0.75),
+                GalleryAlbumId: artifact.GalleryAlbumId,
+                GalleryImageId: artifact.GalleryImageId));
         }
         return list;
     }
@@ -2456,7 +2476,7 @@ public sealed class ChatCompletionService : IChatCompletionService
     /// <summary>
     /// When client tools are off (Omni) or the model skips save_to_gallery, still honor "save to X album".
     /// </summary>
-    private async Task<string?> TryAutoSaveGalleryAsync(
+    private async Task<AutoSaveGalleryResult> TryAutoSaveGalleryAsync(
         string lastUserMessage,
         string? conversationId,
         IReadOnlyList<StoreAttachment> attachments,
@@ -2470,14 +2490,14 @@ public sealed class ChatCompletionService : IChatCompletionService
                 || lastUserMessage.Contains("album", StringComparison.OrdinalIgnoreCase))
                 albumName = "Gallery";
             else
-                return null;
+                return new(null, null, null);
         }
 
         var image = attachments.LastOrDefault(a =>
             a.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
             && !string.IsNullOrWhiteSpace(a.DataBase64));
         if (image == null)
-            return null;
+            return new(null, null, null);
 
         byte[] raw;
         try
@@ -2487,7 +2507,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         catch
         {
             _trace.Record("🖼️ Auto-save failed: invalid image base64");
-            return null;
+            return new(null, null, null);
         }
 
         IServiceScope? ownedScope = null;
@@ -2511,31 +2531,43 @@ public sealed class ChatCompletionService : IChatCompletionService
                 quota = ownedScope.ServiceProvider.GetService<IStorageQuotaService>();
             }
 
-            var (ok, msg) = await GallerySaveHelper.SaveImageAsync(
+            var saved = await GallerySaveHelper.SaveImageWithIdsAsync(
                 gallery, syncBridge, quota, albumName, raw,
                 image.ContentType ?? "image/png",
                 image.Name ?? "generated-image.png",
                 ct);
 
-            if (ok)
+            if (saved is { Ok: true, AlbumId: not null, ImageId: not null })
             {
-                _trace.Record("🖼️ Auto-save: " + msg);
-                return msg;
+                var convoId = string.IsNullOrWhiteSpace(conversationId) ? "_default" : conversationId;
+                if (_mediaBuffer.TryGetLatestImage(convoId, out var latest) && latest is not null)
+                {
+                    _mediaBuffer.SetImageGalleryLink(
+                        convoId, latest.GenerationId, saved.AlbumId, saved.ImageId);
+                }
+
+                _trace.Record("🖼️ Auto-save: " + saved.Message);
+                return new(saved.Message, saved, image);
             }
 
-            _trace.Record("🖼️ Auto-save failed: " + msg);
-            return "Could not auto-save to gallery: " + msg;
+            _trace.Record("🖼️ Auto-save failed: " + saved.Message);
+            return new("Could not auto-save to gallery: " + saved.Message, null, null);
         }
         catch (Exception ex)
         {
             _trace.Record("🖼️ Auto-save error: " + ex.Message);
-            return null;
+            return new(null, null, null);
         }
         finally
         {
             ownedScope?.Dispose();
         }
     }
+
+    private sealed record AutoSaveGalleryResult(
+        string? Message,
+        GallerySaveHelper.GallerySaveResult? Saved,
+        StoreAttachment? Image);
 
     private static string? CoerceToString(object? value)
     {

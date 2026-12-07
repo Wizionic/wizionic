@@ -181,14 +181,9 @@ public sealed class LemonadeVideoToolModule : IToolModule
         var actualDuration = result.Duration ?? duration;
 
         string? poster = null;
-        var artifactId = _media.AddArtifact(
-            convoId,
-            Convert.ToBase64String(bytes),
-            contentType,
-            fileName,
-            "lemonade_generate_video");
-
         string savedNote;
+        string? galleryAlbumId = null;
+        string? galleryImageId = null;
         using var scope = App.Shared.Services.AppEnvironment.IsMaui
             ? _scopeFactory.CreateScope()
             : null;
@@ -222,6 +217,12 @@ public sealed class LemonadeVideoToolModule : IToolModule
                 Duration: actualDuration,
                 ThumbnailBase64: poster), ct);
 
+            if (saved.Success)
+            {
+                galleryAlbumId = saved.AlbumId;
+                galleryImageId = saved.ImageId;
+            }
+
             savedNote = saved.Success
                 ? "Saved to Creations → Videos."
                 : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
@@ -230,6 +231,15 @@ public sealed class LemonadeVideoToolModule : IToolModule
         {
             savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
+
+        var artifactId = _media.AddArtifact(
+            convoId,
+            Convert.ToBase64String(bytes),
+            contentType,
+            fileName,
+            "lemonade_generate_video",
+            galleryAlbumId,
+            galleryImageId);
 
         _trace.Record($"   ✅ Video ready → artifact_id={artifactId}. {savedNote}");
         return $"OK: video generated ({actualDuration:0.#}s). artifact_id={artifactId}. {savedNote} " +

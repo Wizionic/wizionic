@@ -175,14 +175,9 @@ public sealed class Lemonade3DToolModule : IToolModule
             ? "model/gltf-binary"
             : result.ContentType;
 
-        var artifactId = _media.AddArtifact(
-            convoId,
-            Convert.ToBase64String(result.Bytes),
-            contentType,
-            fileName,
-            "lemonade_generate_3d");
-
         string savedNote;
+        string? galleryAlbumId = null;
+        string? galleryImageId = null;
         try
         {
             // WASM uses the app scope so the Gallery sync bridge is the live instance.
@@ -199,6 +194,12 @@ public sealed class Lemonade3DToolModule : IToolModule
                 SourceContentType: source.ContentType,
                 Model: result.Model), ct);
 
+            if (saved.Success)
+            {
+                galleryAlbumId = saved.AlbumId;
+                galleryImageId = saved.ImageId;
+            }
+
             savedNote = saved.Success
                 ? "Saved to Creations → 3D Models."
                 : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
@@ -207,6 +208,15 @@ public sealed class Lemonade3DToolModule : IToolModule
         {
             savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
+
+        var artifactId = _media.AddArtifact(
+            convoId,
+            Convert.ToBase64String(result.Bytes),
+            contentType,
+            fileName,
+            "lemonade_generate_3d",
+            galleryAlbumId,
+            galleryImageId);
 
         _trace.Record($"   ✅ 3D model ready → artifact_id={artifactId}. {savedNote}");
         return $"OK: 3D model generated. artifact_id={artifactId}. {savedNote} " +
