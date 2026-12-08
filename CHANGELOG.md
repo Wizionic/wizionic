@@ -35,6 +35,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Wizionic Search: set `SEARXNG_BASE_URL` (or `SearXNG:BaseUrl`) on the Wizionic host to use a private SearXNG instance. It stays on the server-side Docker network; the app never receives its URL or a key. Enable `json` under `search.formats` in SearXNG's `settings.yml`.
 - Projects: linked notes open in the side preview and can be edited there. Every entry in a whole-notebook link is editable with the basic formatting toolbar; single-entry links show just that entry, and saves sync through Notes.
 - Projects: drag the divider beside the preview to resize it; double-click the divider to reset. The width is remembered for the signed-in user on this device.
+- **Projects opens where you left off**: returning to Projects selects the project and chat you last used. The choice is remembered per user on this device, with the most recently active project chat as a fallback.
+- **Project chat ⋮ menu**: every chat in a project's sidebar has a three-dot menu with **Pin to top**, **Rename**, **Remove from project** (for chats added from the general list), and **Delete chat**. Pinned chats show a pin icon and sort above the rest of that project's chats; pin and rename state sync with chat history.
+- **Dates in project Files**: each file row shows when it was added to the project. Uploaded files and saved outputs show when they were added, and linked notes or Creations media show when they were linked.
 - Notes and Projects now share `NoteEntryEditor` and `NoteEntryContent`, so note rendering, save behavior, and draft recovery stay consistent between the notebook page and the project sidebar.
 - Chat replies now use a colorful Markdown theme that follows the app theme: accent-colored headings, bold text, inline code, links, list markers, themed code blocks, and tinted table headers. Body text stays neutral.
 - Chat code blocks now include a **Copy** button with a copied/failed state; it works on desktop and touch. A language label appears automatically when the fenced block declares one, and that language is syntax-highlighted with the bundled highlight.js build — no language picker.
@@ -59,6 +62,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- Projects no longer reopens the first project in the index like a chat from an earlier day; it remembers the project and chat you actually used last.
 - Lemonade and Ollama settings no longer revert to `localhost` between launches. The desktop warmup now refreshes the saved server URL instead of overwriting it, sign-in adopts setup-wizard settings from the signed-out namespace, and the settings pages load after auth so a background reload cannot display or save stale defaults. A peer’s default localhost URL also no longer replaces a saved LAN URL during settings sync.
 - The Make it 3D dialog now receives the selected image bytes, content type, and filename correctly instead of their variable names, so generated PNG images no longer fail with “image is not a supported format.” Uploaded chat images and gallery tiles can start 3D reconstruction through the same dialog.
 - Voice mode now stops when switching to a model without speech-to-text or text-to-speech; its status clears and any in-flight capture/transcription is canceled instead of falling back to Lemonade's default STT.

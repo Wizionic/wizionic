@@ -151,7 +151,7 @@ public partial class ChatPage
         }
 
         var mime = string.IsNullOrWhiteSpace(att.ContentType) ? "application/octet-stream" : att.ContentType;
-        var link = new ProjectMediaLink(albumId, imageId, att.Name, mime);
+        var link = new ProjectMediaLink(albumId, imageId, att.Name, mime, DateTime.UtcNow.Ticks);
         var linkId = ProjectId + ":m:" + Guid.NewGuid().ToString("N");
         await Projects.SaveAsync(linkId, att.Name, link);
         outputs.Add(new ProjectSource(linkId, att.Name, 0));
@@ -167,7 +167,7 @@ public partial class ChatPage
         try
         {
             var linkId = ProjectId + ":n:" + Guid.NewGuid().ToString("N");
-            await Projects.SaveAsync(linkId, title, new ProjectNoteLink(noteId, entryId, title, ProjectChatId));
+            await Projects.SaveAsync(linkId, title, new ProjectNoteLink(noteId, entryId, title, ProjectChatId, DateTime.UtcNow.Ticks));
             SyncService.ScheduleProjectSync();
             if (messages.Count > 0)
             {

@@ -318,6 +318,20 @@
     white-space: nowrap;
 }
 
+.project-row-date {
+    flex: none;
+    font-size: 0.76rem;
+    color: var(--color-text-muted, #6b7280);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.workspace-row-pin {
+    flex: none;
+    font-size: 0.85em;
+    opacity: 0.85;
+}
+
 .project-search-snippet {
     font-size: 0.78rem;
     color: var(--color-text-muted, #6b7280);
@@ -659,6 +673,10 @@
     }
 
     .project-row-meta {
+        width: 100%;
+    }
+
+    .project-row-date {
         width: 100%;
     }
 
