@@ -1,10 +1,9 @@
-Unsolicited pull requests will be closed.
+## What
 
-This repository is public for inspection and forking, not for community contributions.
-If you want a different product, fork the repo and keep your changes.
+## Why
 
-If I asked you for this change, replace this paragraph with:
+## Testing
+-manually tested by running the build
 
-- What the change does
-- How you tested it
-- Any follow-up risk
+## Screenshots
+<!-- For UI changes; delete if not applicable -->
