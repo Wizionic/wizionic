@@ -5,15 +5,15 @@ title: Projects and files
 
 # Projects and files
 
-Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a name, optionally add a description and files, then select **Create**. Click the project title to edit its details. Older PDFs are under **Unfiled documents**. Drag projects in the left list to reorder them; the order is saved on this device.
+Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a name, optionally add a description and files, then select **Create**. Click the project title to edit its details. Older PDFs are under **Unfiled documents**. Drag projects in the left list to reorder them; the order is saved on this device. When you return to Projects, Wizionic reopens the project and chat you last used.
 
 ## Chats
 
-Each project can hold several chats. Under the project in the left list, the **Chats** row has **＋** for a new chat and a chat icon to **add an existing chat** from your general list. Chats appear as sub-items; selecting one opens it with the project's files and instructions. An added chat keeps its history and sync identity; use its **✕** to return it to the general list without deleting it. The **trash** icon deletes the chat on every synced device and removes it from the project.
+Each project can hold several chats. Under the project in the left list, the **＋** adds a new chat and the chat icon adds an existing chat from your general list. Chats appear as sub-items; selecting one opens it with the project's files and instructions. Each chat has a **⋮** menu on hover or touch: **Pin to top** keeps it above the other chats in the project, and **Rename** changes its title. An added chat keeps its history and sync identity; **Remove from project** returns it to the general list without deleting it. **Delete chat** deletes it on every synced device and removes it from the project.
 
 ## Files and answers
 
-Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), images, video, audio, or 3D models (32 MB per file). Select a filename to preview it beside chat. PDF controls change pages and zoom; video and audio play inline; 3D models open in the orbit viewer; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis.
+Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), images, video, audio, or 3D models (32 MB per file). Each row shows when the item was added to the project: files and saved outputs show when they were added, and linked notes or Creations media show when they were linked. Select a filename to preview it beside chat. PDF controls change pages and zoom; video and audio play inline; 3D models open in the orbit viewer; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis.
 
 Text is indexed automatically on this device, including up to two million characters per file. HTML and Word are indexed by their visible text. Scanned PDFs without a text layer are preview-only. Use the **Search** tab to search files, linked notes, and chats; keyword search works without an embedding model, and configuring a local Help embedding model also enables semantic project search. Source buttons under an answer open the passages supplied to the model, at their original pages. Deleting a file removes it from future retrieval. Existing answers can still contain quotations.
 

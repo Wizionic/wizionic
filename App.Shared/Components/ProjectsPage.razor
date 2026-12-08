@@ -58,13 +58,15 @@
           {
             <div class="conversation-item workspace-child-row @(chat == c.Id && tab == "Chat" ? "active" : null)">
               <div class="row-top">
-                <button type="button" class="title workspace-row-label" @onclick="() => OpenChat(c.Id)"><span>@c.Title</span></button>
-                <div class="menu row-actions contextual-actions">
-                  @if (!ProjectStore.IsChat(c.Id))
+                <button type="button" class="title workspace-row-label" @onclick="() => OpenChat(c.Id)">
+                  @if (c.IsPinned)
                   {
-                    <button type="button" class="menu-button" title="Remove from project" aria-label="Remove @c.Title from project" @onclick="() => UnlinkChat(c.Id)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                    <i class="cf-icon bi bi-pin-angle-fill workspace-row-pin" title="Pinned" aria-hidden="true"></i>
                   }
-                  <button type="button" class="menu-button" title="Delete chat" aria-label="Delete @c.Title" @onclick="() => DeleteChat(c.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                  <span>@c.Title</span>
+                </button>
+                <div class="menu row-actions contextual-actions @(openChatMenuId == c.Id ? "actions-open" : null)" @onclick:stopPropagation @onpointerdown:stopPropagation>
+                  <button type="button" id="project-chat-menu-@c.Id" class="menu-button" title="Chat options" aria-label="Options for @c.Title" aria-expanded="@(openChatMenuId == c.Id ? "true" : "false")" @onclick="() => ToggleChatMenu(c.Id)">⋮</button>
                 </div>
               </div>
             </div>
@@ -222,6 +224,7 @@
                <span class="project-row-icon"><i class="bi @FileIcon(f.Mime)" aria-hidden="true"></i></span>
                <button type="button" class="project-row-title" @onclick="()=>View(f)">@f.Name</button>
                <span class="project-row-meta">@ChatAttachmentClassifier.FormatSize(f.Size) · @Status(f)</span>
+                <time class="project-row-date" datetime="@WhenIso(f.CreatedTicks, FileAddedWhen(f))" title="Added to this project">@WhenLabel(f.CreatedTicks, FileAddedWhen(f))</time>
                <div class="project-row-actions">
                  @if(rename==f.Id){
                    <input class="project-inline-input" aria-label="New filename" maxlength="240" @bind="renameText"/>
@@ -238,7 +241,8 @@
               <article class="project-row">
                 <span class="project-row-icon"><i class="bi @FileIcon(ml.Link.Mime)" aria-hidden="true"></i></span>
                 <button type="button" class="project-row-title" @onclick="()=>ViewLinkedMedia(ml.Link)">@ml.Link.Title</button>
-                <span class="project-row-meta">Linked from Creations · @MediaLabel(ml.Link.Mime)</span>
+                 <span class="project-row-meta">Linked from Creations · @MediaLabel(ml.Link.Mime)</span>
+                <time class="project-row-date" datetime="@WhenIso(ml.Link.CreatedTicks, ml.Row.CreatedUtc)" title="Linked on">@WhenLabel(ml.Link.CreatedTicks, ml.Row.CreatedUtc)</time>
                 <div class="project-row-actions">
                   <button type="button" class="project-icon-btn danger" title="Unlink media" aria-label="Unlink @ml.Link.Title" @onclick="()=>UnlinkMedia(ml.Row)"><i class="bi bi-link-45deg"></i></button>
                 </div>
@@ -249,6 +253,7 @@
                <span class="project-row-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
                <button type="button" class="project-row-title" @onclick="()=>ViewNote(nl.Link)">@nl.Link.Title</button>
                <span class="project-row-meta">@NoteStatus(nl.Link)</span>
+               <time class="project-row-date" datetime="@WhenIso(nl.Link.CreatedTicks, nl.Row.CreatedUtc)" title="Linked on">@WhenLabel(nl.Link.CreatedTicks, nl.Row.CreatedUtc)</time>
                <div class="project-row-actions">
                  <button type="button" class="project-icon-btn danger" title="Unlink note" aria-label="Unlink @nl.Link.Title" @onclick="()=>UnlinkNote(nl.Row)"><i class="bi bi-link-45deg"></i></button>
                </div>
@@ -506,6 +511,59 @@
   </div>
  </main>
 </div>
+@if (openChatMenuId != null)
+{
+  var menuChat = chats.FirstOrDefault(c => c.Id == openChatMenuId);
+  var menuChatId = menuChat?.Id;
+  <div class="menu-popup" style="@chatMenuStyle" @onclick:stopPropagation>
+    @if (menuChat != null && _savedChatIds.Contains(menuChat.Id))
+    {
+      <div @onclick="ToggleChatPinned">
+        <button type="button" class="menu-button"><i class="bi @(menuChat.IsPinned ? "bi-pin-angle-fill" : "bi-pin-angle")"></i></button>
+        @(menuChat.IsPinned ? "Unpin from top" : "Pin to top")
+      </div>
+    }
+    <div @onclick="OpenChatRenameDialog">
+      <button type="button" class="menu-button"><i class="cf-icon bi bi-pencil-square"></i></button>
+      Rename
+    </div>
+    @if (menuChatId != null && !ProjectStore.IsChat(menuChatId))
+    {
+      <div @onclick="() => UnlinkChat(menuChatId)">
+        <button type="button" class="menu-button"><i class="bi bi-x-lg"></i></button>
+        Remove from project
+      </div>
+    }
+    @if (menuChatId != null)
+    {
+      <div @onclick="() => DeleteChat(menuChatId)">
+        <button type="button" class="menu-button"><i class="cf-icon bi bi-trash3-fill"></i></button>
+        Delete chat
+      </div>
+    }
+  </div>
+  <div class="menu-overlay" @onclick="CloseChatMenu"></div>
+}
+@if (chatRenameId != null)
+{
+  <div class="newnote-overlay" @onclick="CancelChatRename">
+    <div class="newnote-modal" @onclick:stopPropagation>
+      <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Rename Chat</h4>
+      <input type="text"
+             aria-label="Chat title"
+             @bind="chatRenameTitle"
+             @bind:event="oninput"
+             maxlength="120"
+             placeholder="Chat name…"
+             class="newnote-input"
+             @onkeydown="ChatRenameKeyHandler" />
+      <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="CancelChatRename">Cancel</button>
+        <button type="button" class="newnote-btn newnote-btn-primary" @onclick="ConfirmChatRename" disabled="@(string.IsNullOrWhiteSpace(chatRenameTitle))">Save</button>
+      </div>
+    </div>
+  </div>
+}
 @* WebKit rejects the attribute @oncancel:preventDefault writes (Invalid qualified name). *@
 <dialog @ref="dialog" class="project-dialog" aria-label="Project details">
     <form @onsubmit="SubmitDetails" @onsubmit:preventDefault>
@@ -605,6 +663,9 @@
     List<string> _projectOrder=[];
     string? _dragProjectId, _dragOverProjectId;
     DotNetObjectReference<ProjectsPage>? _reorderDotNetRef;
+    string? openChatMenuId, chatRenameId;
+    string chatMenuStyle="", chatRenameTitle="";
+    HashSet<string> _savedChatIds=new(StringComparer.OrdinalIgnoreCase);
     readonly CancellationTokenSource lifetime=new(); readonly HashSet<string> indexing=[];readonly Dictionary<string,string> searchStatus=[];
     string? loadedWorkspace;
     protected override async Task OnInitializedAsync()
@@ -626,7 +687,7 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;await ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;openChatMenuId=null;chatMenuStyle="";chatRenameId=null;chatRenameTitle="";_savedChatIds.Clear();await ClosePreview();
         if(owner==null)return;
         await LoadProjectOrderAsync();
         try
@@ -636,7 +697,11 @@
             await SkillLogs.LoadAsync();
             skillOptions = SkillStore.List().Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             await Refresh();
-            if(owner==loadedWorkspace)await Select(rows.FirstOrDefault(d=>ProjectStore.IsProject(d.Id)&&!ProjectStore.Deleted(d))?.Id);
+            if(owner!=loadedWorkspace)return;
+            var restored=await LoadActiveSelectionAsync();
+            if(restored==null || !GetOrderedProjects().Any(p=>p.Id==restored.Project))
+                restored=await LatestProjectSelectionAsync();
+            await Select(restored?.Project,restored?.Chat);
         }
         catch(Exception ex){if(owner==loadedWorkspace){loadedWorkspace=null;status="Could not load projects: "+ex.Message;}}
     }
@@ -675,6 +740,64 @@
     {
         try { await JS.InvokeVoidAsync("localStorage.setItem", ProjectOrderStorageKey, JsonSerializer.Serialize(_projectOrder)); }
         catch { /* localStorage may be unavailable */ }
+    }
+
+    private sealed record ActiveSelection(string Project, string? Chat);
+    private sealed class PopupPosition { public double top { get; set; } public double left { get; set; } }
+
+    private string ActiveSelectionStorageKey =>
+        StorageNamespace.PrefixedKey(Auth, "app-projects-active");
+
+    private async Task<ActiveSelection?> LoadActiveSelectionAsync()
+    {
+        try
+        {
+            var json=await JS.InvokeAsync<string?>("localStorage.getItem", ActiveSelectionStorageKey);
+            return string.IsNullOrWhiteSpace(json)
+                ? null
+                : JsonSerializer.Deserialize<ActiveSelection>(json);
+        }
+        catch { return null; }
+    }
+
+    private async Task SaveActiveSelectionAsync(string projectId, string? chatId)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", ActiveSelectionStorageKey,
+                JsonSerializer.Serialize(new ActiveSelection(projectId, chatId)));
+        }
+        catch { /* localStorage may be unavailable */ }
+    }
+
+    /// <summary>Most recently updated chat that belongs to a project, used when no saved selection exists.</summary>
+    private async Task<ActiveSelection?> LatestProjectSelectionAsync()
+    {
+        var projectIds=GetOrderedProjects().Select(p=>p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if(projectIds.Count==0)return null;
+
+        var linked=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach(var row in rows.Where(r=>r.Id.Contains(":c:") && !ProjectStore.Deleted(r)))
+            {
+                var owner=ProjectStore.OwningProject(row.Id);
+                if(owner==null || !projectIds.Contains(owner))continue;
+                if(await Store.ReadAsync<ProjectChatLink>(row.Id) is {} l && !string.IsNullOrEmpty(l.ChatId))
+                    linked[l.ChatId]=owner;
+            }
+        }
+        catch { /* linked chats are optional for restore */ }
+
+        List<LocalConvo> all;
+        try { all=await Conversations.LoadIndexAsync(); } catch { return null; }
+        foreach(var c in all.OrderByDescending(c=>c.LastUpdated))
+        {
+            var owner=ProjectStore.ProjectFromChat(c.Id);
+            if(owner is null)linked.TryGetValue(c.Id,out owner);
+            if(owner!=null && projectIds.Contains(owner))return new(owner,c.Id);
+        }
+        return null;
     }
 
     private async Task OnProjectPointerDown(PointerEventArgs e, string projectId)
@@ -770,10 +893,16 @@
     bool Complete(ProjectFile f)=>rows.Count(d=>d.Id.StartsWith(f.Id+":") && !ProjectStore.IsCache(d.Id) && !ProjectStore.Deleted(d))==f.Parts;
     string Status(ProjectFile f){var parts=rows.Count(r=>r.Id.StartsWith(f.Id+":")&&!ProjectStore.IsCache(r.Id)&&!ProjectStore.Deleted(r));return parts==0?"Waiting for device":parts<f.Parts?$"Transferring · {parts}/{f.Parts} parts":searchStatus.GetValueOrDefault(f.Id,"Available · Indexing…");}
     async Task Index(ProjectFile f){try{var index=await Retrieval.IndexAsync(f,lifetime.Token);searchStatus[f.Id]=index?.Passages.Count>0?"Searchable":f.Mime=="application/pdf"?"Preview only · No searchable text":"Preview only";}catch(OperationCanceledException){}catch(Exception ex){searchStatus[f.Id]="Index unavailable: "+ex.Message;}finally{indexing.Remove(f.Id);if(!lifetime.IsCancellationRequested)await InvokeAsync(StateHasChanged);}}
-    async Task RefreshChats(){var id=project;if(id==null){chats=[];return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;chats=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).ToList();}
-    async Task Select(string? id)
+    async Task RefreshChats(){var id=project;if(id==null){chats=[];_savedChatIds.Clear();return;}var all=await Conversations.LoadIndexAsync();var linked=await Store.LinkedChatIdsAsync(id);if(id!=project)return;
+        _savedChatIds=all.Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id))||linked.Contains(c.Id)).Select(c=>c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        chats=all.Where(c=>_savedChatIds.Contains(c.Id))
+            .OrderBy(c=>c.IsPinned?0:1)
+            .ThenByDescending(c=>c.IsPinned?c.PinnedChangedTicks:0)
+            .ThenByDescending(c=>c.LastUpdated)
+            .ToList();}
+    async Task Select(string? id, string? preferredChat=null)
     {
-        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;
+        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;CloseChatMenu();CancelChatRename();
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -781,19 +910,71 @@
             if(project!=id)return;
             if(current==null){project=null;status="That project record is missing. It may still be syncing.";await Refresh();return;}
             info=current;projectName=info.Name??"";instructions=info.Instructions??"";
-            var chatId=chats.FirstOrDefault()?.Id;
+            var chatId=preferredChat is {} wanted && chats.Any(c=>c.Id==wanted)
+                ? wanted
+                : chats.FirstOrDefault()?.Id;
             if(string.IsNullOrEmpty(chatId)) chatId=ProjectStore.ChatPrefix(id)+Guid.NewGuid().ToString("N");
             OpenChat(chatId);
         }
         await Refresh();
     }
-    void OpenChat(string id){chat=id;tab="Chat";draftFormat="";draft=null;}
+    void OpenChat(string id){chat=id;tab="Chat";draftFormat="";draft=null;openChatMenuId=null;chatMenuStyle="";if(project!=null)_=SaveActiveSelectionAsync(project,id);}
+    void ToggleChatMenu(string chatId){if(openChatMenuId==chatId){CloseChatMenu();return;}openChatMenuId=chatId;_=PositionChatMenuAsync(chatId);}
+    async Task PositionChatMenuAsync(string chatId)
+    {
+        try
+        {
+            var pos=await JS.InvokeAsync<PopupPosition>("getMenuPopupPosition",$"project-chat-menu-{chatId}");
+            if(openChatMenuId!=chatId)return;
+            chatMenuStyle=$"position: fixed; top: {pos.top}px; left: {pos.left}px; z-index: 10000;";
+        }
+        catch { chatMenuStyle="position: fixed; top: 120px; left: 260px; z-index: 10000;"; }
+        await InvokeAsync(StateHasChanged);
+    }
+    void CloseChatMenu(){openChatMenuId=null;chatMenuStyle="";}
+    Task ToggleChatPinned()=>Guard(async()=>{
+        var id=openChatMenuId;var convo=chats.FirstOrDefault(c=>c.Id==id);if(convo==null)return;
+        CloseChatMenu();
+        await Conversations.SetConversationPinnedAsync(convo.Id,!convo.IsPinned);
+        Sync.ScheduleAutoSyncConvoAfterLocalSave(convo.Id,convo.Title);
+        await RefreshChats();
+    });
+    void OpenChatRenameDialog()
+    {
+        var id=openChatMenuId;if(id==null)return;
+        var convo=chats.FirstOrDefault(c=>c.Id==id);
+        CloseChatMenu();
+        chatRenameId=id;chatRenameTitle=convo?.Title??"";
+    }
+    void CancelChatRename(){chatRenameId=null;chatRenameTitle="";}
+    Task ConfirmChatRename()=>Guard(async()=>
+    {
+        if(chatRenameId is null||string.IsNullOrWhiteSpace(chatRenameTitle))return;
+        var id=chatRenameId;var title=chatRenameTitle.Trim();
+        CancelChatRename();
+        await Conversations.SetConversationTitleAsync(id,title);
+        Sync.ScheduleAutoSyncConvoAfterLocalSave(id,title);
+        await RefreshChats();
+        await InvokeAsync(StateHasChanged);
+    });
+    async Task ChatRenameKeyHandler(KeyboardEventArgs e)
+    {
+        if(e.Key=="Enter"&&!string.IsNullOrWhiteSpace(chatRenameTitle))await ConfirmChatRename();
+        else if(e.Key=="Escape")CancelChatRename();
+    }
+    DateTime FileAddedWhen(ProjectFile f)=>rows.FirstOrDefault(r=>r.Id==f.Id)?.CreatedUtc??DateTime.UtcNow;
+    static DateTime WhenLocalDateTime(long ticks, DateTime fallback)=>
+        ticks>0&&ticks<=DateTime.MaxValue.Ticks ? new DateTime(ticks,DateTimeKind.Utc).ToLocalTime()
+        : fallback.Kind==DateTimeKind.Utc ? fallback.ToLocalTime() : fallback;
+    static string WhenLabel(long ticks, DateTime fallback)=>WhenLocalDateTime(ticks,fallback).ToString("g");
+    static string WhenIso(long ticks, DateTime fallback)=>WhenLocalDateTime(ticks,fallback).ToString("o");
     void NewChat(){if(project==null)return;var id=ProjectStore.ChatPrefix(project)+Guid.NewGuid().ToString("N");if(!chats.Any(c=>c.Id==id))chats.Insert(0,new LocalConvo(id,"New chat",DateTime.UtcNow));showChatPicker=false;OpenChat(id);}
     async Task NewChatIn(string id){if(project!=id)await Select(id);NewChat();}
     async Task ToggleChatPicker(){showChatPicker=!showChatPicker;if(!showChatPicker)return;var all=await Conversations.LoadIndexAsync();var linked=await Store.AllLinkedChatIdsAsync();availableChats=all.Where(c=>!ProjectStore.IsChat(c.Id)&&!linked.Contains(c.Id)).OrderByDescending(c=>c.LastUpdated).Take(30).ToList();}
     Task AddExistingChat(string chatId)=>Guard(async()=>{if(project==null)return;if((await Store.LinkedChatIdsAsync(project)).Contains(chatId)){status="That chat is already in this project.";return;}var linkId=project+":c:"+Guid.NewGuid().ToString("N");await Store.SaveAsync(linkId,"Linked chat",new ProjectChatLink(chatId));Sync.ScheduleProjectSync();showChatPicker=false;await RefreshChats();OpenChat(chatId);});
-    Task UnlinkChat(string chatId)=>Guard(async()=>{if(project==null)return;foreach(var row in (await Store.IndexAsync()).Where(r=>r.Id.StartsWith(project+":c:")&&!ProjectStore.Deleted(r))){var l=await Store.ReadAsync<ProjectChatLink>(row.Id);if(l?.ChatId==chatId){await Store.DeleteAsync(row.Id);break;}}Sync.ScheduleProjectSync();await RefreshChats();if(chat==chatId)NewChat();});
+    Task UnlinkChat(string chatId)=>Guard(async()=>{CloseChatMenu();if(project==null)return;foreach(var row in (await Store.IndexAsync()).Where(r=>r.Id.StartsWith(project+":c:")&&!ProjectStore.Deleted(r))){var l=await Store.ReadAsync<ProjectChatLink>(row.Id);if(l?.ChatId==chatId){await Store.DeleteAsync(row.Id);break;}}Sync.ScheduleProjectSync();await RefreshChats();if(chat==chatId)NewChat();});
     Task DeleteChat(string chatId)=>Guard(async()=>{
+        CloseChatMenu();
         var title=chats.FirstOrDefault(c=>c.Id==chatId)?.Title??"this chat";
         if(!await JS.InvokeAsync<bool>("confirm",$"Delete {title} on all synced devices?"))return;
         var when=await Conversations.DeleteConversationAsync(chatId);

@@ -3,11 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace App.Core.Storage;
 
-public record ProjectFile(string Id, string Name, string Mime, int Size, int Parts, string? ConversationId, string? MessageId);
+public record ProjectFile(string Id, string Name, string Mime, int Size, int Parts, string? ConversationId, string? MessageId, long CreatedTicks = 0);
 public record ProjectInfo(string Name, string Instructions, string? Description = null);
 public record ProjectWorkflow(string Id, string Name, string Yaml, string? DeviceId);
-public record ProjectNoteLink(string NoteId, string? EntryId, string Title, string? ChatId = null);
-public record ProjectMediaLink(string AlbumId, string ImageId, string Title, string Mime);
+public record ProjectNoteLink(string NoteId, string? EntryId, string Title, string? ChatId = null, long CreatedTicks = 0);
+public record ProjectMediaLink(string AlbumId, string ImageId, string Title, string Mime, long CreatedTicks = 0);
 public record ProjectChatLink(string ChatId);
 public record ProjectSkillLink(string SkillId, string Name);
 public record ProjectBlock(string Id, string Name, string Version, byte[] Bytes);
@@ -25,6 +25,9 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
     public static string ChatPrefix(string project) => "project-chat:" + project[5..] + ":";
     public static string? ProjectFromChat(string chatId) =>
         IsChat(chatId) ? "proj:" + chatId["project-chat:".Length..].Split(':')[0] : null;
+    /// <summary>Project id encoded in any project record id (<c>proj:&lt;id&gt;[:type:&lt;id&gt;]</c>).</summary>
+    public static string? OwningProject(string recordId) =>
+        recordId.StartsWith("proj:", StringComparison.Ordinal) && recordId.Length >= 37 ? recordId[..37] : null;
 
     /// <summary>Ids of existing (non-project) chats linked into a project.</summary>
     public async Task<List<string>> LinkedChatIdsAsync(string project)
@@ -91,7 +94,7 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
         if (data.Length is 0 or > MaxSize) throw new IOException("Choose a nonempty file of 32 MB or less.");
         if (!await quota.CanAcceptBytesAsync(data.Length)) throw new IOException("Device storage quota exceeded.");
         var id = project + ":f:" + (key ?? Guid.NewGuid().ToString("N"));
-        var file = new ProjectFile(id, name, mime, data.Length, (data.Length + PartSize - 1) / PartSize, chat, message);
+        var file = new ProjectFile(id, name, mime, data.Length, (data.Length + PartSize - 1) / PartSize, chat, message, DateTime.UtcNow.Ticks);
         try
         {
             await SaveAsync(id, name, file);

@@ -530,13 +530,14 @@ public sealed class NotesToolModule : IToolModule
             var sync = scope.ServiceProvider.GetService<App.Core.Sync.ISyncService>();
             // Reuse an existing link for this note in the project instead of duplicating.
             string? linkId = null;
+            long createdTicks = 0;
             foreach (var row in (await store.IndexAsync()).Where(r => r.Id.StartsWith(project + ":n:") && !ProjectStore.Deleted(r)))
             {
                 var l = await store.ReadAsync<ProjectNoteLink>(row.Id);
-                if (l?.NoteId == noteId) { linkId = row.Id; break; }
+                if (l?.NoteId == noteId) { linkId = row.Id; createdTicks = l.CreatedTicks; break; }
             }
             linkId ??= project + ":n:" + Guid.NewGuid().ToString("N");
-            await store.SaveAsync(linkId, title, new ProjectNoteLink(noteId, entryId, title, convo));
+            await store.SaveAsync(linkId, title, new ProjectNoteLink(noteId, entryId, title, convo, createdTicks > 0 ? createdTicks : DateTime.UtcNow.Ticks));
             sync?.ScheduleProjectSync();
         }
         catch { /* linking is best-effort; the note itself is already saved */ }
