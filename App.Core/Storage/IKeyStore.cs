@@ -11,6 +11,13 @@ public interface IKeyStore
     Task LoadAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// True after a successful load and false while a load/reset is in progress.
+    /// Callers that derive UI (such as the chat model picker) must wait for a complete
+    /// snapshot; a mid-load catalog has no profiles yet and must not trigger a fallback.
+    /// </summary>
+    bool IsLoaded => true;
+
+    /// <summary>
     /// Loads only when the implementation has no cached state. Background tickers use this
     /// instead of <see cref="LoadAsync"/> so an idle app does not re-read settings on a timer.
     /// </summary>

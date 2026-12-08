@@ -198,6 +198,7 @@ Capabilities live on the model, independent of how a profile selects it:
 - Resolution order for palette/mic/Speak/Read aloud/3D/audio: **profile slot → selected chat model capability (image/edit) → best installed Lemonade model → off**.
 - `ModelProfile.Model3DId`, `MusicModelId`, `SfxModelId`, and `VideoModelId` pin Lemonade media models for the profile. The native image tools resolve the profile Image/Edit slots first, so the composer and chat use the same model.
 - Profiles remain useful for pinning a stack across providers; they are no longer the only place a modality can exist.
+- **Selection integrity:** `IKeyStore.IsLoaded` gates model-list rebuilds. While a settings/key-store reload is in flight, the chat picker keeps its previous list instead of resolving against empty profiles. A last-resort model is provisional (`ChatPage._autoSelectedModel`), is re-resolved when profiles/catalog return, and is never written to `LastSelectedModel`.
 
 **Key files:** `LemonadeModelSettings.cs`, `CloudProviderConfig.cs`, `ChatModelInfo.cs`, `LemonadeModelCatalogResolver.cs`, `CloudModelCatalogResolver.cs`, `ChatModelCatalogService.cs`, `ChatPage.razor`, `SettingsPage.razor`, `ChatCompletionService.cs`
 
@@ -1045,7 +1046,7 @@ Color themes are shared across WASM and MAUI via `ThemeService` + `ThemeBootstra
 
 **Auto-hide nav** (all shells): `autoHide` nav pref (right-click the nav bar, or Settings → Appearance). `navLayoutInterop.js` slides the bar off-screen, reclaims its space via `--app-nav-height`/`--app-nav-width`, and reveals it as an overlay on edge hover, keyboard focus, or a touch handle pill.
 
-**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), auto-collapses the workspace sidebar below 960px before the center column is squeezed, and `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
+**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), and hides the workspace sidebar once the content beside it would drop below ~520px (sidebar width + 520; ~770px with the default sidebar). The automatic hide is transient and never replaces the saved expanded/collapsed choice; widening restores that choice. `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
 
 **Project content width:** `ProjectsPage.razor.css` centers the Chat toolbar and every project tab section at 840px (`--project-content-max`) so Files, Skills, Workflows, Search, and Instructions do not stretch across an ultra-wide window. `ProjectStore` remains device/sync-agnostic for sidebar order, which is stored in per-user `localStorage`; Creations album order uses `IGalleryStore.ReorderAlbumsAsync`.
 

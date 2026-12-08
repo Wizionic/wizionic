@@ -47,6 +47,7 @@ public class WasmKeyStore : IKeyStore
     private readonly IAuthService _auth;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private bool _loaded;
     private string? _loadedPrefix;
 
     private List<CloudProviderConfig> _cloudProviders = new();
@@ -122,6 +123,7 @@ public class WasmKeyStore : IKeyStore
 
     private async Task LoadCoreAsync(CancellationToken ct)
     {
+        _loaded = false;
         ResetInMemoryState();
 
         var cloudJson = await GetItemAsync(CloudProvidersKey, ct);
@@ -303,7 +305,10 @@ public class WasmKeyStore : IKeyStore
 
         await MigrateAssistantNameFromHomeAssistantAsync(ct);
         _loadedPrefix = StorageNamespace.GetPrefix(_auth);
+        _loaded = true;
     }
+
+    public bool IsLoaded => _loaded;
 
     private void ResetInMemoryState()
     {

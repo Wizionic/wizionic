@@ -47,7 +47,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Changed
 
 - Main toolbar icons no longer show a border at rest or on hover; the active icon uses a soft border only. Tooltips now read **Tools, Skills, and Workflows** and **Media and Creations**, and the Projects icon is a closed folder.
-- Workspace sidebars on Notes, Chat, Projects, Creations, and Calendar collapse automatically before the centered content column is squeezed on narrower windows.
+- Workspace sidebars on Notes, Chat, Projects, Creations, and Calendar hide automatically once the window is narrow enough to squeeze the content (sidebar width + ~520px, about 770px with the default sidebar). This automatic hide is temporary: it does not replace the saved expanded/collapsed choice, and widening restores that choice.
 - Project tab content is centered at a comfortable maximum width: the Draft row and chat actions, Files, Skills, Workflows, Search, and Instructions no longer stretch edge to edge on wide screens.
 - Lemonade Omni models and profiles now state that Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled because Omni runs its own server-side tools.
 - The per-model **Vision proxy** checkbox was removed from Lemonade and Ollama. Vision proxy is now only the profile **Vision** slot under **Settings → Model profiles**. Existing profile values are unchanged.
@@ -62,6 +62,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- Project chats no longer occasionally switch to the first Ollama model (`gemma3:1b`). The model picker waits for the key store to finish loading, a last-resort model is treated as provisional and re-resolved when profiles return, and that fallback is never saved as your next default.
+- Workspace sidebars no longer open collapsed on desktop or forget that you expanded them. The narrow-window auto-hide is no longer saved as a preference, the saved value is reset once to expanded, and opening a project chat no longer re-initializes the sidebar. Shrinking the window still hides the sidebar and gives the main content the full width.
 - Projects no longer reopens the first project in the index like a chat from an earlier day; it remembers the project and chat you actually used last.
 - Lemonade and Ollama settings no longer revert to `localhost` between launches. The desktop warmup now refreshes the saved server URL instead of overwriting it, sign-in adopts setup-wizard settings from the signed-out namespace, and the settings pages load after auth so a background reload cannot display or save stale defaults. A peer’s default localhost URL also no longer replaces a saved LAN URL during settings sync.
 - The Make it 3D dialog now receives the selected image bytes, content type, and filename correctly instead of their variable names, so generated PNG images no longer fail with “image is not a supported format.” Uploaded chat images and gallery tiles can start 3D reconstruction through the same dialog.

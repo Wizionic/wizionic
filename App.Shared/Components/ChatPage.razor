@@ -51,7 +51,10 @@
 @inject ISkillStore SkillStore
 @inject IChatPanelState ChatPanel
 
-<WasmSidebarSync />
+@if (ProjectId == null)
+{
+    <WasmSidebarSync />
+}
 
 <div class="page workspace-page chat-page @(ProjectId != null || SidebarState.IsCollapsed || (AppEnvironment.IsMaui && !ChatPanel.IsOpen) ? "sidebar-collapsed" : "") @(ProjectId == null && AppEnvironment.IsMaui && !ChatPanel.IsOpen ? "chat-panel-closed" : "")" style="@(ProjectId!=null ? "height:100%;min-height:0" : null)">
     <!-- Sidebar -->
@@ -1188,6 +1191,8 @@
 @code {
     string currentUser = "LocalUser";
     string selectedModel = ""; // will be set to a valid model from the current list in OnInitializedAsync
+    /// <summary>Provisional fallback chosen only because the catalog/profile list was incomplete. Never persisted.</summary>
+    string? _autoSelectedModel;
     bool isTyping = false;
     bool isSending = false;
     const string ThinkingLabel = "Wizionic is thinking…";
@@ -2029,6 +2034,7 @@
         if (edit != null)
         {
             selectedModel = edit.Id;
+            _autoSelectedModel = null;
             _ = KeyStore.SetLastSelectedModelAsync(selectedModel);
             ApplyImageParamsFromModel(selectedModel);
             _ = StopSpeechIfUnavailableAsync();
@@ -2078,6 +2084,11 @@
 
     private void ReloadModelListFromCatalog(bool preferRemote)
     {
+        // A key-store reload clears profiles before re-reading them. Rebuilding the picker
+        // from that partial snapshot drops the user's profile and invites a wrong fallback.
+        if (!KeyStore.IsLoaded)
+            return;
+
         if (preferRemote && !string.IsNullOrEmpty(SyncService.AiServerDeviceId) && SyncService.RemoteModels.Any())
             modelList = ChatModelMapper.ToChatModelInfoList(SyncService.RemoteModels);
         else
@@ -2104,13 +2115,22 @@
 
     private void EnsureValidModelSelection()
     {
+        // Never resolve while settings are mid-reload: profiles and the saved selection
+        // are empty until LoadAsync finishes and raises Changed.
+        if (!KeyStore.IsLoaded)
+            return;
+
         if (!modelList.Any())
         {
             selectedModel = "";
+            _autoSelectedModel = null;
             return;
         }
 
-        if (IsModelInList(selectedModel))
+        // A provisional fallback is re-evaluated on every refresh; a real selection is kept.
+        if (!string.IsNullOrEmpty(selectedModel)
+            && selectedModel != _autoSelectedModel
+            && IsModelInList(selectedModel))
             return;
 
         var activeProfilePicker = !string.IsNullOrWhiteSpace(KeyStore.ActiveModelProfileId)
@@ -2118,25 +2138,44 @@
             : null;
         if (IsModelInList(activeProfilePicker))
         {
-            selectedModel = activeProfilePicker!;
+            SetModelSelection(activeProfilePicker!, provisional: false);
             return;
         }
 
         var savedModel = KeyStore.LastSelectedModel;
         if (IsModelInList(savedModel))
         {
-            selectedModel = savedModel;
+            SetModelSelection(savedModel, provisional: false);
             return;
         }
 
         var configuredDefault = ModelCatalog.GetConfiguredDefaultModelId(modelList);
         if (!string.IsNullOrEmpty(configuredDefault))
         {
-            selectedModel = configuredDefault;
+            SetModelSelection(configuredDefault, provisional: false);
             return;
         }
 
-        selectedModel = modelList.First().Id;
+        // Last resort: prefer a profile or Lemonade chat model before the first Ollama entry.
+        var fallback = modelList.FirstOrDefault(m => m.ProviderName == "Profiles")?.Id
+                       ?? modelList.FirstOrDefault(m => m.IsLemonadeBackend && m.SupportsChat)?.Id
+                       ?? modelList.First().Id;
+        Console.WriteLine($"[Chat] No saved model/profile available; provisional fallback {fallback}.");
+        SetModelSelection(fallback, provisional: true);
+    }
+
+    private void SetModelSelection(string modelId, bool provisional)
+    {
+        selectedModel = modelId;
+        _autoSelectedModel = provisional ? modelId : null;
+    }
+
+    /// <summary>Saving is user intent; a provisional fallback must never become the next default.</summary>
+    private async Task PersistSelectedModelAsync()
+    {
+        if (string.IsNullOrEmpty(selectedModel) || selectedModel == _autoSelectedModel)
+            return;
+        await KeyStore.SetLastSelectedModelAsync(selectedModel);
     }
 
     private bool IsModelInList(string? modelId) =>
@@ -2147,6 +2186,7 @@
         if (string.IsNullOrEmpty(selectedModel))
             return;
 
+        _autoSelectedModel = null; // explicit choice
         if (ModelProfileId.TryParsePicker(selectedModel, out var profileId))
             await KeyStore.SetActiveModelProfileIdAsync(profileId);
         await KeyStore.SetLastSelectedModelAsync(selectedModel);
@@ -3627,7 +3667,7 @@
         RequestScrollToBottom();
         StateHasChanged();
 
-        await KeyStore.SetLastSelectedModelAsync(selectedModel);
+        await PersistSelectedModelAsync();
 
         var accumulated = "";
         var lastUiUpdate = DateTime.MinValue;
@@ -3809,7 +3849,7 @@
         RequestScrollToBottom();
         StateHasChanged();
 
-        await KeyStore.SetLastSelectedModelAsync(selectedModel);
+        await PersistSelectedModelAsync();
 
         string? resultB64;
         string? resultModel;
