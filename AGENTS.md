@@ -38,9 +38,54 @@ Full write-up: [`ARCHITECTURE.md`](ARCHITECTURE.md) (repo root; not a public sit
 
 ## Git (review before remote)
 
-- Commit locally when a change is complete if that helps the user review history.
-- **Do not `git push`, create a GitHub PR, or force-update a remote branch unless the user explicitly says to push or that the work is ready.**
-- Leave the working tree in place so the user can inspect and make small edits in Visual Studio / VS Code first.
+### During work — do not publish
+- Commit locally only if the user asks. The default is to leave changes
+  unstaged in the working tree so the user can review the diff and make small
+  edits in Visual Studio / VS Code.
+- **Never** `git push`, create a GitHub PR, or force-update a remote branch
+  on your own initiative.
+- Do not commit-and-push after each change or each successful build. Batching
+  is the point; the user reviews once and publishes once.
+
+### Publishing — only on explicit request
+Trigger: the user says something like "looks good, make a PR", "open a PR",
+or "this is ready to push".
+
+On that request, in order:
+1. `git status` and `git diff` — confirm exactly what is being published and
+   flag anything that looks unintentional (stray debug logs, `.env`, build
+   artifacts, unrelated edits).
+2. Stage and commit. Group into logical commits if the change has clearly
+   separate parts; otherwise one commit is fine.
+   - Subject: imperative mood, under ~70 characters, lead with the verb
+     (`Add`, `Fix`, `Update`, `Remove`). Plain English — no `feat:`/`fix:`
+     prefixes in this repo.
+   - Body: brief bullet points covering *what* changed and *why*.
+3. Push the branch to `origin`.
+4. Open the PR with `gh pr create`.
+
+### PR content — required, never blank
+- Fill `.github/pull_request_template.md` every time.
+- **Title**: one line, imperative, specific, under ~70 characters. It becomes
+  the squash commit subject on `main`, so treat it as permanent history.
+- **What**: derived from the diff and commits. Use area headings when the
+  change touches several parts of the app; long bullet walls are unreadable.
+- **Why**: derived from the approved plan / conversation, *not* guessed from
+  the diff. This is the part a diff cannot tell you. If the motivation is
+  genuinely unclear, write "Why: author to confirm" rather than inventing it.
+- **Testing**: state what was actually run. Never claim a test or manual check
+  that was not performed. Leave blank if unknown.
+- If the PR intentionally bundles unrelated changes, say so in **What** and
+  explain it in **Why**, rather than presenting it as one coherent change.
+
+### Merging — user's job
+- Do **not** squash-merge, merge, or close the PR. The user reviews and
+  squash-merges in the GitHub UI.
+- Do **not** amend, rebase, or force-push a branch that has an open PR unless
+  the user explicitly asks for that specific operation.
+- After the PR is created, report the URL and stop. Delete the local branch
+  only if the user asks.
+
 
 ## UI
 
