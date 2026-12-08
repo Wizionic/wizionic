@@ -565,13 +565,13 @@
                             }
                         </div>
 
-                        <select @bind="selectedModel" @bind:after="OnSelectedModelChanged" class="model-selector">
+                        <select @key="_modelPickerVersion" @bind="selectedModel" @bind:after="OnSelectedModelChanged" class="model-selector">
                             @if (modelList.Any(m => m.ProviderName == "Profiles"))
                             {
                                 <optgroup label="Profiles">
                                     @foreach (var m in modelList.Where(x => x.ProviderName == "Profiles"))
                                     {
-                                        <option value="@m.Id">@m.Icon @m.Label</option>
+                                        <option value="@m.Id" selected="@(m.Id == selectedModel)">@m.Icon @m.Label</option>
                                     }
                                 </optgroup>
                             }
@@ -580,7 +580,7 @@
                                 <optgroup label="@group.Key">
                                     @foreach (var m in group)
                                     {
-                                        <option value="@m.Id">@m.Icon @m.Label</option>
+                                        <option value="@m.Id" selected="@(m.Id == selectedModel)">@m.Icon @m.Label</option>
                                     }
                                 </optgroup>
                             }
@@ -1193,6 +1193,9 @@
     string selectedModel = ""; // will be set to a valid model from the current list in OnInitializedAsync
     /// <summary>Provisional fallback chosen only because the catalog/profile list was incomplete. Never persisted.</summary>
     string? _autoSelectedModel;
+    /// <summary>Forces the model &lt;select&gt; to be recreated when the option list changes.</summary>
+    private int _modelPickerVersion;
+    private string _modelListSignature = "";
     bool isTyping = false;
     bool isSending = false;
     const string ThinkingLabel = "Wizionic is thinking…";
@@ -2097,20 +2100,56 @@
         modelList = modelList.Where(m => !m.IsRouterOnly).ToList();
 
         var profiles = KeyStore.ModelProfiles;
-        if (profiles.Count == 0)
+        if (profiles.Count > 0)
+        {
+            var head = profiles
+                .Where(p => !string.IsNullOrWhiteSpace(p.Id) && !string.IsNullOrWhiteSpace(p.Name))
+                .Select(p => new ChatModelInfo(
+                    ModelProfileId.ForPicker(p.Id),
+                    p.Name,
+                    "📋",
+                    p.Id,
+                    "Profiles"))
+                .ToList();
+            if (head.Count > 0)
+                modelList = head.Concat(modelList).ToList();
+        }
+
+        // Keep the selected/active/saved profile in the options even if a partial
+        // catalog snapshot dropped it, then force the select to re-apply its value.
+        EnsurePinnedModelOptions();
+        SyncModelPickerWithList();
+    }
+
+    private void EnsurePinnedModelOptions()
+    {
+        AddProfileOption(selectedModel);
+        if (!string.IsNullOrWhiteSpace(KeyStore.ActiveModelProfileId))
+            AddProfileOption(ModelProfileId.ForPicker(KeyStore.ActiveModelProfileId));
+        AddProfileOption(KeyStore.LastSelectedModel);
+    }
+
+    private void AddProfileOption(string? picker)
+    {
+        if (!ModelProfileId.TryParsePicker(picker, out var profileId))
+            return;
+        if (modelList.Any(m => string.Equals(m.Id, picker, StringComparison.OrdinalIgnoreCase)))
+            return;
+        if (KeyStore.GetModelProfile(profileId) is not { } profile || string.IsNullOrWhiteSpace(profile.Name))
             return;
 
-        var head = profiles
-            .Where(p => !string.IsNullOrWhiteSpace(p.Id) && !string.IsNullOrWhiteSpace(p.Name))
-            .Select(p => new ChatModelInfo(
-                ModelProfileId.ForPicker(p.Id),
-                p.Name,
-                "📋",
-                p.Id,
-                "Profiles"))
-            .ToList();
-        if (head.Count > 0)
-            modelList = head.Concat(modelList).ToList();
+        modelList.Insert(0, new ChatModelInfo(
+            ModelProfileId.ForPicker(profile.Id), profile.Name, "📋", profile.Id, "Profiles"));
+        Console.WriteLine($"[Chat] Restored missing model option for {picker}.");
+    }
+
+    private void SyncModelPickerWithList()
+    {
+        var signature = string.Join("|", modelList.Select(m => m.Id));
+        if (string.Equals(signature, _modelListSignature, StringComparison.Ordinal))
+            return;
+        _modelListSignature = signature;
+        _modelPickerVersion++;
     }
 
     private void EnsureValidModelSelection()
@@ -2120,10 +2159,22 @@
         if (!KeyStore.IsLoaded)
             return;
 
+        EnsurePinnedModelOptions();
+
         if (!modelList.Any())
         {
             selectedModel = "";
             _autoSelectedModel = null;
+            return;
+        }
+
+        // A selected profile that still exists is authoritative, even when a transient
+        // catalog snapshot has not listed it yet. Never replace it with an Ollama fallback.
+        if (selectedModel != _autoSelectedModel
+            && ModelProfileId.TryParsePicker(selectedModel, out var selectedProfileId)
+            && KeyStore.GetModelProfile(selectedProfileId) is not null)
+        {
+            SyncModelPickerWithList();
             return;
         }
 
@@ -2160,7 +2211,7 @@
         var fallback = modelList.FirstOrDefault(m => m.ProviderName == "Profiles")?.Id
                        ?? modelList.FirstOrDefault(m => m.IsLemonadeBackend && m.SupportsChat)?.Id
                        ?? modelList.First().Id;
-        Console.WriteLine($"[Chat] No saved model/profile available; provisional fallback {fallback}.");
+        Console.WriteLine($"[Chat] No saved model/profile available (profiles={KeyStore.ModelProfiles.Count}, models={modelList.Count}); provisional fallback {fallback}.");
         SetModelSelection(fallback, provisional: true);
     }
 
@@ -2168,6 +2219,8 @@
     {
         selectedModel = modelId;
         _autoSelectedModel = provisional ? modelId : null;
+        EnsurePinnedModelOptions();
+        SyncModelPickerWithList();
     }
 
     /// <summary>Saving is user intent; a provisional fallback must never become the next default.</summary>

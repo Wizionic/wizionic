@@ -1,3 +1,4 @@
+@using System.Reflection
 
 @inject App.Core.Storage.IKeyStore KeyStore
 @inject App.Core.Storage.ISettingsSyncStore SettingsSync
@@ -966,6 +967,12 @@
                     <span> · Latest on GitHub: <strong>@latestFeedVersion</strong></span>
                 }
             </div>
+            @if (!string.IsNullOrWhiteSpace(buildStamp))
+            {
+                <div style="margin: 0 0 0.5rem; color: var(--color-text-muted); font-size: 0.8em;">
+                    Build: <strong>@buildStamp</strong>
+                </div>
+            }
 
             @if (updatesManagedByStore)
             {
@@ -1102,6 +1109,7 @@
     private bool hasChecked;
     private bool busy;
     private string? installedVersion;
+    private string? buildStamp;
     private string? latestFeedVersion;
     private bool updatesManagedByStore;
     private bool showReportDialog;
@@ -1880,6 +1888,8 @@
     private void LoadInstalledVersion()
     {
         installedVersion = UpdateService.GetInstalledVersion();
+        buildStamp = System.Reflection.Assembly.GetEntryAssembly()
+            ?.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         updatesManagedByStore = UpdateService.UpdatesManagedByStore;
         installerDownloadUrl = UpdateService.InstallerDownloadUrl
             ?? App.Core.Configuration.AppServerOptions.LatestWindowsSetupUrl;

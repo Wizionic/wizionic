@@ -9,13 +9,64 @@ public partial class MainPage : ContentPage
 {
     private bool _wired;
     private bool _homeserverLifecycleStarted;
+    private static bool _assetCacheChecked;
 
     public MainPage()
     {
         InitializeComponent();
         Loaded += OnPageLoaded;
         Unloaded += OnPageUnloaded;
+#if WINDOWS
+        blazorWebView.BlazorWebViewInitialized += OnBlazorWebViewInitialized;
+#endif
     }
+
+#if WINDOWS
+    /// <summary>
+    /// WebView2 caches the shared JS/CSS by URL. An in-place app update can therefore keep
+    /// serving last release's sidebar/theme scripts until a hard refresh. Clear only the
+    /// HTTP caches once per version; cookies and local storage stay intact.
+    /// </summary>
+    private static async void OnBlazorWebViewInitialized(
+        object? sender,
+        Microsoft.AspNetCore.Components.WebView.BlazorWebViewInitializedEventArgs e)
+    {
+        if (_assetCacheChecked)
+            return;
+
+        try
+        {
+            if (e.WebView is not Microsoft.UI.Xaml.Controls.WebView2 webView)
+                return;
+
+            var version = AppInfo.Current.VersionString;
+            if (string.IsNullOrWhiteSpace(version))
+                version = typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+            const string key = "wizionic.webview-asset-version";
+            if (string.Equals(Preferences.Default.Get(key, ""), version, StringComparison.Ordinal))
+            {
+                _assetCacheChecked = true;
+                return;
+            }
+
+            var core = webView.CoreWebView2;
+            if (core is null)
+                return;
+
+            await core.Profile.ClearBrowsingDataAsync(
+                Microsoft.Web.WebView2.Core.CoreWebView2BrowsingDataKinds.DiskCache);
+            Preferences.Default.Set(key, version);
+            _assetCacheChecked = true;
+            Console.WriteLine($"[WebView] Cleared cached app assets for version {version}.");
+            core.Reload();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[WebView] Asset cache clear failed: {ex.Message}");
+        }
+    }
+#endif
 
     private void OnPageLoaded(object? sender, EventArgs e)
     {

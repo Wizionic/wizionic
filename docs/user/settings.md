@@ -7,7 +7,7 @@ title: Settings
 
 This page stays local except the **login server** URL on desktop (that is where the app signs in). Use the category rail on the left to switch groups: **Appearance**, **Voice**, **You**, **Chat & AI**, **Device**, **Advanced**, and **About**. Device and About appear on desktop.
 
-The desktop app checks for a newer installer when it starts, when you show the window from the tray, or when you start Wizionic again while it is already running. You are asked only if an update is available. **Settings → About** still has a manual check. Microsoft Store installs update in the Store instead; Settings will not offer a GitHub check on those installs.
+The desktop app checks for a newer installer when it starts, when you show the window from the tray, or when you start Wizionic again while it is already running. You are asked only if an update is available. **Settings → About** still has a manual check. Microsoft Store installs update in the Store instead; Settings will not offer a GitHub check on those installs. About also shows the installed version and the build's informational version (for example `1.0.1+9cde4be`), so you can confirm which build is running.
 
 ## Login server (desktop only) {#login-server}
 
