@@ -1,14 +1,17 @@
 // Cross-component sidebar state for Blazor WebAssembly.
 // AppTopBar is statically rendered (no @rendermode) so Blazor @onclick never fires there.
 // This module owns click handling via document delegation, DOM classes, and one .NET listener.
-// Storage key is namespaced per user: {prefix}app-sidebar-collapsed (see setStoragePrefix).
+// Storage key is namespaced per user: {prefix}app-sidebar-collapsed-v2 (see setStoragePrefix).
+// v2 starts fresh so an automatic collapse written by the old 960px rule is not restored.
 window.appSidebar = (function () {
-    const BASE_STORAGE_KEY = 'app-sidebar-collapsed';
+    const BASE_STORAGE_KEY = 'app-sidebar-collapsed-v2';
     const WIDTH_STORAGE_KEY = 'app-sidebar-width';
     const DEFAULT_WIDTH = 250;
     const MIN_WIDTH = 180;
     const MAX_WIDTH = 420;
-    const AUTO_COLLAPSE_WIDTH = 960;
+    // Hide the workspace sidebar once the content area next to it would be squeezed.
+    // Threshold = sidebar width + this; the default 250px sidebar collapses at ~770px.
+    const MIN_CONTENT_WIDTH = 520;
     const LOG_PREFIX = '[appSidebar]';
     const DEBUG = false;
 
@@ -284,13 +287,22 @@ window.appSidebar = (function () {
         return false;
     }
 
+    // Saved user choice only; never the transient narrow-window auto-collapse.
+    function readStoredCollapsed() {
+        const stored = readStorage();
+        return stored === null ? false : stored;
+    }
+
     function setCollapsed(collapsed, options) {
         const next = !!collapsed;
         const source = (options && options.source) || 'setCollapsed';
         const skipNotify = options && options.skipNotify;
+        // Automatic narrow-window states are temporary. Only a real user toggle persists.
+        const isAuto = source === 'responsive' || source === 'initForViewport' || source === 'WasmSidebarSync.reload';
+        const persist = !isAuto && !(options && options.persist === false);
 
         // A real user toggle wins over the responsive auto-collapse state.
-        if (source !== 'responsive' && source !== 'initForViewport' && source !== 'WasmSidebarSync.reload')
+        if (!isAuto)
             autoCollapsed = false;
 
         if (collapsedCache === next && skipNotify) {
@@ -299,7 +311,7 @@ window.appSidebar = (function () {
         }
 
         collapsedCache = next;
-        writeStorage(next);
+        if (persist) writeStorage(next);
         applyDom(next);
 
         if (!skipNotify) {
@@ -350,8 +362,12 @@ window.appSidebar = (function () {
         log('ensureClickDelegation:bound');
     }
 
+    function autoCollapseWidth() {
+        return readWidth() + MIN_CONTENT_WIDTH;
+    }
+
     function isNarrowViewport() {
-        return window.innerWidth <= AUTO_COLLAPSE_WIDTH;
+        return window.innerWidth <= autoCollapseWidth();
     }
 
     function hasSidebar() {
@@ -365,11 +381,12 @@ window.appSidebar = (function () {
         if (isNarrowViewport()) {
             if (!getCollapsed()) {
                 autoCollapsed = true;
-                setCollapsed(true, { source: 'responsive' });
+                setCollapsed(true, { source: 'responsive', persist: false });
             }
         } else if (autoCollapsed) {
+            // Widening restores the saved choice instead of forcing the sidebar open.
             autoCollapsed = false;
-            setCollapsed(false, { source: 'responsive' });
+            setCollapsed(readStoredCollapsed(), { source: 'responsive', persist: false });
         }
     }
 
@@ -378,25 +395,24 @@ window.appSidebar = (function () {
             return;
         responsiveBound = true;
 
-        const query = window.matchMedia('(max-width: ' + AUTO_COLLAPSE_WIDTH + 'px)');
-        const onChange = function () { applyResponsiveCollapse(); };
-        if (query.addEventListener)
-            query.addEventListener('change', onChange);
-        else if (query.addListener)
-            query.addListener(onChange);
+        // The threshold depends on the resizable sidebar width, so watch resizes
+        // instead of a fixed matchMedia query. Coalesce to one update per frame.
+        let frame = 0;
+        const onChange = function () {
+            if (frame) return;
+            frame = window.requestAnimationFrame(function () {
+                frame = 0;
+                applyResponsiveCollapse();
+            });
+        };
+        window.addEventListener('resize', onChange);
 
         applyResponsiveCollapse();
     }
 
     function initForViewport() {
-        if (isNarrowViewport()) {
-            if (!getCollapsed()) {
-                autoCollapsed = true;
-                setCollapsed(true, { source: 'initForViewport' });
-            }
-            return true;
-        }
-        return false;
+        applyResponsiveCollapse();
+        return isNarrowViewport();
     }
 
     return {

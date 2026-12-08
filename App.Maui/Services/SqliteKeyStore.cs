@@ -105,6 +105,8 @@ public class SqliteKeyStore : IKeyStore
         }
     }
 
+    public bool IsLoaded => _loaded;
+
     public async Task LoadAsync(CancellationToken ct = default)
     {
         await _loadGate.WaitAsync(ct).ConfigureAwait(false);
