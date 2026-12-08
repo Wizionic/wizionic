@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Settings → About build stamp**: alongside the installed version, Settings shows the assembly informational version (for example `1.0.0+9cde4be`) so a running binary can be matched to its release commit.
 - **Settings category rail**: Settings uses a left-side category list (Appearance, Voice, You, Chat & AI, Device, Advanced, and About; Device and About are desktop-only) so the page no longer grows into one long scroll. On narrow screens the categories become a horizontal strip. Chat & AI starts with Model profiles; Web search sits just above Help answers. App update controls now live under **About → Wizionic**.
 - **Reorder Projects and Creations sidebars**: drag project rows or album rows the same way as notes. Project order is stored on this device; **My Media** stays pinned first in Creations.
 - The **Tools** toolbar icon reopens the last used tab (**Tools**, **Skills**, **Workflows**, or **Agents**) and defaults to **Tools** on a first visit.
@@ -62,6 +63,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- Desktop updates no longer keep running an old cached copy of the shared sidebar/theme scripts. WebView2's disk cache is cleared once per app version, so JS/CSS fixes take effect without Ctrl+Shift+R.
+- The chat model picker no longer displays the first Ollama model while a Lemonade or cloud profile is actually in use. Profile options are retained when a catalog snapshot is incomplete, a selected profile is never replaced, and the picker re-applies its value when the option list changes.
 - Project chats no longer occasionally switch to the first Ollama model (`gemma3:1b`). The model picker waits for the key store to finish loading, a last-resort model is treated as provisional and re-resolved when profiles return, and that fallback is never saved as your next default.
 - Workspace sidebars no longer open collapsed on desktop or forget that you expanded them. The narrow-window auto-hide is no longer saved as a preference, the saved value is reset once to expanded, and opening a project chat no longer re-initializes the sidebar. Shrinking the window still hides the sidebar and gives the main content the full width.
 - Projects no longer reopens the first project in the index like a chat from an earlier day; it remembers the project and chat you actually used last.
