@@ -137,6 +137,10 @@ Settings is where you configure many options for Wizionic. A category rail keeps
 <p align="center"><img src="wwwroot/screenshots/Settings.png" alt="Settings"></p>
 
 
+## Releases
+
+Releases are continuous CI build artifacts. The supported stable channel is the Microsoft Store build. See CHANGELOG.md for user-facing changes.
+
 ## Contributing
 
 Wizionic is open source to ensure **transparency** and **trust**. You can inspect the code to verify our privacy model.
