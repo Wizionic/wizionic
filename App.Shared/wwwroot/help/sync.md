@@ -14,6 +14,8 @@ Signed-in devices see each other through the Wizionic server (presence only). **
 3. Choose what to sync (chats, notes, gallery, calendar, selected settings).
 4. Pick a peer and sync. Only changed items are sent.
 
+Settings sync is additive for local AI servers: a peer's Lemonade/Ollama URL, key, and model list are applied only when both devices point at the same non-local server. An empty peer value never clears your local API key, model list, or profile slots.
+
 On Windows and Linux desktop, close-to-tray keeps this device online so other devices can still sync until you Quit.
 
 **Forget** on an offline row hides a leftover device (for example after a reinstall). It comes back if that device signs in again.

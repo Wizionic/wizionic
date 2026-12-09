@@ -438,9 +438,13 @@
                 <label>Routing (optional override)</label>
                 <select class="form-select form-select-sm" @bind="profileRoutingDraft">
                     <option value="">Use Settings → Tool routing</option>
+                    @if (ShowMissingDraft(routingModelOptions, profileRoutingDraft))
+                    {
+                        <option value="@profileRoutingDraft" selected>@profileRoutingDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in routingModelOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileRoutingDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -448,9 +452,13 @@
                 <label>Chat</label>
                 <select class="form-select form-select-sm" @bind="profileChatDraft">
                     <option value="">— none —</option>
+                    @if (ShowMissingDraft(profileChatOptions, profileChatDraft))
+                    {
+                        <option value="@profileChatDraft" selected>@profileChatDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileChatOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileChatDraft)">@m.Label</option>
                     }
                 </select>
                 @if (ProfileChatIsOmni)
@@ -464,9 +472,13 @@
                 <label>Vision</label>
                 <select class="form-select form-select-sm" @bind="profileVisionDraft">
                     <option value="">None — only the chat model’s vision</option>
+                    @if (ShowMissingDraft(profileVisionOptions, profileVisionDraft))
+                    {
+                        <option value="@profileVisionDraft" selected>@profileVisionDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileVisionOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileVisionDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -474,9 +486,13 @@
                 <label>Image generation</label>
                 <select class="form-select form-select-sm" @bind="profileImageDraft">
                     <option value="">— none —</option>
+                    @if (ShowMissingDraft(profileImageOptions, profileImageDraft))
+                    {
+                        <option value="@profileImageDraft" selected>@profileImageDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileImageOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileImageDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -484,9 +500,13 @@
                 <label>Image edit</label>
                 <select class="form-select form-select-sm" @bind="profileEditDraft">
                     <option value="">— none —</option>
+                    @if (ShowMissingDraft(profileEditOptions, profileEditDraft))
+                    {
+                        <option value="@profileEditDraft" selected>@profileEditDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileEditOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileEditDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -494,9 +514,13 @@
                 <label>3D model</label>
                 <select class="form-select form-select-sm" @bind="profile3DDraft">
                     <option value="">Auto — first installed 3D model</option>
+                    @if (ShowMissingDraft(profile3DOptions, profile3DDraft))
+                    {
+                        <option value="@profile3DDraft" selected>@profile3DDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profile3DOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profile3DDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -504,9 +528,13 @@
                 <label>Music</label>
                 <select class="form-select form-select-sm" @bind="profileMusicDraft">
                     <option value="">Auto — best installed music model</option>
+                    @if (ShowMissingDraft(profileMusicOptions, profileMusicDraft))
+                    {
+                        <option value="@profileMusicDraft" selected>@profileMusicDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileMusicOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileMusicDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -514,9 +542,13 @@
                 <label>Sound effects</label>
                 <select class="form-select form-select-sm" @bind="profileSfxDraft">
                     <option value="">Auto — best installed sound-effect model</option>
+                    @if (ShowMissingDraft(profileSfxOptions, profileSfxDraft))
+                    {
+                        <option value="@profileSfxDraft" selected>@profileSfxDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileSfxOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileSfxDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -524,9 +556,13 @@
                 <label>Video</label>
                 <select class="form-select form-select-sm" @bind="profileVideoDraft">
                     <option value="">Auto — first installed video model</option>
+                    @if (ShowMissingDraft(profileVideoOptions, profileVideoDraft))
+                    {
+                        <option value="@profileVideoDraft" selected>@profileVideoDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileVideoOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileVideoDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -534,9 +570,13 @@
                 <label>Text-to-speech</label>
                 <select class="form-select form-select-sm" @bind="profileTtsDraft">
                     <option value="">— none —</option>
+                    @if (ShowMissingDraft(profileTtsOptions, profileTtsDraft))
+                    {
+                        <option value="@profileTtsDraft" selected>@profileTtsDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileTtsOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileTtsDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -544,9 +584,13 @@
                 <label>Speech-to-text</label>
                 <select class="form-select form-select-sm" @bind="profileSttDraft">
                     <option value="">— none —</option>
+                    @if (ShowMissingDraft(profileSttOptions, profileSttDraft))
+                    {
+                        <option value="@profileSttDraft" selected>@profileSttDraft (not in this device's list)</option>
+                    }
                     @foreach (var m in profileSttOptions)
                     {
-                        <option value="@m.Id">@m.Label</option>
+                        <option value="@m.Id" selected="@(m.Id == profileSttDraft)">@m.Label</option>
                     }
                 </select>
             </div>
@@ -1545,6 +1589,14 @@
             return KeyStore.GetLemonadeModelSettings(name)?.IsOmniCollection == true;
         }
     }
+
+    /// <summary>
+    /// A profile slot that references a model missing from this device's catalog must still
+    /// show its stored value, otherwise the select renders blank and a save would erase it.
+    /// </summary>
+    private static bool ShowMissingDraft(List<(string Id, string Label)> options, string? draft) =>
+        !string.IsNullOrWhiteSpace(draft)
+        && !options.Any(o => string.Equals(o.Id, draft, StringComparison.OrdinalIgnoreCase));
 
     private void LoadProfileDraft()
     {

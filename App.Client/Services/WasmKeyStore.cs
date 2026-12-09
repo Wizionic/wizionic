@@ -121,6 +121,16 @@ public class WasmKeyStore : IKeyStore
         RaiseChanged();
     }
 
+    /// <summary>Ticker/sync-safe load: no-op once the signed-in namespace is in memory.</summary>
+    public async Task EnsureLoadedAsync(CancellationToken ct = default)
+    {
+        var prefix = StorageNamespace.GetPrefix(_auth);
+        if (_loaded && string.Equals(prefix, _loadedPrefix, StringComparison.Ordinal))
+            return;
+
+        await LoadAsync(ct);
+    }
+
     private async Task LoadCoreAsync(CancellationToken ct)
     {
         _loaded = false;

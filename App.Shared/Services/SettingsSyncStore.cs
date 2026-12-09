@@ -88,7 +88,7 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (string.IsNullOrWhiteSpace(category))
             return null;
 
-        await _keys.LoadAsync(ct);
+        await _keys.EnsureLoadedAsync(ct);
         var dataJson = category switch
         {
             SettingsSyncCategory.LocalAi => await ExportLocalAiAsync(ct),
@@ -139,12 +139,11 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (string.Equals(local.DataJson, payload.DataJson, StringComparison.Ordinal))
             return false;
 
-        if (localTicks <= 1
-            && HasSubstantialSettings(local.DataJson, payload.Category)
-            && !HasSubstantialSettings(payload.DataJson, payload.Category))
-            return false;
-
-        return localTicks > 1;
+        // Equal clock and different data: never let a peer replace real local settings.
+        // Only adopt a non-empty remote when the local category is still a default.
+        var localSubstantial = HasSubstantialSettings(local.DataJson, payload.Category);
+        var remoteSubstantial = HasSubstantialSettings(payload.DataJson, payload.Category);
+        return remoteSubstantial && !localSubstantial;
     }
 
     /// <summary>
@@ -192,7 +191,7 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         if (payload == null || string.IsNullOrWhiteSpace(payload.Category))
             return;
 
-        await _keys.LoadAsync(ct);
+        await _keys.EnsureLoadedAsync(ct);
 
         switch (payload.Category)
         {
@@ -434,22 +433,56 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         var dto = JsonSerializer.Deserialize<LocalAiSyncDto>(dataJson, JsonOpts);
         if (dto == null) return;
 
-        if (!string.IsNullOrWhiteSpace(dto.BaseUrl) && ShouldAdoptSyncedUrl(
-                dto.BaseUrl, _keys.OllamaBaseUrl, IsLocalOllamaUrl))
-            await _keys.SetOllamaBaseUrlAsync(dto.BaseUrl, ct);
+        var localUrl = NormalizeOllamaUrl(_keys.OllamaBaseUrl);
+        var incomingUrl = NormalizeOllamaUrl(dto.BaseUrl);
+        var adoptUrl = !string.IsNullOrWhiteSpace(dto.BaseUrl)
+                       && ShouldAdoptSyncedUrl(dto.BaseUrl, _keys.OllamaBaseUrl, IsLocalOllamaUrl);
+        if (adoptUrl)
+            await _keys.SetOllamaBaseUrlAsync(dto.BaseUrl!, ct);
 
-        if (dto.Models != null)
+        var effectiveUrl = adoptUrl ? incomingUrl : localUrl;
+        // localhost is this device's server. Model lists from another device's local
+        // server are not interchangeable, even when both URLs read as "localhost".
+        var sameServer = !string.IsNullOrEmpty(incomingUrl)
+                         && string.Equals(effectiveUrl, incomingUrl, StringComparison.OrdinalIgnoreCase)
+                         && !IsLocalOllamaUrl(effectiveUrl);
+        var serverChanged = adoptUrl && !string.Equals(localUrl, incomingUrl, StringComparison.OrdinalIgnoreCase);
+
+        if (!(sameServer || adoptUrl))
         {
-            var models = dto.Models.Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
-            if (models.Count > 0)
-            {
-                // Replace the catalog; saves from another device may have removed models.
-                await _keys.SetOllamaModelsAsync(
-                    models.Select(m => m.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), ct);
-                foreach (var m in models)
-                    await _keys.SaveOllamaModelSettingsAsync(m, ct);
-            }
+            SyncDebugLog.Info($"[Ollama] settings sync ignored server-scoped models (local={localUrl}, peer={incomingUrl}).");
+            return;
         }
+
+        if (dto.Models is not { Count: > 0 })
+        {
+            if (serverChanged)
+            {
+                // The adopted server is different; the previous server's catalog is stale.
+                await _keys.SetOllamaModelsAsync(new List<string>(), ct);
+                SyncDebugLog.Info("[Ollama] settings sync adopted a new server with no model list; old catalog cleared.");
+            }
+            else
+            {
+                SyncDebugLog.Info("[Ollama] settings sync kept the local model list (peer sent none).");
+            }
+            return;
+        }
+
+        // Same server: merge by name so a partial peer catalog cannot drop local models.
+        // A different adopted server: its list replaces the old server's stale entries.
+        var merged = serverChanged
+            ? new Dictionary<string, OllamaModelSettings>(StringComparer.OrdinalIgnoreCase)
+            : _keys.OllamaModelSettingsList
+                .Where(m => !string.IsNullOrWhiteSpace(m.Name))
+                .ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var model in dto.Models.Where(m => !string.IsNullOrWhiteSpace(m.Name)))
+            merged[model.Name.Trim()] = model;
+
+        await _keys.SetOllamaModelsAsync(
+            merged.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(), ct);
+        foreach (var model in merged.Values)
+            await _keys.SaveOllamaModelSettingsAsync(model, ct);
     }
 
     private async Task ApplyLemonadeAsync(string dataJson, CancellationToken ct)
@@ -457,21 +490,69 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         var dto = JsonSerializer.Deserialize<LemonadeSyncDto>(dataJson, JsonOpts);
         if (dto == null) return;
 
-        if (!string.IsNullOrWhiteSpace(dto.BaseUrl) && ShouldAdoptSyncedUrl(
-                dto.BaseUrl, _keys.LemonadeBaseUrl, IsLocalLemonadeUrl))
-            await _keys.SetLemonadeBaseUrlAsync(dto.BaseUrl, ct);
+        var localUrl = NormalizeLemonadeUrl(_keys.LemonadeBaseUrl);
+        var incomingUrl = NormalizeLemonadeUrl(dto.BaseUrl);
+        var adoptUrl = !string.IsNullOrWhiteSpace(dto.BaseUrl)
+                       && ShouldAdoptSyncedUrl(dto.BaseUrl, _keys.LemonadeBaseUrl, IsLocalLemonadeUrl);
+        if (adoptUrl)
+            await _keys.SetLemonadeBaseUrlAsync(dto.BaseUrl!, ct);
 
-        await _keys.SetLemonadeApiKeyAsync(dto.ApiKey, ct);
+        var effectiveUrl = adoptUrl ? incomingUrl : localUrl;
+        var sameServer = !string.IsNullOrEmpty(incomingUrl)
+                         && string.Equals(effectiveUrl, incomingUrl, StringComparison.OrdinalIgnoreCase)
+                         && !IsLocalLemonadeUrl(effectiveUrl);
+        var serverChanged = adoptUrl && !string.Equals(localUrl, incomingUrl, StringComparison.OrdinalIgnoreCase);
+
+        // URL, API key, model catalogs, and media defaults all belong to one server.
+        // Never let a peer whose Lemonade URL differs wipe this device's configuration.
+        if (!(sameServer || adoptUrl))
+        {
+            SyncDebugLog.Info($"[Lemonade] settings sync ignored server-scoped data (local={localUrl}, peer={incomingUrl}).");
+            return;
+        }
+
+        // Secrets are additive: a peer with no key never clears the local key.
+        if (!string.IsNullOrWhiteSpace(dto.ApiKey))
+            await _keys.SetLemonadeApiKeyAsync(dto.ApiKey, ct);
+        else
+            SyncDebugLog.Info("[Lemonade] settings sync kept the local API key (peer sent none).");
+
+        // Merge defaults: blank incoming slots keep the local value.
         await _keys.SetLemonadeModalityDefaultsAsync(
-            dto.DefaultImageModel,
-            dto.DefaultEditModel,
-            dto.DefaultTtsModel,
-            dto.DefaultSttModel,
-            dto.DefaultVoice,
+            MergeNullable(dto.DefaultImageModel, _keys.LemonadeDefaultImageModel),
+            MergeNullable(dto.DefaultEditModel, _keys.LemonadeDefaultEditModel),
+            MergeNullable(dto.DefaultTtsModel, _keys.LemonadeDefaultTtsModel),
+            MergeNullable(dto.DefaultSttModel, _keys.LemonadeDefaultSttModel),
+            MergeNullable(dto.DefaultVoice, _keys.LemonadeDefaultVoice),
             ct);
 
-        if (dto.Models != null)
-            await _keys.ReplaceLemonadeModelsAsync(dto.Models, ct);
+        if (dto.Models is not { Count: > 0 })
+        {
+            if (serverChanged)
+            {
+                // The adopted server is different; the previous server's catalog is stale.
+                await _keys.ReplaceLemonadeModelsAsync(Array.Empty<LemonadeModelSettings>(), ct);
+                SyncDebugLog.Info("[Lemonade] settings sync adopted a new server with no model list; old catalog cleared.");
+            }
+            else
+            {
+                SyncDebugLog.Info("[Lemonade] settings sync kept the local model list (peer sent none).");
+            }
+            return;
+        }
+
+        // Same server: merge by name instead of replacing, so a partial/stale peer catalog
+        // cannot remove models that exist on this device. A different adopted server:
+        // replace the old server's stale entries with the peer's list.
+        var models = serverChanged
+            ? new Dictionary<string, LemonadeModelSettings>(StringComparer.OrdinalIgnoreCase)
+            : _keys.LemonadeModelSettingsList
+                .Where(m => !string.IsNullOrWhiteSpace(m.Name))
+                .ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var model in dto.Models.Where(m => !string.IsNullOrWhiteSpace(m.Name)))
+            models[model.Name.Trim()] = model;
+
+        await _keys.ReplaceLemonadeModelsAsync(models.Values.ToList(), ct);
     }
 
     /// <summary>
@@ -501,18 +582,90 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
             || string.Equals(value, "http://127.0.0.1:13305", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static string NormalizeOllamaUrl(string? url) =>
+        (url ?? "").Trim().TrimEnd('/');
+
+    private static string NormalizeLemonadeUrl(string? url) =>
+        LemonadeModelCatalogResolver.NormalizeBaseUrl(url);
+
+    /// <summary>Non-empty incoming wins; otherwise keep local. Used for additive settings sync.</summary>
+    private static string Merge(string? incoming, string? local) =>
+        string.IsNullOrWhiteSpace(incoming) ? (local ?? "") : incoming.Trim();
+
+    private static string? MergeNullable(string? incoming, string? local) =>
+        string.IsNullOrWhiteSpace(incoming) ? local : incoming.Trim();
+
     private async Task ApplyModelProfilesAsync(string dataJson, CancellationToken ct)
     {
         var dto = JsonSerializer.Deserialize<ModelProfilesSyncDto>(dataJson, JsonOpts);
-        if (dto?.Profiles == null) return;
-        await _keys.ReplaceModelProfilesAsync(dto.Profiles, dto.ActiveId, ct);
+        if (dto?.Profiles is not { Count: > 0 })
+        {
+            SyncDebugLog.Info("[Model profiles] settings sync kept local profiles (peer sent none).");
+            return;
+        }
+
+        var known = _keys.ModelProfiles
+            .Where(p => !string.IsNullOrWhiteSpace(p.Id))
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var incoming in dto.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.Id)))
+        {
+            var existing = _keys.GetModelProfile(incoming.Id);
+            if (existing is null)
+            {
+                await _keys.UpsertModelProfileAsync(incoming, ct);
+                known.Add(incoming.Id);
+                continue;
+            }
+
+            // Merge slots: non-empty incoming fields win; blank values keep local slots.
+            var merged = existing.Clone();
+            merged.Name = Merge(incoming.Name, merged.Name);
+            merged.ChatModelId = MergeNullable(incoming.ChatModelId, merged.ChatModelId);
+            merged.RoutingModelId = MergeNullable(incoming.RoutingModelId, merged.RoutingModelId);
+            merged.ImageModelId = MergeNullable(incoming.ImageModelId, merged.ImageModelId);
+            merged.EditModelId = MergeNullable(incoming.EditModelId, merged.EditModelId);
+            merged.Model3DId = MergeNullable(incoming.Model3DId, merged.Model3DId);
+            merged.MusicModelId = MergeNullable(incoming.MusicModelId, merged.MusicModelId);
+            merged.SfxModelId = MergeNullable(incoming.SfxModelId, merged.SfxModelId);
+            merged.VideoModelId = MergeNullable(incoming.VideoModelId, merged.VideoModelId);
+            merged.TtsModelId = MergeNullable(incoming.TtsModelId, merged.TtsModelId);
+            merged.SttModelId = MergeNullable(incoming.SttModelId, merged.SttModelId);
+            merged.Voice = MergeNullable(incoming.Voice, merged.Voice);
+            merged.VisionProxyModelId = MergeNullable(incoming.VisionProxyModelId, merged.VisionProxyModelId);
+
+            await _keys.UpsertModelProfileAsync(merged, ct);
+            known.Add(merged.Id);
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto.ActiveId) && known.Contains(dto.ActiveId))
+            await _keys.SetActiveModelProfileIdAsync(dto.ActiveId, ct);
     }
 
     private async Task ApplyCloudProvidersAsync(string dataJson, CancellationToken ct)
     {
         var dto = JsonSerializer.Deserialize<CloudProvidersSyncDto>(dataJson, JsonOpts);
-        if (dto?.Providers == null) return;
-        await _keys.ReplaceCloudProvidersAsync(dto.Providers, ct);
+        if (dto?.Providers is not { Count: > 0 })
+        {
+            SyncDebugLog.Info("[Cloud] settings sync kept local providers (peer sent none).");
+            return;
+        }
+
+        // Merge by provider id; never erase a local API key with a blank peer value,
+        // and keep providers that only exist on this device.
+        var merged = _keys.CloudProviders
+            .Where(p => !string.IsNullOrWhiteSpace(p.Id))
+            .ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var incoming in dto.Providers.Where(p => !string.IsNullOrWhiteSpace(p.Id)))
+        {
+            var copy = incoming.Clone();
+            if (merged.TryGetValue(copy.Id, out var existing) && string.IsNullOrWhiteSpace(copy.ApiKey))
+                copy.ApiKey = existing.ApiKey;
+            merged[copy.Id] = copy;
+        }
+
+        await _keys.ReplaceCloudProvidersAsync(merged.Values.ToList(), ct);
     }
 
     private async Task ApplyHomeAssistantAsync(string dataJson, CancellationToken ct)
@@ -520,9 +673,9 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         var dto = JsonSerializer.Deserialize<HomeAssistantSyncDto>(dataJson, JsonOpts);
         if (dto == null) return;
         await _keys.SetHomeAssistantConfigAsync(
-            dto.BaseUrl ?? "",
-            dto.Token ?? "",
-            dto.AssistantName ?? "",
+            Merge(dto.BaseUrl, _keys.HomeAssistantBaseUrl),
+            Merge(dto.Token, _keys.HomeAssistantToken),
+            Merge(dto.AssistantName, _keys.HomeAssistantAssistantName),
             ct);
     }
 
@@ -560,8 +713,9 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         {
             foreach (var (name, token) in dto.Tokens)
             {
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                await _keys.SetMcpTokenAsync(name, token ?? "", ct);
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(token))
+                    continue; // additive: a peer never clears a local MCP token
+                await _keys.SetMcpTokenAsync(name, token.Trim(), ct);
             }
         }
 
