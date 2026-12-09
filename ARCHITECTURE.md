@@ -1048,7 +1048,7 @@ Color themes are shared across WASM and MAUI via `ThemeService` + `ThemeBootstra
 
 **Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), and hides the workspace sidebar once the content beside it would drop below ~520px (sidebar width + 520; ~770px with the default sidebar). The automatic hide is transient and never replaces the saved expanded/collapsed choice; widening restores that choice. `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
 
-**Desktop asset cache:** MAUI Windows persists WebView2 under `%LOCALAPPDATA%\Wizionic\userdata\WebView2`, so unversioned shared JS/CSS can survive an in-place update. `MainPage` clears the WebView2 disk cache once per app version (cookies and local storage stay intact) and reloads, so sidebar/theme scripts always match the installed build.
+**Desktop asset cache:** MAUI Windows persists WebView2 under `%LOCALAPPDATA%\Wizionic\userdata\WebView2`, so unversioned shared JS/CSS can survive an in-place update. `MauiShell` deletes the WebView2 HTTP/code cache once per app version/build **before any WebView starts** (cookies, local storage, and IndexedDB stay intact), so the first navigation loads the new sidebar/theme scripts without a reload.
 
 **Project content width:** `ProjectsPage.razor.css` centers the Chat toolbar and every project tab section at 840px (`--project-content-max`) so Files, Skills, Workflows, Search, and Instructions do not stretch across an ultra-wide window. `ProjectStore` remains device/sync-agnostic for sidebar order, which is stored in per-user `localStorage`; Creations album order uses `IGalleryStore.ReorderAlbumsAsync`.
 
@@ -1190,6 +1190,8 @@ Exported/applied by `SettingsSyncStore` over WebRTC (`SyncItemKind.Settings`):
 | `appearance` | Theme + nav layout preferences |
 
 After local saves, `SettingsSyncHooks.AfterLocalSaveAsync` touches category timestamps so peers pick up deltas.
+
+**Destructive-apply guards:** `SettingsSyncStore` never lets a peer erase real local state. Equal-timestamp/different-data keeps the local blob unless the local category is still a default. Lemonade/Ollama URL, API key, model catalogs, and media defaults are **server-scoped**: applied only when the effective server URL matches (non-localhost) or the URL is adopted; localhost is device-local. Empty incoming key/model/default lists never clear local values; model lists merge by name (an adopted different server replaces the old catalog). Model profiles merge by id, preserving local-only profiles and local slots when the incoming slot is blank. Export/apply use `IKeyStore.EnsureLoadedAsync` so a settings exchange does not reset the key store or flash open pages.
 
 ### Note conflict handling
 Notes are notebooks of entries (`ItemId`, `ModifiedAt`, HTML body). Incoming note payloads are **not** whole-notebook overwrites:

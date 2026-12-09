@@ -19,12 +19,109 @@ public partial class MauiShell : Application
 	{
 #if WINDOWS
 		var userDataFolder = Path.Combine(App.Maui.Services.MauiAppData.Directory, "WebView2");
+		ClearStaleWebViewAssetCache(userDataFolder);
 		Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", userDataFolder);
 		_desktop = desktop;
 #endif
 		_oauthReturn = oauthReturn;
 		InitializeComponent();
 	}
+
+#if WINDOWS
+	/// <summary>
+	/// WebView2 caches the shared JS/CSS by URL, so an in-place update can keep serving the
+	/// previous release's sidebar/theme scripts. Clear only the HTTP/code cache before any
+	/// WebView is created (cookies, local storage, and IndexedDB stay intact). Doing this
+	/// before WebView2 starts avoids the reload that could surface a blank/internal URL to
+	/// the Windows shell.
+	/// </summary>
+	private static void ClearStaleWebViewAssetCache(string userDataFolder)
+	{
+		try
+		{
+			Directory.CreateDirectory(userDataFolder);
+			var version = ResolveAssetCacheVersion();
+			var markerPath = Path.Combine(userDataFolder, "wizionic-asset-cache-version.txt");
+
+			try
+			{
+				if (File.Exists(markerPath)
+					&& string.Equals(File.ReadAllText(markerPath).Trim(), version, StringComparison.Ordinal))
+					return;
+			}
+			catch
+			{
+				// Unreadable marker: fall through and clear again.
+			}
+
+			var failed = false;
+			var cleared = false;
+			foreach (var relative in new[]
+			         {
+				         Path.Combine("EBWebView", "Default", "Cache"),
+				         Path.Combine("EBWebView", "Default", "Code Cache")
+			         })
+			{
+				var path = Path.Combine(userDataFolder, relative);
+				try
+				{
+					if (!Directory.Exists(path))
+						continue;
+
+					Directory.Delete(path, recursive: true);
+					cleared = true;
+				}
+				catch (Exception ex)
+				{
+					failed = true;
+					Console.WriteLine($"[WebView] Could not clear stale cache '{path}': {ex.Message}");
+				}
+			}
+
+			if (failed)
+				return; // Leave the marker absent so the next launch retries.
+
+			File.WriteAllText(markerPath, version);
+			if (cleared)
+				Console.WriteLine($"[WebView] Cleared stale asset cache for version {version}.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"[WebView] Stale asset cache check failed: {ex.Message}");
+		}
+	}
+
+	private static string ResolveAssetCacheVersion()
+	{
+		var version = "";
+		try
+		{
+			version = AppInfo.Current.VersionString;
+		}
+		catch
+		{
+			// AppInfo may not be ready during early tooling startup.
+		}
+
+		if (string.IsNullOrWhiteSpace(version))
+			version = typeof(MauiShell).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+		// The assembly timestamp changes on every build, including `dotnet run`,
+		// so developer builds also pick up changed JS/CSS instead of a stale cache.
+		try
+		{
+			var location = typeof(MauiShell).Assembly.Location;
+			if (!string.IsNullOrWhiteSpace(location) && File.Exists(location))
+				version += ":" + File.GetLastWriteTimeUtc(location).Ticks;
+		}
+		catch
+		{
+			// Location can be empty in single-file/packaged layouts.
+		}
+
+		return version;
+	}
+#endif
 
 	protected override void OnResume()
 	{
