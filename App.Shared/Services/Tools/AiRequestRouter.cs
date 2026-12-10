@@ -52,6 +52,7 @@ public sealed class AiRequestRouter
         IReadOnlyList<IToolModule> activeModules,
         string? conversationId,
         string sourceLabel,
+        IReadOnlyList<string>? recentTurns = null,
         CancellationToken ct = default)
     {
         // No HA session stickiness on the AI path — sticky sessions steal weather/etc. after a light command.
@@ -88,7 +89,7 @@ public sealed class AiRequestRouter
             timeoutCts.CancelAfter(DefaultTimeout);
 
             var session = _sessions.Get(conversationId);
-            var prompt = BuildPrompt(message, available, session);
+            var prompt = BuildPrompt(message, available, session, recentTurns);
             var systemPrompt = BuildSystemPrompt(available, _gate, session);
             string text;
             if (_localComplete.SupportsDirectChat(modelId))
@@ -295,8 +296,14 @@ public sealed class AiRequestRouter
         sb.Append("You are a tool router. Reply with ONLY one JSON object. No markdown, no prose, no thinking tags. ");
         sb.Append("Schema: {\"modules\":[\"...\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"short\"}. ");
         sb.Append("modules must be from the available list only. ");
-        sb.Append("Include a module only when one of its tools can carry out the request. If unsure, pure_chat=true. ");
-        sb.Append("pure_chat=true for general chat, coding, advice, stocks, crypto, and finance questions. ");
+        sb.Append("Include a module when its tools could carry out the request. A missing tool makes the assistant fail " +
+                 "and deny it has the capability; an extra attached tool only costs a little context, so prefer including " +
+                 "cheap read-only modules (Native, Notes, Calendar, Gallery, Pdf) when the request plausibly needs them. ");
+        sb.Append("pure_chat=true only when the answer is general knowledge or opinion you can give directly: " +
+                 "explaining concepts, coding, advice, chit-chat. ");
+        sb.Append("Use Native for anything that may have changed after training: product names, releases, versions, " +
+                 "news, prices, sports, or a question about a technology you do not recognise. Do not guess new products. ");
+        sb.Append("HomeAssistant and BrowserAgent are strict: include them only for a real device command or browser control. ");
 
         if (haSessionActive)
         {
@@ -333,11 +340,14 @@ public sealed class AiRequestRouter
             var caps = gate.EnabledNativeCapabilities();
             if (caps.Count > 0)
                 sb.Append("Native: ").Append(string.Join(", ", caps)).Append(". ");
+            if (gate.IsFunctionEnabled("Native", "SearchWeb"))
+                sb.Append("Search the web when the user asks about a product, technology, or event you may not know " +
+                          "or that may have changed; do not answer from memory and do not claim you cannot search. ");
         }
         if (Has("BrowserAgent"))
             sb.Append("BrowserAgent: control embedded browser only. ");
         if (Has("Skills"))
-            sb.Append("Skills: create a new skill from the user's request (create_skill). Use only when the user explicitly asks to create, make, save, or turn a workflow into a skill.");
+            sb.Append("Skills: create a new skill from the user's request (create_skill). Use when the user asks to create, make, generate, author, draft, save, or turn a workflow into a skill.");
 
         return sb.ToString().TrimEnd();
     }
@@ -345,7 +355,8 @@ public sealed class AiRequestRouter
     private static string BuildPrompt(
         string message,
         IReadOnlyList<string> available,
-        RoutingSession session)
+        RoutingSession session,
+        IReadOnlyList<string>? recentTurns)
     {
         bool Has(string module) => available.Any(m => m.Equals(module, StringComparison.OrdinalIgnoreCase));
         var haSessionActive = Has("HomeAssistant") &&
@@ -354,7 +365,8 @@ public sealed class AiRequestRouter
         var sb = new StringBuilder();
         sb.AppendLine("Available modules: " + string.Join(", ", available));
         sb.AppendLine("Example chat: {\"modules\":[],\"pure_chat\":true,\"target_module\":null,\"reason\":\"chit-chat\"}");
-        sb.AppendLine("Example finance: {\"modules\":[],\"pure_chat\":true,\"target_module\":null,\"reason\":\"general question\"}");
+        sb.AppendLine("Example concept: {\"modules\":[],\"pure_chat\":true,\"target_module\":null,\"reason\":\"explain a known concept\"}");
+        sb.AppendLine("Example unknown product: {\"modules\":[\"Native\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"new product name; needs web search\"}");
         if (Has("HomeAssistant"))
             sb.AppendLine("Example HomeAssistant: {\"modules\":[\"HomeAssistant\"],\"pure_chat\":false,\"target_module\":\"HomeAssistant\",\"reason\":\"kitchen light\"}");
         if (haSessionActive)
@@ -374,8 +386,25 @@ public sealed class AiRequestRouter
         if (Has("LemonadeVideo"))
             sb.AppendLine("Example video: {\"modules\":[\"LemonadeVideo\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"animate this image\"}");
         if (Has("Skills"))
-            sb.AppendLine("Example skill authoring: {\"modules\":[\"Skills\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"create a new skill from the workflow\"}");
+            sb.AppendLine("Example skill authoring: {\"modules\":[\"Skills\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"generate a skill from these prompts\"}");
+        if (session.HasRecentModules(ContextualRequestRouter.SessionTtl))
+            sb.AppendLine("Recently used modules in this chat: " + string.Join(", ", session.LastModules) +
+                          " (hint only; a short follow-up often continues that work).");
         sb.AppendLine();
+        if (recentTurns is { Count: > 0 })
+        {
+            sb.AppendLine("Recent turns in this chat (oldest first):");
+            var budget = 1200;
+            foreach (var turn in recentTurns.TakeLast(4))
+            {
+                var line = turn.Length <= 320 ? turn : turn[..320] + "…";
+                if (line.Length > budget)
+                    break;
+                budget -= line.Length;
+                sb.AppendLine(line);
+            }
+            sb.AppendLine();
+        }
         sb.AppendLine("User message:");
         sb.AppendLine(message.Length > 1500 ? message[..1500] : message);
         sb.AppendLine();

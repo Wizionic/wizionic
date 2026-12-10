@@ -16,6 +16,15 @@ public sealed class RoutingSession
     public string? LastClimateEntity { get; set; }
     public string? LastCoverEntity { get; set; }
 
+    /// <summary>Modules attached by the most recent routed turn (a hint, never enforced).</summary>
+    public IReadOnlyList<string> LastModules { get; set; } = Array.Empty<string>();
+    public DateTime? LastModulesAt { get; set; }
+
+    public bool HasRecentModules(TimeSpan ttl) =>
+        LastModules.Count > 0 &&
+        LastModulesAt is { } at &&
+        DateTime.UtcNow - at <= ttl;
+
     public bool IsActive(string module, TimeSpan ttl)
     {
         if (LastActiveModule != module || !LastToolCallAt.HasValue)
@@ -32,5 +41,8 @@ public interface IRoutingSessionStore
 {
     RoutingSession Get(string? conversationId);
     void RecordToolInvocation(string? conversationId, string module, string? entityId, string? action);
+
+    /// <summary>Remembers attached modules for the router prompt hint (merged, capped, never enforced).</summary>
+    void RecordModules(string? conversationId, IEnumerable<string> modules);
     void Clear(string? conversationId);
 }

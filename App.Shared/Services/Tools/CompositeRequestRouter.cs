@@ -30,6 +30,8 @@ public sealed class CompositeRequestRouter : IRequestRouter
         string message,
         IReadOnlyList<IToolModule> activeModules,
         string? conversationId = null,
+        IReadOnlyList<string>? recentTurns = null,
+        ToolExposureTier tier = ToolExposureTier.Tight,
         CancellationToken ct = default)
     {
         var mode = _keyStore.ToolRoutingMode;
@@ -43,13 +45,20 @@ public sealed class CompositeRequestRouter : IRequestRouter
 
         // Rules-only: session stickiness helps "make it brighter" without the wake word.
         // AI/Hybrid: no sticky HA session — re-classify every turn so weather after lights works.
-        var useStickiness = mode == ToolRoutingMode.Rules;
+        // Roomy: there is no router to recover a follow-up, so keep rules stickiness.
+        var useStickiness = mode == ToolRoutingMode.Rules || tier == ToolExposureTier.Roomy;
         var rulesRoute = _rules.ClassifyRules(
             message, activeModules, conversationId, useSessionStickiness: useStickiness);
 
         // Explicit skill invoke (/name, /skill name, run skill …) always wins over AI router.
         if (!string.IsNullOrWhiteSpace(rulesRoute.SkillId))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Skill" };
+
+        // Roomy: a large-context model can afford the pinned set, and on-demand loading
+        // recovers anything the rules miss. Paying a router round trip (and its
+        // misclassifications) is not worth it here.
+        if (tier == ToolExposureTier.Roomy)
+            return rulesRoute with { Source = "Roomy→Rules" };
 
         // 3D reconstruction is deterministic; do not let an AI router turn it into image generation.
         if (ContextualRequestRouter.MessageSuggests3DTools(message))
@@ -77,7 +86,7 @@ public sealed class CompositeRequestRouter : IRequestRouter
             return rulesRoute;
 
         if (mode == ToolRoutingMode.Ai)
-            return await _ai.ClassifyAsync(message, activeModules, conversationId, "AI", ct);
+            return await _ai.ClassifyAsync(message, activeModules, conversationId, "AI", recentTurns, ct);
 
         // Hybrid: when only predictable tools are enabled, a router-model call cannot
         // add useful discrimination — keep the zero-cost rules result.
@@ -91,7 +100,7 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (IsStrongRulesRoute(rulesRoute))
             return rulesRoute with { Source = "Hybrid→Rules" };
 
-        return await _ai.ClassifyAsync(message, activeModules, conversationId, "Hybrid", ct);
+        return await _ai.ClassifyAsync(message, activeModules, conversationId, "Hybrid", recentTurns, ct);
     }
 
     /// <summary>

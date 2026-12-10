@@ -39,6 +39,27 @@ public sealed class InMemoryRoutingSessionStore : IRoutingSessionStore
         session.LastToolCallAt = DateTime.UtcNow;
     }
 
+    public void RecordModules(string? conversationId, IEnumerable<string> modules)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId))
+            return;
+
+        var incoming = modules
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .ToList();
+        if (incoming.Count == 0)
+            return;
+
+        var session = _sessions.GetOrAdd(conversationId, _ => new RoutingSession());
+        var merged = session.LastModules
+            .Concat(incoming)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .TakeLast(6)
+            .ToList();
+        session.LastModules = merged;
+        session.LastModulesAt = DateTime.UtcNow;
+    }
+
     public void Clear(string? conversationId)
     {
         if (string.IsNullOrWhiteSpace(conversationId))

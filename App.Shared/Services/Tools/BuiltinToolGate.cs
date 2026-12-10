@@ -20,6 +20,14 @@ public sealed class BuiltinToolGate
 
     public bool IsToolEnabled(string id) => _keys.IsBuiltinToolEnabled(id);
 
+    /// <summary>Enabled built-in ids the user pinned to every chat turn (Tier 0).</summary>
+    public IReadOnlyList<string> PinnedToolIds =>
+        _keys.PinnedBuiltinToolIds
+            .Where(id => !string.IsNullOrWhiteSpace(id)
+                         && BuiltinToolCatalog.Find(id) is not null
+                         && IsToolEnabled(id))
+            .ToList();
+
     public bool IsModuleEnabled(string module)
     {
         var tools = BuiltinToolCatalog.ForModule(module);

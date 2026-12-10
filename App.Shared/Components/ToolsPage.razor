@@ -94,25 +94,39 @@
     <section class="cf-conn-section cf-builtin-section">
         <div class="cf-conn-section-head">
             <h2 class="cf-conn-section-title">Built-in</h2>
-            <span class="cf-builtin-hint">Only enabled tools are offered to chat · Search provider in Settings</span>
+            <span class="cf-builtin-hint">Always: every chat · Auto: on demand · Off: never · Search provider in Settings</span>
         </div>
         <div class="cf-builtin-tool-grid">
             @{ var activeModules = ActiveModuleNames; }
             @foreach (var t in VisibleBuiltinTools)
             {
-                var enabled = KeyStore.IsBuiltinToolEnabled(t.Id);
+                var exposure = KeyStore.GetBuiltinToolExposure(t.Id);
                 var available = activeModules.Contains(t.Module);
-                var state = !enabled ? "Off" : available ? "On" : "Needs setup";
-                <label class="cf-builtin-tool @(enabled ? "" : "is-off")" title="@t.Detail">
-                    <input type="checkbox"
-                           checked="@enabled"
-                           @onchange="e => ToggleBuiltinToolAsync(t, e)" />
-                    <span class="cf-builtin-chip-icon" aria-hidden="true">@t.Icon</span>
-                    <span class="cf-builtin-tool-body">
-                        <span class="cf-builtin-tool-label">@t.Label</span>
-                        <span class="cf-builtin-tool-state">@state</span>
+                var state = exposure == ToolExposure.Off
+                    ? "Off"
+                    : !available
+                        ? "Needs setup"
+                        : exposure == ToolExposure.Always ? "Every chat" : "On demand";
+                <div class="cf-builtin-tool @(exposure == ToolExposure.Off ? "is-off" : "")" title="@t.Detail">
+                    <span class="cf-builtin-tool-head">
+                        <span class="cf-builtin-chip-icon" aria-hidden="true">@t.Icon</span>
+                        <span class="cf-builtin-tool-body">
+                            <span class="cf-builtin-tool-label">@t.Label</span>
+                            <span class="cf-builtin-tool-state">@state</span>
+                        </span>
                     </span>
-                </label>
+                    <div class="cf-builtin-seg" role="group" aria-label="@(t.Label + " tool exposure")">
+                        @foreach (var option in ExposureOptions)
+                        {
+                            var selected = exposure == option;
+                            <button type="button"
+                                    class="cf-builtin-seg-btn @(selected ? "is-selected" : "")"
+                                    aria-pressed="@(selected ? "true" : "false")"
+                                    title="@ExposureTitle(option)"
+                                    @onclick="() => SetBuiltinExposureAsync(t, option)">@ToolExposureDefaults.Label(option)</button>
+                        }
+                    </div>
+                </div>
             }
         </div>
         <div class="cf-builtin-actions">
@@ -559,6 +573,11 @@
             var active = ActiveModuleNames;
             if (active.Count == 0)
                 return "All built-in tools are off — chat runs without tools.";
+
+            var pinned = ToolGate.PinnedToolIds.Count;
+            if (pinned > 0)
+                return $"{pinned} tool{(pinned == 1 ? "" : "s")} attach to every chat; the rest are chosen per turn.";
+
             if (mode == ToolRoutingMode.Hybrid && !ToolGate.HasContextualToolsEnabled(active))
                 return "Hybrid uses rules only — no ambiguous tools are enabled.";
             return mode switch
@@ -570,27 +589,35 @@
         }
     }
 
-    private async Task ToggleBuiltinToolAsync(BuiltinToolRow row, ChangeEventArgs e)
-    {
-        var enabled = e.Value is bool b
-            ? b
-            : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+    private static readonly ToolExposure[] ExposureOptions =
+        [ToolExposure.Off, ToolExposure.Auto, ToolExposure.Always];
 
-        await KeyStore.SetBuiltinToolEnabledAsync(row.Id, enabled);
+    private static string ExposureTitle(ToolExposure exposure) => exposure switch
+    {
+        ToolExposure.Always => "Attach to every chat turn",
+        ToolExposure.Off => "Never offer this tool to chat",
+        _ => "Attach when the turn needs it"
+    };
+
+    private async Task SetBuiltinExposureAsync(BuiltinToolRow row, ToolExposure exposure)
+    {
+        await KeyStore.SetBuiltinToolExposureAsync(row.Id, exposure);
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Tools);
         StateHasChanged();
     }
 
     private async Task EnableAllBuiltinToolsAsync()
     {
-        await KeyStore.SetDisabledBuiltinToolIdsAsync([]);
+        foreach (var row in VisibleBuiltinTools)
+            await KeyStore.SetBuiltinToolExposureAsync(row.Id, ToolExposure.Auto);
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Tools);
         StateHasChanged();
     }
 
     private async Task DisableAllBuiltinToolsAsync()
     {
-        await KeyStore.SetDisabledBuiltinToolIdsAsync(BuiltinToolCatalog.All.Select(t => t.Id));
+        foreach (var row in VisibleBuiltinTools)
+            await KeyStore.SetBuiltinToolExposureAsync(row.Id, ToolExposure.Off);
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Tools);
         StateHasChanged();
     }

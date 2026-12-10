@@ -78,10 +78,14 @@ Choose **Automatic**, **Wizionic Search**, **DuckDuckGo**, or **Custom**, then u
 Decides which tool **modules** (Native, Lemonade, Gallery, Notes, and so on) are attached before the model runs.
 
 - **Rules** — instant, no extra model call. Default.
-- **Hybrid** — rules for clear cases; a small model when the message is ambiguous. When only predictable tools are enabled (Time, Calculator, Notes, Calendar, Gallery, PDF), Hybrid stays on rules and skips the router model.
+- **Hybrid** — rules for clear cases; a small model when the message is ambiguous. It sees the last two exchanges, so a short follow-up like "confirm the default pack" classifies correctly. When only predictable tools are enabled (Time, Calculator, Notes, Calendar, Gallery, PDF), Hybrid stays on rules and skips the router model.
 - **AI router** — always classify with the routing model; falls back to rules only when that call fails. A Home Assistant pick is kept only when the message is a device command or includes the wake word.
 
-This is not the same as enabling MCP servers. Routing only chooses among modules that are already available. Turn individual built-in tools off under [Tools → Built-in](/help/tools); disabled tools are never offered to the model. Hosted router models (for example `wizionic/router`) appear in the routing dropdown but stay out of the normal chat model menu. If no routing model is selected, Wizionic uses the hosted `wizionic/router` when available. A local router installed during setup is auto-selected and takes precedence.
+This is not the same as enabling MCP servers. Routing only chooses among modules that are already available. Hosted router models (for example `wizionic/router`) appear in the routing dropdown but stay out of the normal chat model menu. If no routing model is selected, Wizionic uses the hosted `wizionic/router` when available. A local router installed during setup is auto-selected and takes precedence.
+
+Each built-in tool is **Off**, **Auto**, or **Always** under [Tools → Built-in](/help/tools). **Always** tools are attached to every chat, so a misrouted question can never take search or skill authoring away. Web search, Summarize URL, Weather, Time, Calculator, and Create skills start as **Always**; pinned tools are stored on this device. **Off** tools are never offered to the model.
+
+A model with a large context window (32k or more) skips the routing model entirely: rules, the pinned tools, and on-demand tool loading cover it. Smaller windows keep the Rules / AI / Hybrid choice above. The chat trace states which path ran.
 
 ## Chat HTTP inspector {#chat-http-inspector}
 

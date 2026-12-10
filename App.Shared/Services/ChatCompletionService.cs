@@ -56,6 +56,13 @@ public sealed class ChatCompletionService : IChatCompletionService
     private static string? _lemonadeLoadedName;
     private static int _lemonadeLoadedCtx;
 
+    /// <summary>Below this context window, pinned tools are not worth their schema prefill.</summary>
+    private const int PinnedToolsMinContext = ToolExposureTierPolicy.PinnedMinContext;
+    /// <summary>Below this, the no-tools fast path is kept and nothing is loaded mid-turn.</summary>
+    private const int EscalationMinContext = 8192;
+    /// <summary>Hard cap on functions loaded by load_tools in one turn.</summary>
+    private const int MaxEscalatedFunctions = 12;
+
     public ChatCompletionService(
         ChatModelCatalogService catalog,
         IKeyStore keyStore,
@@ -207,6 +214,12 @@ public sealed class ChatCompletionService : IChatCompletionService
             ChatOptions? chatOptions = null;
             _currentRoute = null;
 
+            // Tools actually sent this turn (route + Tier 0 pins + Tier 1 escalation stub).
+            var turnTools = new List<AITool>();
+            var escalatedFunctions = 0;
+            Func<string, string>? escalation = null;
+            AITool? escalationTool = null;
+
             if (supportsTools)
             {
                 var skillCtx = App.Shared.Services.Skills.SkillExecutionContext.Current;
@@ -227,18 +240,38 @@ public sealed class ChatCompletionService : IChatCompletionService
                 }
                 else
                 {
+                    var recentTurns = BuildRecentTurns(effectiveMessages, currentUser);
+                    var exposureTier = ToolExposureTierPolicy.ForContext(contextLimit);
                     var activeModules = _toolProvider.GetActiveModules();
                     route = await _router.ClassifyRequestAsync(
-                        lastUserMessage, activeModules, conversationId, ct);
+                        lastUserMessage, activeModules, conversationId,
+                        recentTurns, exposureTier, ct);
                     _currentRoute = route;
 
+                    // Hint for the next router call. Never enforced: the AI router may
+                    // use it, rules and the main model ignore it entirely.
+                    if (route.Modules.Count > 0)
+                        _sessions.RecordModules(conversationId, route.Modules);
+
                     // All tool-set decisions live in IRequestRouter (rules / AI / hybrid).
-                    _currentTools = route.HasTools
-                        ? _toolProvider.GetToolsForModules(route.Modules, includeMcp: route.IncludeMcp)
+                    // Tier 0: user-pinned built-ins ride every turn so a misrouted message
+                    // costs one extra tool call instead of a "I don't have that tool" reply.
+                    // Skipped on small context windows, where the schema cost is not worth it.
+                    var pinned = contextLimit >= PinnedToolsMinContext
+                        ? _toolGate.PinnedToolIds
+                        : [];
+                    _currentTools = route.HasTools || pinned.Count > 0
+                        ? _toolProvider.GetToolsForModules(
+                            route.Modules, includeMcp: route.IncludeMcp, pinnedToolIds: pinned)
                         : [];
 
                     var src = string.IsNullOrWhiteSpace(route.Source) ? "Rules" : route.Source;
                     var reason = string.IsNullOrWhiteSpace(route.Reason) ? "" : $" ({route.Reason})";
+                    _trace.Record(
+                        $"🧭 Context: {ToolExposureTierPolicy.Label(exposureTier)} " +
+                        $"({ToolExposureTierPolicy.FormatContext(contextLimit)}) · " +
+                        $"router {(exposureTier == ToolExposureTier.Roomy ? "skipped" : _keyStore.ToolRoutingMode.ToString())} · " +
+                        $"pins {pinned.Count} · recent turns {recentTurns.Count}");
                     if (route.HasTools)
                     {
                         var modList = string.Join("+", route.Modules);
@@ -251,6 +284,9 @@ public sealed class ChatCompletionService : IChatCompletionService
                     {
                         _trace.Record($"🧭 Route: {src} → PureChat{reason}");
                     }
+
+                    if (!route.HasTools && _currentTools.Count > 0)
+                        _trace.Record("📌 Pinned tools kept available (Tier 0): search and skill authoring cannot be lost to a misroute.");
 
                     if (route.TargetModule == "HomeAssistant"
                         && route.Reason?.Contains("active session", StringComparison.OrdinalIgnoreCase) == true)
@@ -422,9 +458,85 @@ public sealed class ChatCompletionService : IChatCompletionService
                     && ContextualRequestRouter.ShouldEnforceBrowserTools(route))
                     AppendSystemInstruction(chatHistory, BuildBrowserToolEnforcementPrompt());
 
+                // Tier 1: the model can pull in a group it was not given instead of
+                // reporting that the capability does not exist. Below the 8k floor the
+                // no-tools fast path wins; above it the stub is cheap enough to always offer.
+                if (contextLimit >= EscalationMinContext)
+                {
+                    var attachedNames = new HashSet<string>(
+                        _currentTools.OfType<AIFunction>().Select(f => f.Name),
+                        StringComparer.OrdinalIgnoreCase);
+                    var loadable = LoadableToolGroups(route, attachedNames);
+                    if (loadable.Count > 0)
+                    {
+                        escalation = asked =>
+                        {
+                            var group = loadable.FirstOrDefault(g =>
+                                g.Key.Equals(asked?.Trim() ?? "", StringComparison.OrdinalIgnoreCase));
+                            if (string.IsNullOrWhiteSpace(group.Key))
+                            {
+                                _trace.Record($"🧭 load_tools: unknown group '{asked}'");
+                                return "Unknown group. Use one of: " +
+                                       string.Join(", ", loadable.Select(g => g.Key)) + ".";
+                            }
+
+                            var budget = MaxEscalatedFunctions - escalatedFunctions;
+                            if (budget <= 0)
+                            {
+                                _trace.Record($"🧭 load_tools({group.Key}) → budget used");
+                                return "The tool budget for this turn is used up. Continue with the tools you have.";
+                            }
+
+                            var tools = group.Key.Equals("MCP", StringComparison.OrdinalIgnoreCase)
+                                ? _toolProvider.GetToolsForModules([], includeMcp: true)
+                                : _toolProvider.GetToolsForModules([group.Key], includeMcp: false);
+
+                            var added = new List<string>();
+                            foreach (var tool in tools)
+                            {
+                                if (tool is AIFunction fn)
+                                {
+                                    if (attachedNames.Contains(fn.Name) || added.Count >= budget)
+                                        continue;
+                                    attachedNames.Add(fn.Name);
+                                    added.Add(fn.Name);
+                                }
+                                turnTools.Add(tool);
+                            }
+
+                            escalatedFunctions += added.Count;
+                            if (added.Count > 0)
+                                _sessions.RecordModules(conversationId, [group.Key]);
+
+                            _trace.Record(added.Count > 0
+                                ? $"🧭 load_tools({group.Key}) → {added.Count} tool(s): {string.Join(", ", added)}"
+                                : $"🧭 load_tools({group.Key}) → nothing new");
+
+                            return added.Count > 0
+                                ? $"Loaded {group.Key}. Now available: {string.Join(", ", added)}."
+                                : $"{group.Key} is already loaded or unavailable on this device.";
+                        };
+
+                        escalationTool = ToolEscalationModule.Create(loadable, escalation);
+
+                        AppendSystemInstruction(
+                            chatHistory,
+                            "More tool groups exist than are listed right now (notes, calendar, gallery, PDF, " +
+                            "local/cloud image, 3D, audio, video, connectors). If the user asks for one of those " +
+                            $"and its tool is not in your list, call `{ToolEscalationModule.ToolName}` with the group " +
+                            "name. Do not say a capability is unavailable before trying it.");
+
+                        _trace.Record($"🔎 Loadable groups: {string.Join(", ", loadable.Select(g => g.Key))}");
+                    }
+                }
+
                 // Pure chat / empty tools: skip UseFunctionInvocation entirely (big TTFT win).
+                turnTools.AddRange(_currentTools);
+                if (escalationTool is not null)
+                    turnTools.Add(escalationTool);
+
                 var inner = WrapForInspector(baseClient, modelId);
-                if (_currentTools.Count == 0)
+                if (turnTools.Count == 0)
                 {
                     client = inner;
                     chatOptions = new ChatOptions { MaxOutputTokens = defaultMaxOutputTokens };
@@ -439,6 +551,17 @@ public sealed class ChatCompletionService : IChatCompletionService
                             c.FunctionInvoker = async (invocation, token) =>
                             {
                                 var name = invocation.Function.Name;
+                                if (escalation is not null &&
+                                    name.Equals(ToolEscalationModule.ToolName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var asked = invocation.Arguments?.TryGetValue("module", out var raw) == true
+                                        ? raw?.ToString() ?? ""
+                                        : "";
+                                    var manifest = escalation(asked);
+                                    // The next iteration must see the group's real schemas.
+                                    invocation.Options.Tools = turnTools.ToList();
+                                    return manifest;
+                                }
                                 if (homeTools?.Contains(name) == true && !ProjectHomeIntent.Allows(homeIntent, name))
                                     return "This Home Assistant action was not requested.";
                                 var result = await TraceAndInvokeAsync(invocation, token);
@@ -454,7 +577,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                         .Build();
                     chatOptions = new ChatOptions
                     {
-                        Tools = _currentTools.ToList(),
+                        Tools = turnTools,
                         MaxOutputTokens = defaultMaxOutputTokens
                     };
                 }
@@ -1156,6 +1279,95 @@ public sealed class ChatCompletionService : IChatCompletionService
         }
 
         chatHistory.Insert(0, new AiChatMessage(ChatRole.System, instruction));
+    }
+
+    /// <summary>
+    /// Groups the model may pull in with <c>load_tools</c>. Actuating modules
+    /// (Home Assistant, browser) stay rule/router-gated because they depend on the
+    /// route-level safety prompts, and modules already attached are not listed.
+    /// </summary>
+    private static readonly Dictionary<string, string> ToolGroupBlurbs =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Notes"] = "notebooks and note entries",
+            ["Calendar"] = "calendars, events and appointments",
+            ["Gallery"] = "albums and saved or generated media",
+            ["Pdf"] = "write a PDF and save it to Documents",
+            ["Lemonade"] = "local image generate/edit and text-to-speech",
+            ["Lemonade3D"] = "turn an image into a 3D model (GLB)",
+            ["LemonadeAudio"] = "generate music or a sound effect",
+            ["LemonadeVideo"] = "generate a short video or animate an image",
+            ["Cloud"] = "cloud image generate/edit",
+            ["Skills"] = "create and edit skills"
+        };
+
+    private IReadOnlyList<KeyValuePair<string, string>> LoadableToolGroups(
+        RequestRoute route,
+        IReadOnlySet<string> attachedNames)
+    {
+        var routed = new HashSet<string>(route.Modules, StringComparer.OrdinalIgnoreCase);
+
+        // A module-level pin already attaches the whole module every turn.
+        var pinnedModules = _toolGate.PinnedToolIds
+            .Select(BuiltinToolCatalog.Find)
+            .Where(d => d is not null && d.Functions.Count == 0)
+            .Select(d => d!.Module)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var groups = new List<KeyValuePair<string, string>>();
+        foreach (var module in _toolProvider.GetActiveModules())
+        {
+            if (!ToolGroupBlurbs.TryGetValue(module.ModuleName, out var blurb))
+                continue;
+            if (routed.Contains(module.ModuleName) || pinnedModules.Contains(module.ModuleName))
+                continue;
+
+            // Skills adds only record_skill_fact, which is skill-run-only. Creating a skill
+            // is already pinned, so listing the group is noise.
+            if (module.ModuleName.Equals("Skills", StringComparison.OrdinalIgnoreCase) &&
+                attachedNames.Contains(App.Shared.Services.Skills.SkillAuthoringPrompts.CreateToolName))
+                continue;
+
+            // Every enabled function already attached (e.g. Skills when create_skill is pinned).
+            var functions = BuiltinToolCatalog.ForModule(module.ModuleName)
+                .Where(d => _toolGate.IsToolEnabled(d.Id))
+                .SelectMany(d => d.Functions)
+                .ToList();
+            if (functions.Count > 0 && functions.All(attachedNames.Contains))
+                continue;
+
+            groups.Add(new(module.ModuleName, blurb));
+        }
+
+        if (_toolProvider.GetToolsForModules([], includeMcp: true).Count > 0)
+            groups.Add(new("MCP", "connected MCP servers and OAuth connectors"));
+
+        return groups;
+    }
+
+    /// <summary>
+    /// Compressed recent turns for the router prompt (plan §4.3). The current user message is
+    /// passed separately, so it is excluded. Two exchanges, hard-truncated, no tool protocol.
+    /// </summary>
+    private static IReadOnlyList<string> BuildRecentTurns(
+        IReadOnlyList<StoreChatMessage> messages,
+        string? currentUser)
+    {
+        var turns = new List<string>();
+        for (var i = messages.Count - 2; i >= 0 && turns.Count < 4; i--)
+        {
+            var m = messages[i];
+            var role = m.Role ?? (m.User == currentUser ? "user" : "assistant");
+            var text = CleanTextForLlm(m.Content)?.Replace('\n', ' ').Trim() ?? "";
+            if (text.Length == 0)
+                continue;
+            if (text.Length > 160)
+                text = text[..160] + "…";
+            turns.Add((role.Equals("user", StringComparison.OrdinalIgnoreCase) ? "User: " : "Assistant: ") + text);
+        }
+
+        turns.Reverse();
+        return turns;
     }
 
     /// <summary>

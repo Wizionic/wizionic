@@ -1,3 +1,5 @@
+using App.Core.Tools;
+
 namespace App.Shared.Services.Tools;
 
 public enum RouteType
@@ -57,9 +59,19 @@ public record RequestRoute(
 /// </summary>
 public interface IRequestRouter
 {
+    /// <param name="recentTurns">
+    /// Recent "User: …" / "Assistant: …" lines for the router prompt. Rules ignore them.
+    /// </param>
+    /// <param name="tier">
+    /// <see cref="ToolExposureTier.Roomy"/> skips the routing model entirely (rules + pins +
+    /// on-demand loading are enough); <see cref="ToolExposureTier.Tight"/> keeps the configured
+    /// Rules / AI / Hybrid behaviour.
+    /// </param>
     Task<RequestRoute> ClassifyRequestAsync(
         string message,
         IReadOnlyList<IToolModule> activeModules,
         string? conversationId = null,
+        IReadOnlyList<string>? recentTurns = null,
+        ToolExposureTier tier = ToolExposureTier.Tight,
         CancellationToken ct = default);
 }
