@@ -79,7 +79,7 @@ Decides which tool **modules** (Native, Lemonade, Gallery, Notes, and so on) are
 
 - **Rules** — instant, no extra model call. Default.
 - **Hybrid** — rules for clear cases; a small model when the message is ambiguous. It sees the last two exchanges, so a short follow-up like "confirm the default pack" classifies correctly. When only predictable tools are enabled (Time, Calculator, Notes, Calendar, Gallery, PDF), Hybrid stays on rules and skips the router model.
-- **AI router** — always classify with the routing model; falls back to rules only when that call fails. A Home Assistant pick is kept only when the message is a device command or includes the wake word.
+- **AI router** - classify with the routing model. A wake word, a device command, or the open browser panel skips the model and keeps the rules route, because Home Assistant and the browser cannot be loaded on demand. Falls back to rules when the router call fails, and a Home Assistant pick is kept only for a device command or the wake word.
 
 This is not the same as enabling MCP servers. Routing only chooses among modules that are already available. Hosted router models (for example `wizionic/router`) appear in the routing dropdown but stay out of the normal chat model menu. If no routing model is selected, Wizionic uses the hosted `wizionic/router` when available. A local router installed during setup is auto-selected and takes precedence.
 

@@ -243,9 +243,11 @@ public sealed class ChatCompletionService : IChatCompletionService
                     var recentTurns = BuildRecentTurns(effectiveMessages, currentUser);
                     var exposureTier = ToolExposureTierPolicy.ForContext(contextLimit);
                     var activeModules = _toolProvider.GetActiveModules();
+                    var routeStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                     route = await _router.ClassifyRequestAsync(
                         lastUserMessage, activeModules, conversationId,
                         recentTurns, exposureTier, ct);
+                    var routeMs = System.Diagnostics.Stopwatch.GetElapsedTime(routeStarted).TotalMilliseconds;
                     _currentRoute = route;
 
                     // Hint for the next router call. Never enforced: the AI router may
@@ -270,7 +272,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                     _trace.Record(
                         $"🧭 Context: {ToolExposureTierPolicy.Label(exposureTier)} " +
                         $"({ToolExposureTierPolicy.FormatContext(contextLimit)}) · " +
-                        $"router {(exposureTier == ToolExposureTier.Roomy ? "skipped" : _keyStore.ToolRoutingMode.ToString())} · " +
+                        $"router {(route.Source == "Roomy→Rules" ? "skipped" : $"{_keyStore.ToolRoutingMode} {routeMs:0}ms")} · " +
                         $"pins {pinned.Count} · recent turns {recentTurns.Count}");
                     if (route.HasTools)
                     {
@@ -433,7 +435,7 @@ public sealed class ChatCompletionService : IChatCompletionService
 
                 var toolNames = _currentTools.OfType<AIFunction>().Select(f => f.Name).ToList();
                 _trace.Record(toolNames.Count > 0
-                    ? $"🔧 Tools ({toolNames.Count}): {string.Join(", ", toolNames)}"
+                    ? $"🔧 Tools ({toolNames.Count}, ~{EstimateToolSchemaTokens(_currentTools)} tok schema): {string.Join(", ", toolNames)}"
                     : "🔧 Tools: none");
 
                 if (toolNames.Any(n =>
@@ -471,10 +473,22 @@ public sealed class ChatCompletionService : IChatCompletionService
                     {
                         escalation = asked =>
                         {
+                            var askedName = asked?.Trim() ?? "";
                             var group = loadable.FirstOrDefault(g =>
-                                g.Key.Equals(asked?.Trim() ?? "", StringComparison.OrdinalIgnoreCase));
+                                g.Key.Equals(askedName, StringComparison.OrdinalIgnoreCase));
                             if (string.IsNullOrWhiteSpace(group.Key))
                             {
+                                // Already attached (e.g. Notes routed by the model itself):
+                                // say so plainly instead of calling it unknown.
+                                var known = ToolGroupBlurbs.Keys
+                                    .Concat(["MCP"])
+                                    .Any(k => k.Equals(askedName, StringComparison.OrdinalIgnoreCase));
+                                if (known)
+                                {
+                                    _trace.Record($"🧭 load_tools({askedName}) → already attached");
+                                    return $"{askedName} is already in your tool list. Call its tools directly.";
+                                }
+
                                 _trace.Record($"🧭 load_tools: unknown group '{asked}'");
                                 return "Unknown group. Use one of: " +
                                        string.Join(", ", loadable.Select(g => g.Key)) + ".";
@@ -1343,6 +1357,29 @@ public sealed class ChatCompletionService : IChatCompletionService
             groups.Add(new("MCP", "connected MCP servers and OAuth connectors"));
 
         return groups;
+    }
+
+    /// <summary>
+    /// Rough tool-schema cost: name + description + JSON schema, ~4 chars per token.
+    /// Used by the trace so routing decisions can be compared without capturing the body.
+    /// </summary>
+    private static int EstimateToolSchemaTokens(IReadOnlyList<AITool> tools)
+    {
+        var chars = 0;
+        foreach (var tool in tools)
+        {
+            if (tool is not AIFunction fn)
+            {
+                chars += 128;
+                continue;
+            }
+
+            chars += fn.Name.Length + (fn.Description?.Length ?? 0) + 64;
+            if (fn.JsonSchema is { } schema)
+                chars += schema.GetRawText().Length;
+        }
+
+        return chars / 4;
     }
 
     /// <summary>
