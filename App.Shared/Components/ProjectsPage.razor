@@ -1,4 +1,5 @@
 @using System.Text.Json
+@using App.Core.Lemonade
 @using App.Core.Skills
 @using App.Core.Storage
 @using App.Core.Workflows
@@ -18,6 +19,7 @@
 @inject App.Shared.Services.Projects.IProjectSearchService ProjectSearch
 @inject IGalleryStore GalleryStore
 @inject IChatMediaLibrary ChatMedia
+@inject ILemonade3DService Lemonade3D
 @inject ISyncService Sync
 @inject IAuthService Auth
 @inject INoteStore Notes
@@ -505,7 +507,7 @@
                          OnClose="ClosePreview"
                          OnSaved="NoteSaved" />
    }
-   else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" OnClose="ClosePreview"/>}
+   else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" CanMake3D="@Lemonade3D.IsAvailable" OnMake3D="Make3DFromPreview" OnClose="ClosePreview"/>}
    else{<header><strong>Document draft</strong><button type="button" class="project-icon-btn" @onclick="ClosePreview" aria-label="Close"><i class="bi bi-x-lg"></i></button></header><pre>@draft</pre>}
  </div>}
   </div>
@@ -1148,6 +1150,13 @@
         if(!await CommitNoteAsync())return;
         notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;
         preview=new(a.Name,a.ContentType,Convert.FromBase64String(a.DataBase64));draft=null;
+    }
+    Task Make3DFromPreview(Attachment a)
+    {
+        if(chatView==null){status="Open a project chat to make a 3D model.";return Task.CompletedTask;}
+        if(tab!="Chat")tab="Chat";
+        chatView.Open3DFromImage(a);
+        return Task.CompletedTask;
     }
     async Task Output(ProjectFile f){await Refresh();if(preview==null)await View(f);else status=$"{f.Name} is ready in Files.";draftFormat="";draft=null;}
     Task MediaOutput(ProjectMediaLink link)=>Guard(async()=>{await Refresh();if(preview==null)await ViewLinkedMedia(link);else status=$"{link.Title} is linked from Creations.";draftFormat="";draft=null;});

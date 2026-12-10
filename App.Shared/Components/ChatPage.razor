@@ -251,7 +251,7 @@
                                     @((MarkupString)FormatMessage(msg.Content ?? ""))
                                 </div>
                                 @if(ProjectId != null && msg.ProjectSources != null){ foreach(var src in msg.ProjectSources){<button class="btn btn-link-style" @onclick="()=>OnSource.InvokeAsync(src)">@src.Name · p. @src.Page</button>} }
-                                @if(ProjectId != null && msg.ProjectOutputs != null){foreach(var file in msg.ProjectOutputs){<button class="chat-doc-chip" @onclick="()=>OnSource.InvokeAsync(file)"><i class="bi @(file.FileId.Contains(":n:")?"bi-journal-text":"bi-file-earmark")"></i> @file.Name · @(file.FileId.Contains(":n:")?"Open":"Preview")</button>}}
+                                @if(ProjectId != null && msg.ProjectOutputs != null){foreach(var file in msg.ProjectOutputs){<button class="chat-doc-chip" @onclick="()=>OnSource.InvokeAsync(file)"><i class="bi @ProjectOutputIcon(file)" aria-hidden="true"></i> @file.Name · @(file.FileId.Contains(":n:")?"Open":"Preview")</button>}}
                                 @if (msg.Attachments != null && msg.Attachments.Any())
                                 {
                                     <div class="message-attachments" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
@@ -1186,6 +1186,8 @@
                   SourceBase64="@threeDSourceBase64"
                   SourceContentType="@threeDSourceContentType"
                   SourceName="@threeDSourceName"
+                  ShowAddToChat="@(ProjectId == null)"
+                  OnCompleted="On3DCompleted"
                   OnAddToChat="On3DAddedToChat" />
 
 @code {
@@ -3476,6 +3478,7 @@
     async Task LoadConversation(string id)
     {
         activeConvoId = id;
+        _projectMedia.Clear();
         if(ProjectId==null) await ConversationStore.SetLastConvoIdAsync(id);
         pendingFiles.Clear();
         contextStatusMessage = null;
@@ -3679,12 +3682,23 @@
         if (isSending || (string.IsNullOrWhiteSpace(currentMessage) && !pendingFiles.Any()))
             return;
 
+        // Project chats keep generated images as Creations links; make the newest one
+        // available to tools ("make this image 3D", "animate this image") again.
+        await HydrateProjectImageAsync();
+
         // Image models in the picker: prompt + Send → generate (or edit if an image is attached).
         if (IsImageGenerationModel)
         {
             await SendAsImageRequestAsync(currentMessage.Trim());
             return;
         }
+
+        // A bare "make this image 3D" opens the Make it 3D dialog instead of sending a chat turn.
+        // Compound prompts (audio/video/image creation) and prompts with no source image still go
+        // to the model so the native tool can chain steps.
+        if (!currentMessage.TrimStart().StartsWith("/", StringComparison.Ordinal)
+            && await TryOpen3DDialogForRequestAsync(currentMessage.Trim()))
+            return;
 
         isSending = true;
         _sendCts?.Cancel();
@@ -4189,6 +4203,7 @@
         activeConvoId = Guid.NewGuid().ToString();
         await ConversationStore.SetLastConvoIdAsync(activeConvoId);
         messages.Clear();
+        _projectMedia.Clear();
         pendingFiles.Clear();
         isTyping = false;
         _contextUsed = null;
@@ -4388,7 +4403,7 @@
         imageActionFeedback = null;
     }
 
-    void Open3DFromImage(Attachment att)
+    public void Open3DFromImage(Attachment att)
     {
         if (string.IsNullOrWhiteSpace(att.DataBase64))
             return;
@@ -4397,6 +4412,7 @@
         threeDSourceContentType = string.IsNullOrWhiteSpace(att.ContentType) ? "image/png" : att.ContentType;
         threeDSourceName = att.Name;
         show3DDialog = true;
+        StateHasChanged();
     }
 
     void Open3DFromPreview()
@@ -4418,15 +4434,20 @@
         if (!result.Success || result.Bytes is not { Length: > 0 })
             return;
 
+        // Projects already add the result (with the run trace) when the dialog saves.
+        if (ProjectId != null)
+            return;
+
         if (string.IsNullOrEmpty(activeConvoId))
         {
             activeConvoId = Guid.NewGuid().ToString();
             await ConversationStore.SetLastConvoIdAsync(activeConvoId);
         }
 
+        var run = _last3DRun;
         var now = DateTime.UtcNow;
         var extension = string.IsNullOrWhiteSpace(result.Extension) ? "glb" : result.Extension;
-        var name = $"lemonade-3d-{now:yyyyMMdd-HHmmss}.{extension}";
+        var name = run?.FileName ?? $"lemonade-3d-{now:yyyyMMdd-HHmmss}.{extension}";
         var contentType = string.IsNullOrWhiteSpace(result.ContentType)
             ? "model/gltf-binary"
             : result.ContentType;
@@ -4434,7 +4455,9 @@
             name,
             contentType,
             Convert.ToBase64String(result.Bytes),
-            result.Bytes.LongLength);
+            result.Bytes.LongLength,
+            run?.Saved?.AlbumId,
+            run?.Saved?.ImageId);
 
         messages.Add(new ChatMessage(
             Role: "assistant",
@@ -4442,7 +4465,7 @@
             ModelUsed: result.Model,
             Timestamp: now,
             Attachments: new List<Attachment> { attachment },
-            ToolTrace: "🍋 lemonade_3d_generate",
+            ToolTrace: run?.Trace ?? "🍋 lemonade_3d_generate",
             ItemId: Guid.NewGuid().ToString("N"),
             ModifiedAt: now));
 

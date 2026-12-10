@@ -28,7 +28,7 @@ For linked notes, select an entry (or its pencil) to edit it there with the basi
 
 ## Creating outputs
 
-Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Generated images, 3D models, audio, and video are saved to **Creations** and linked into the project — the chat shows a link chip and **Files** lists the linked media. Images generated in a project chat are saved to a Creations album named after the project. Ordinary text results stay in the chat. Ordinary chat can still save PDFs to the unfiled library.
+Choose a **Draft** format (PDF, Markdown, TXT, or HTML) before sending a request. Wizionic runs relevant tools first, then streams the document and opens the finished file in the chosen format. For example, ask it to search the web for recent news or check which lights are on and include the results in a report. Live tools require a model that supports tool calls. Generated images, 3D models, audio, and video are saved to **Creations** and linked into the project — the chat shows a link that opens the item in the right-side preview pane (resizable, with playing/orbiting plus **Copy** and **Make 3D** for images), and **Files** lists the linked media. Images generated in a project chat are saved to a Creations album named after the project. Ordinary text results stay in the chat. Ordinary chat can still save PDFs to the unfiled library.
 
 ## Skills
 

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security.Cryptography;
 using App.Core.Lemonade;
 using App.Core.Storage;
 using App.Core.Tools;
@@ -61,6 +62,7 @@ public sealed class Lemonade3DToolModule : IToolModule
                         "Turn an image into a textured 3D model (GLB) with Lemonade. " +
                         "Use when the user asks to make an image 3D, create a mesh/model, or reconstruct an object. " +
                         "Uses the latest image in this conversation unless generation_id is given. " +
+                        "Defaults match the Make it 3D dialog (TRELLIS resolution 512, model-default background/UV, random seed). " +
                         "The model is shown in chat and saved to Creations → 3D Models. " +
                         "Returns short ids only (never re-output model data)."
                 })
@@ -72,7 +74,10 @@ public sealed class Lemonade3DToolModule : IToolModule
         [Description("Optional generation_id of an earlier image in this chat.")] string? generationId = null,
         [Description("Optional description used to generate a reference image when the chat has no image.")] string? prompt = null,
         [Description("Optional Lemonade 3D model name; defaults to the configured 3D model.")] string? model = null,
-        [Description("Optional TRELLIS resolution: 512, 1024, or 1536.")] int? resolution = null,
+        [Description("Optional TRELLIS resolution: 512 (the Make it 3D default), 1024, or 1536.")] int? resolution = null,
+        [Description("Optional TRELLIS background removal: auto (default), threshold, or birefnet.")] string? background = null,
+        [Description("Optional TRELLIS UV atlas: auto (default), xatlas, or box.")] string? uv = null,
+        [Description("Optional seed for a reproducible mesh; omit for a random seed.")] long? seed = null,
         [Description("Optional output format: glb (default), stl, or obj when the model supports it.")] string? format = null,
         CancellationToken ct = default)
     {
@@ -83,9 +88,15 @@ public sealed class Lemonade3DToolModule : IToolModule
         {
             if (!_media.TryGetImage(convoId, generationId, out source) || source is null)
             {
-                _trace.Record($"   ❌ No image with generation_id={generationId} in this chat");
-                return $"No image with generation_id={generationId} was found in this chat. " +
-                       "Attach an image or generate one first, then try again.";
+                // Chat history can name an image from an earlier session; use the newest one.
+                _trace.Record($"   ⚠️ generation_id={generationId} is not in this session; using the latest image.");
+                _media.TryGetLatestImage(convoId, out source);
+                if (source is null)
+                {
+                    _trace.Record($"   ❌ No image with generation_id={generationId} in this chat");
+                    return $"No image with generation_id={generationId} was found in this chat. " +
+                           "Attach an image or generate one first, then try again.";
+                }
             }
         }
         else if (!_media.TryGetLatestImage(convoId, out source) || source is null)
@@ -139,6 +150,25 @@ public sealed class Lemonade3DToolModule : IToolModule
 
         _trace.Record($"🧊 lemonade_generate_3d(model={_threeD.GetModelLabel(selectedModel) ?? selectedModel}, source={modelSource})");
 
+        var isTrellis = IsTrellisModel(selectedModel);
+        // Match the Make it 3D dialog so an unqualified request produces the same mesh settings.
+        var effectiveResolution = resolution ?? (isTrellis ? 512 : (int?)null);
+        var effectiveBackground = NormalizeChoice(background);
+        var effectiveUv = NormalizeChoice(uv);
+
+        _trace.Record($"   🖼️ {DescribeImage(source)}");
+        _trace.Record(
+            $"   ⚙️ resolution={(effectiveResolution?.ToString() ?? "model default")}, " +
+            $"background={effectiveBackground}, uv={effectiveUv}, seed={(seed?.ToString() ?? "random")}");
+        if (!string.IsNullOrWhiteSpace(generationId)
+            && _media.TryGetLatestImage(convoId, out var newest) && newest != null
+            && !newest.GenerationId.Equals(generationId, StringComparison.OrdinalIgnoreCase))
+        {
+            _trace.Record(
+                $"   ⚠️ Using an earlier image ({generationId}); newest in this chat is " +
+                $"{newest.GenerationId} ({newest.Name}).");
+        }
+
         var progress = new Progress<string>(message => _trace.Record("   " + message));
         Lemonade3DResult result;
         try
@@ -146,7 +176,10 @@ public sealed class Lemonade3DToolModule : IToolModule
             result = await _threeD.GenerateAsync(new Lemonade3DRequest(
                 ImageBase64: source.Base64,
                 Model: selectedModel,
-                Resolution: resolution,
+                Resolution: effectiveResolution,
+                BgRemoval: effectiveBackground,
+                Uv: effectiveUv,
+                Seed: seed,
                 OutputFormat: string.IsNullOrWhiteSpace(format) ? "glb" : format.Trim()),
                 progress,
                 ct);
@@ -229,5 +262,45 @@ public sealed class Lemonade3DToolModule : IToolModule
             return null;
         var name = slot.Split('/', 2)[1].Trim();
         return name.Length == 0 ? null : name;
+    }
+
+    private bool IsTrellisModel(string model)
+    {
+        var name = model.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase)
+            ? model.Split('/', 2)[1]
+            : model;
+        var settings = _keyStore.GetLemonadeModelSettings(name);
+        var key = (settings?.Recipe ?? "") + " " + (settings?.Name ?? name);
+        return key.Contains("trellis", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeChoice(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            ? "auto"
+            : value.Trim();
+
+    /// <summary>Image identity in the trace so "same settings, different mesh" is diagnosable.</summary>
+    private static string DescribeImage(BufferedImage image)
+    {
+        var bytes = (long)(image.Base64.Length * 3L / 4L);
+        var age = DateTime.UtcNow - image.CreatedUtc;
+        var ageText = age.TotalMinutes < 1 ? $"{age.TotalSeconds:0}s"
+            : age.TotalHours < 1 ? $"{age.TotalMinutes:0}m"
+            : $"{age.TotalHours:0}h";
+        return $"id={image.GenerationId} name=\"{image.Name ?? "image"}\" type={image.ContentType} " +
+               $"~{Math.Max(1, bytes / 1024)} KB, {ageText} old, sha256={ShortHash(image.Base64)}";
+    }
+
+    private static string ShortHash(string base64)
+    {
+        try
+        {
+            var hash = SHA256.HashData(Convert.FromBase64String(base64));
+            return Convert.ToHexString(hash)[..12].ToLowerInvariant();
+        }
+        catch
+        {
+            return "unknown";
+        }
     }
 }
