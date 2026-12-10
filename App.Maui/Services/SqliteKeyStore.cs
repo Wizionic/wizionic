@@ -33,6 +33,7 @@ public class SqliteKeyStore : IKeyStore
     private const string ToolRoutingKey = "wasm-tool-routing";
     private const string BuiltinToolsKey = "wasm-builtin-tools";
     private const string BuiltinToolsConfiguredKey = "wasm-builtin-tools-configured";
+    private const string BuiltinToolPinsKey = "wasm-builtin-tool-pins";
     private const string WebSearchConfigKey = "wasm-web-search-config";
     private const string HelpModelsKey = "wasm-help-models";
     private const string SystemPromptKey = "wasm-system-prompt";
@@ -65,6 +66,7 @@ public class SqliteKeyStore : IKeyStore
     private OllamaConfig _ollamaConfig = new();
     private LemonadeConfig _lemonadeConfig = new();
     private HashSet<string> _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _pinnedBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
     private bool _builtinToolsConfigured;
     private WebSearchProviderKind _webSearchProvider = WebSearchDefaults.Provider;
     private string? _customSearchUrl;
@@ -162,6 +164,8 @@ public class SqliteKeyStore : IKeyStore
 
         var configuredJson = await GetItemAsync(BuiltinToolsConfiguredKey, ct);
         _builtinToolsConfigured = configuredJson is "1" or "true" or "True";
+
+        await LoadBuiltinToolPinsAsync(ct);
 
         var webSearchJson = await GetItemAsync(WebSearchConfigKey, ct);
         if (!string.IsNullOrEmpty(webSearchJson))
@@ -354,6 +358,7 @@ public class SqliteKeyStore : IKeyStore
         _ollamaConfig = new();
         _lemonadeConfig = new();
         _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
+        _pinnedBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
         _builtinToolsConfigured = false;
         _webSearchProvider = WebSearchDefaults.Provider;
         _customSearchUrl = null;
@@ -581,19 +586,48 @@ public class SqliteKeyStore : IKeyStore
     }
 
     public IReadOnlySet<string> DisabledBuiltinToolIds => _disabledBuiltinTools;
+    public IReadOnlySet<string> PinnedBuiltinToolIds => _pinnedBuiltinTools;
     public bool BuiltinToolsConfigured => _builtinToolsConfigured;
 
     public bool IsBuiltinToolEnabled(string id) =>
         !string.IsNullOrWhiteSpace(id) && !_disabledBuiltinTools.Contains(id);
+
+    public ToolExposure GetBuiltinToolExposure(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || _disabledBuiltinTools.Contains(id))
+            return ToolExposure.Off;
+        return _pinnedBuiltinTools.Contains(id) ? ToolExposure.Always : ToolExposure.Auto;
+    }
+
+    public async Task SetBuiltinToolExposureAsync(string id, ToolExposure exposure, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+
+        _disabledBuiltinTools.Remove(id);
+        _pinnedBuiltinTools.Remove(id);
+
+        if (exposure == ToolExposure.Off)
+            _disabledBuiltinTools.Add(id);
+        else if (exposure == ToolExposure.Always)
+            _pinnedBuiltinTools.Add(id);
+
+        _builtinToolsConfigured = true;
+        await SaveBuiltinToolsAsync(ct);
+    }
 
     public async Task SetBuiltinToolEnabledAsync(string id, bool enabled, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return;
 
         if (enabled)
+        {
             _disabledBuiltinTools.Remove(id);
+        }
         else
+        {
             _disabledBuiltinTools.Add(id);
+            _pinnedBuiltinTools.Remove(id);
+        }
 
         _builtinToolsConfigured = true;
         await SaveBuiltinToolsAsync(ct);
@@ -603,6 +637,7 @@ public class SqliteKeyStore : IKeyStore
     {
         _disabledBuiltinTools = new HashSet<string>(
             ids.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
+        _pinnedBuiltinTools.ExceptWith(_disabledBuiltinTools);
         _builtinToolsConfigured = true;
         await SaveBuiltinToolsAsync(ct);
     }
@@ -650,6 +685,39 @@ public class SqliteKeyStore : IKeyStore
             .ToList());
         await SetItemAsync(BuiltinToolsKey, json, ct);
         await SetItemAsync(BuiltinToolsConfiguredKey, _builtinToolsConfigured ? "1" : "0", ct);
+        await SetItemAsync(BuiltinToolPinsKey, JsonSerializer.Serialize(_pinnedBuiltinTools
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToList()), ct);
+    }
+
+    /// <summary>
+    /// Pins are device-local (not part of tools sync). First load seeds the Tier 0
+    /// defaults and persists them, so an empty list later means "user cleared it".
+    /// </summary>
+    private async Task LoadBuiltinToolPinsAsync(CancellationToken ct)
+    {
+        var pinsJson = await GetItemAsync(BuiltinToolPinsKey, ct);
+        if (pinsJson is null)
+        {
+            _pinnedBuiltinTools = new HashSet<string>(
+                ToolExposureDefaults.AlwaysPinned, StringComparer.OrdinalIgnoreCase);
+            await SetItemAsync(BuiltinToolPinsKey, JsonSerializer.Serialize(_pinnedBuiltinTools
+                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                .ToList()), ct);
+            return;
+        }
+
+        try
+        {
+            var ids = JsonSerializer.Deserialize<List<string>>(pinsJson);
+            _pinnedBuiltinTools = new HashSet<string>(
+                (ids ?? []).Where(id => !string.IsNullOrWhiteSpace(id)),
+                StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            _pinnedBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public WebSearchProviderKind WebSearchProvider => _webSearchProvider;

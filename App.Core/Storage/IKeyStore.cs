@@ -63,10 +63,15 @@ public interface IKeyStore
 
     /// <summary>Built-in tool ids the user turned off. Empty = every built-in is enabled.</summary>
     IReadOnlySet<string> DisabledBuiltinToolIds { get; }
+    /// <summary>Built-in tool ids pinned to every chat turn (device-local, not synced).</summary>
+    IReadOnlySet<string> PinnedBuiltinToolIds { get; }
     /// <summary>True after the user (or setup wizard) has explicitly chosen built-in tool state.</summary>
     bool BuiltinToolsConfigured { get; }
     bool IsBuiltinToolEnabled(string id);
+    /// <summary>Off (disabled), Always (pinned), or Auto (on demand).</summary>
+    ToolExposure GetBuiltinToolExposure(string id);
     Task SetBuiltinToolEnabledAsync(string id, bool enabled, CancellationToken ct = default);
+    Task SetBuiltinToolExposureAsync(string id, ToolExposure exposure, CancellationToken ct = default);
     Task SetDisabledBuiltinToolIdsAsync(IEnumerable<string> ids, CancellationToken ct = default);
     Task SetBuiltinToolsConfiguredAsync(bool configured, CancellationToken ct = default);
 

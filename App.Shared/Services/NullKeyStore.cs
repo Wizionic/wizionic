@@ -46,9 +46,14 @@ public sealed class NullKeyStore : IKeyStore
         Task.CompletedTask;
 
     public IReadOnlySet<string> DisabledBuiltinToolIds => new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public IReadOnlySet<string> PinnedBuiltinToolIds => new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public bool BuiltinToolsConfigured => false;
     public bool IsBuiltinToolEnabled(string id) => true;
+    public ToolExposure GetBuiltinToolExposure(string id) =>
+        string.IsNullOrWhiteSpace(id) ? ToolExposure.Off : ToolExposure.Auto;
     public Task SetBuiltinToolEnabledAsync(string id, bool enabled, CancellationToken ct = default) =>
+        Task.CompletedTask;
+    public Task SetBuiltinToolExposureAsync(string id, ToolExposure exposure, CancellationToken ct = default) =>
         Task.CompletedTask;
     public Task SetDisabledBuiltinToolIdsAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
         Task.CompletedTask;

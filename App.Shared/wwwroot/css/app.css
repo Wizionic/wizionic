@@ -7542,20 +7542,58 @@ html[data-theme="slate"] {
 }
 .cf-builtin-tool {
   display: flex;
-  align-items: center;
-  gap: 0.45rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
   min-width: 0;
   padding: 0.42rem 0.55rem;
   border: 1px solid var(--color-border, #e5e7eb);
   border-radius: 0.55rem;
   background: var(--color-bg-muted, #f3f4f6);
-  cursor: pointer;
   user-select: none;
+}
+.cf-builtin-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
 }
 .cf-builtin-tool.is-off {
   border-style: dashed;
   background: transparent;
   opacity: 0.62;
+}
+.cf-builtin-seg {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-bg, #fff);
+}
+.cf-builtin-seg-btn {
+  flex: 1 1 0;
+  min-height: 2rem;
+  min-width: 2.9rem;
+  padding: 0.15rem 0.35rem;
+  border: 0;
+  background: transparent;
+  font-size: 0.72rem;
+  line-height: 1.1;
+  color: var(--color-text-muted, #6b7280);
+  cursor: pointer;
+}
+.cf-builtin-seg-btn + .cf-builtin-seg-btn {
+  border-left: 1px solid var(--color-border, #e5e7eb);
+}
+.cf-builtin-seg-btn.is-selected {
+  background: var(--color-accent, #0d6efd);
+  color: #fff;
+  font-weight: 600;
+}
+.cf-builtin-seg-btn:focus-visible {
+  outline: 2px solid var(--color-accent, #0d6efd);
+  outline-offset: -2px;
 }
 .cf-builtin-tool input[type="checkbox"] {
   width: 1rem;

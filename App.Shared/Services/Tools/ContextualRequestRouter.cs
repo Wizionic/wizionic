@@ -38,10 +38,13 @@ public sealed class ContextualRequestRouter : IRequestRouter
         string message,
         IReadOnlyList<IToolModule> activeModules,
         string? conversationId = null,
+        IReadOnlyList<string>? recentTurns = null,
+        ToolExposureTier tier = ToolExposureTier.Tight,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         // Direct Rules mode (when Composite is not used): keep session stickiness.
+        // Rules never read recentTurns — session state is the only conversation memory here.
         return Task.FromResult(ClassifyRules(message, activeModules, conversationId, useSessionStickiness: true));
     }
 
@@ -452,8 +455,13 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (!Regex.IsMatch(m, @"\bskills?\b"))
             return false;
 
+        // Authoring verbs. "generate"/"author" are the ones users actually type
+        // ("can you generate a skill based on these prompts?"); the original list
+        // only had create/make/save-style verbs and missed them.
         return Regex.IsMatch(m,
-            @"\b(create|make|add|new|save|write|turn|convert|build|draft)\b");
+            @"\b(create|make|add|new|save|write|turn|convert|build|draft" +
+            @"|generate|author|design|define|assemble|compose|package|capture" +
+            @"|update|edit|rewrite|refactor|improve|fix)\b");
     }
 
     /// <summary>
@@ -484,13 +492,28 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         var m = message.ToLowerInvariant();
 
+        // Explicit search ask.
         // Avoid bare "latest" — it matches "append to the latest one" (notes) and similar.
-        return m.Contains("search") || m.Contains("look up") || m.Contains("lookup") ||
-               m.Contains("google") || m.Contains("news") ||
-               m.Contains("latest news") ||
-               m.Contains("the latest") && (m.Contains("news") || m.Contains("score") || m.Contains("price") || m.Contains("headline")) ||
-               m.Contains("current price") || m.Contains("today's") || m.Contains("todays") ||
-               m.Contains("what happened") || m.Contains("who won") || m.Contains("score");
+        if (m.Contains("search") || m.Contains("look up") || m.Contains("lookup") ||
+            m.Contains("google") || m.Contains("news") ||
+            m.Contains("latest news") ||
+            m.Contains("the latest") && (m.Contains("news") || m.Contains("score") || m.Contains("price") || m.Contains("headline")) ||
+            m.Contains("current price") || m.Contains("today's") || m.Contains("todays") ||
+            m.Contains("what happened") || m.Contains("who won") || m.Contains("score"))
+            return true;
+
+        // Recency / knowledge-gap signals: the answer may be newer than the model's
+        // training data, so the user expects a lookup rather than a guess.
+        if (Regex.IsMatch(m, @"\b(this|last|past)\s+(week|month|year|quarter)\b") ||
+            Regex.IsMatch(m, @"\b(recent|recently|latest|newest|currently|announced|announcement" +
+                             @"|released|release date|launched|just launched|upcoming|brand new" +
+                             @"|as of|right now|so far|these days|nowadays)\b") ||
+            Regex.IsMatch(m, @"\b(19|20)\d{2}\b"))
+            return true;
+
+        // "new technology", "new model", "new release" — a product the model may not know.
+        return Regex.IsMatch(m, @"\bnew\s+(tech|technology|model|release|product|version|feature|chip|gpu|cpu|api)\b")
+               || Regex.IsMatch(m, @"\b(version|v)\s*\d+(\.\d+)*\b");
     }
 
     public static bool MessageSuggestsWeather(string message)
