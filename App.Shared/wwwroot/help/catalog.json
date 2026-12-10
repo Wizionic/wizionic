@@ -26,6 +26,7 @@
     { "id": "settings-help-answers", "title": "Help answers", "file": "settings.md", "routes": ["/settings"], "audience": "howto", "anchor": "help-answers", "toc": false },
     { "id": "settings-system-prompt", "title": "Custom instructions", "file": "settings.md", "routes": ["/settings"], "audience": "howto", "anchor": "system-prompt", "toc": false },
     { "id": "tools", "title": "Tools, MCP, and connectors", "file": "tools-mcp.md", "routes": ["/tools"], "audience": "howto" },
+    { "id": "tools-builtin", "title": "Built-in tools", "file": "tools-mcp.md", "routes": ["/tools"], "audience": "howto", "anchor": "built-in", "toc": false },
     { "id": "web-search", "title": "Web search", "file": "web-search.md", "routes": ["/settings"], "audience": "howto" },
     { "id": "skills", "title": "Skills, workflows, and agents", "file": "skills-workflows.md", "routes": ["/tools"], "audience": "howto" },
     { "id": "agents", "title": "Agents", "file": "skills-workflows.md", "routes": ["/tools"], "audience": "howto", "anchor": "agents", "toc": false },

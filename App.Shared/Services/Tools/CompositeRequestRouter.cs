@@ -46,7 +46,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         // Rules-only: session stickiness helps "make it brighter" without the wake word.
         // AI/Hybrid: no sticky HA session — re-classify every turn so weather after lights works.
         // Roomy: there is no router to recover a follow-up, so keep rules stickiness.
-        var useStickiness = mode == ToolRoutingMode.Rules || tier == ToolExposureTier.Roomy;
+        // Picking the AI mode explicitly on a Roomy model double-asks for the router,
+        // which is also the A/B switch for measuring whether it still earns its round trip.
+        var rulesOnly = tier == ToolExposureTier.Roomy && mode != ToolRoutingMode.Ai;
+        var useStickiness = mode == ToolRoutingMode.Rules || rulesOnly;
         var rulesRoute = _rules.ClassifyRules(
             message, activeModules, conversationId, useSessionStickiness: useStickiness);
 
@@ -54,10 +57,20 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (!string.IsNullOrWhiteSpace(rulesRoute.SkillId))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Skill" };
 
+        // Wake word, device command, or open browser panel. These rules routes are
+        // deterministic, and Home Assistant / the browser are deliberately not loadable
+        // through load_tools, so the router must never discard them. Without this guard,
+        // "Hey bro, turn on the kitchen light" fell to pure chat in AI mode.
+        if (rulesRoute.TargetModule is "HomeAssistant" or "BrowserAgent")
+            return rulesRoute with
+            {
+                Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (device)"
+            };
+
         // Roomy: a large-context model can afford the pinned set, and on-demand loading
         // recovers anything the rules miss. Paying a router round trip (and its
         // misclassifications) is not worth it here.
-        if (tier == ToolExposureTier.Roomy)
+        if (rulesOnly)
             return rulesRoute with { Source = "Roomy→Rules" };
 
         // 3D reconstruction is deterministic; do not let an AI router turn it into image generation.

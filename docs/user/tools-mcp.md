@@ -7,13 +7,15 @@ title: Tools, MCP, and connectors
 
 Open [Tools](/tools). Tabs: **Tools**, **Skills**, **Workflows**, **Agents**. The toolbar icon reopens the last tab you used; a first visit opens **Tools**.
 
-## Built-in tools
+## Built-in tools {#built-in}
 
-Every built-in capability has three states under **Tools → Built-in**:
+Each built-in tool has one of three states under **Tools → Built-in**:
 
-- **Off** — never offered to the model, so it cannot be called even by a skill.
-- **Auto** — attached to the turn that needs it (default).
-- **Always** — attached to every chat.
+- **Always** — available in every chat. Best for tools you reach for constantly, such as search, time, or weather. It costs a little prompt space on every turn, so keep this list short.
+- **Auto** — added only when a question needs it. This is the default, and it is what keeps small local models fast.
+- **Off** — never offered. The assistant will say the tool is turned off rather than acting as if it failed.
+
+A card that shows **Needs setup** keeps its saved state, but the tool has no model or connection behind it yet — for example Cloud images without a provider key, or Home Assistant before it is configured. Setting it to **Always** does not install anything.
 
 Web search, Summarize URL, Weather, Time, Calculator, and Create skills start as **Always**, so a misrouted question cannot take search or skill authoring away. Everything else starts as **Auto**; Home Assistant and the embedded browser are desktop-only, and the desktop setup wizard asks whether you use Home Assistant before it installs local AI models (it starts off by default). Pins are stored on this device and are not synced.
 

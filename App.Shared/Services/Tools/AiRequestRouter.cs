@@ -124,46 +124,23 @@ public sealed class AiRequestRouter
 
             var parsed = TryParseRoute(text, available, sourceLabel, message);
             if (parsed != null)
-            {
-                var merged = MergeHardConstraints(parsed, fallback, available, sourceLabel, message);
-                return DropImplausibleHomeAssistant(merged, message);
-            }
+                return DropImplausibleHomeAssistant(parsed, message);
 
-            // AI empty / non-JSON: prefer rules if strong; else smart-home heuristic without wake word.
-            var soft = TrySoftHomeAssistant(message, available, sourceLabel);
-            if (soft != null && !fallback.HasTools)
-                return soft;
-
-            if (fallback.HasTools || fallback.TargetModule != null)
-                return Relabel(
-                    fallback,
-                    sourceLabel + "→Rules",
-                    string.IsNullOrWhiteSpace(text)
-                        ? "AI empty reply; used rules"
-                        : "AI reply not JSON: " + Truncate(text, 200) + "; used rules");
-
-            if (soft != null)
-                return soft;
-
+            // AI empty / non-JSON: the rules route already ran first, so it is the best
+            // remaining signal. Anything it missed is recovered by load_tools upstream.
             return Relabel(
                 fallback,
                 sourceLabel + "→Rules",
                 string.IsNullOrWhiteSpace(text)
-                    ? "AI empty reply"
-                    : "AI reply not JSON: " + Truncate(text, 200));
+                    ? "AI empty reply" + (fallback.HasTools ? "; used rules" : "")
+                    : "AI reply not JSON: " + Truncate(text, 200) + (fallback.HasTools ? "; used rules" : ""));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            var soft = TrySoftHomeAssistant(message, available, sourceLabel);
-            if (soft != null && !fallback.HasTools)
-                return soft;
             return Relabel(fallback, sourceLabel + "→Rules", "AI timeout");
         }
         catch (Exception ex)
         {
-            var soft = TrySoftHomeAssistant(message, available, sourceLabel);
-            if (soft != null && !fallback.HasTools)
-                return soft;
             return Relabel(fallback, sourceLabel + "→Rules", "AI error: " + Truncate(ex.Message, 50));
         }
     }
@@ -174,76 +151,6 @@ public sealed class AiRequestRouter
             ? note
             : route.Reason + " · " + note;
         return route with { Source = source, Reason = reason };
-    }
-
-    /// <summary>
-    /// When AI fails to return JSON, still route obvious smart-home requests without requiring a wake word.
-    /// (Wake word remains the rules-only gate.)
-    /// </summary>
-    private static RequestRoute? TrySoftHomeAssistant(
-        string message,
-        IReadOnlyList<string> available,
-        string sourceLabel)
-    {
-        if (!available.Contains("HomeAssistant", StringComparer.OrdinalIgnoreCase))
-            return null;
-        if (!ContextualRequestRouter.MessageSuggestsHomeAssistant(message))
-            return null;
-
-        var modules = new List<string> { "HomeAssistant" };
-        if (ContextualRequestRouter.MessageSuggestsUtilityTools(message)
-            && available.Contains("Native", StringComparer.OrdinalIgnoreCase))
-            modules.Add("Native");
-
-        return RequestRoute.WithModules(
-            modules,
-            "smart-home intent (AI fallback heuristic)",
-            targetModule: "HomeAssistant",
-            includeMcp: ContextualRequestRouter.MessageSuggestsConnectorTools(message),
-            source: sourceLabel + "→HA-heuristic");
-    }
-
-    /// <summary>
-    /// Keep the AI classification, but never drop a clear rule-detected tool intent
-    /// (Notes, Pdf, Calendar, Gallery, Native, wake-word HA / open browser). The small
-    /// router sometimes labels a multi-intent message as PureChat; the rules signal rescues it.
-    /// </summary>
-    private static RequestRoute MergeHardConstraints(
-        RequestRoute ai,
-        RequestRoute rules,
-        IReadOnlyList<string> available,
-        string sourceLabel,
-        string message)
-    {
-        var modules = new List<string>(ai.Modules);
-        foreach (var m in rules.Modules)
-        {
-            if (available.Contains(m, StringComparer.OrdinalIgnoreCase)
-                && !modules.Contains(m, StringComparer.OrdinalIgnoreCase))
-                modules.Add(m);
-        }
-
-        var target = ai.TargetModule ?? rules.TargetModule;
-        if (target != null
-            && available.Contains(target, StringComparer.OrdinalIgnoreCase)
-            && !modules.Contains(target, StringComparer.OrdinalIgnoreCase))
-            modules.Insert(0, target);
-
-        if (modules.Count == 0)
-            return ai; // both PureChat
-
-        var reason = ai.Reason ?? rules.Reason ?? "AI classification";
-        if (ai.Modules.Count == 0 && rules.Modules.Count > 0)
-            reason = (string.IsNullOrWhiteSpace(reason) ? "" : reason + " · ") + "kept rules tool intent";
-
-        return RequestRoute.WithModules(
-            modules,
-            reason,
-            targetModule: target,
-            includeMcp: ai.IncludeMcp
-                || rules.IncludeMcp
-                || ContextualRequestRouter.MessageSuggestsConnectorTools(message),
-            source: sourceLabel + "→AI");
     }
 
     /// <summary>
