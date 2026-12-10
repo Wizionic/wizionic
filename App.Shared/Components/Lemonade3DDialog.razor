@@ -1,4 +1,6 @@
 @using System.Diagnostics
+@using System.Security.Cryptography
+@using System.Text
 @using App.Core.Lemonade
 @using App.Core.Storage
 @using Microsoft.JSInterop
@@ -182,7 +184,7 @@
                 }
                 else if (_result is { Success: true })
                 {
-                    @if (OnAddToChat.HasDelegate)
+                    @if (OnAddToChat.HasDelegate && ShowAddToChat)
                     {
                         <button type="button" class="btn btn-primary" @onclick="AddToChat">
                             <i class="bi bi-chat-left-text"></i> Add to chat
@@ -216,6 +218,9 @@
     [Parameter] public string? SourceName { get; set; }
     [Parameter] public EventCallback<Lemonade3DResult> OnAddToChat { get; set; }
     [Parameter] public EventCallback<Lemonade3DCreationResult> OnSaved { get; set; }
+    [Parameter] public EventCallback<Lemonade3DRunInfo> OnCompleted { get; set; }
+    /// <summary>Hide Add to chat where the host already records the result (project chats).</summary>
+    [Parameter] public bool ShowAddToChat { get; set; } = true;
 
     private readonly List<LemonadeModelSettings> _models = new();
     private string? _selectedModel;
@@ -230,10 +235,12 @@
     private bool _savingToGallery;
     private bool _savedToGallery;
     private string? _saveError;
+    private Lemonade3DCreationResult? _lastSaved;
     private string? _error;
     private string? _progressText;
     private Lemonade3DResult? _result;
     private string? _resultBase64;
+    private string? _resultFileName;
     private CancellationTokenSource? _cts;
     private readonly Stopwatch _stopwatch = new();
     private TimeSpan _elapsed => _stopwatch.Elapsed;
@@ -266,6 +273,8 @@
         {
             _result = null;
             _resultBase64 = null;
+            _resultFileName = null;
+            _lastSaved = null;
             _error = null;
             _progressText = null;
             _busy = false;
@@ -369,8 +378,11 @@
 
             _result = result;
             _resultBase64 = result.ToBase64();
+            _resultFileName = ResultFileName;
             _progressText = "Saving to Gallery…";
             await SaveToGalleryAsync(result);
+            _stopwatch.Stop();
+            await OnCompleted.InvokeAsync(BuildRunInfo(result));
         }
         catch (Exception ex)
         {
@@ -416,7 +428,7 @@
 
             var saved = await ThreeDStore.SaveAsync(new Lemonade3DCreationRequest(
                 GlbBytes: result.Bytes,
-                FileName: ResultFileName,
+                FileName: _resultFileName ?? ResultFileName,
                 SourceImageBase64: SourceBase64,
                 SourceContentType: SourceContentType,
                 ThumbnailBase64: thumbnail,
@@ -424,6 +436,7 @@
 
             _savedToGallery = saved.Success;
             _saveError = saved.Success ? null : saved.Error;
+            _lastSaved = saved.Success ? saved : null;
 
             if (saved.Success)
                 await OnSaved.InvokeAsync(saved);
@@ -470,6 +483,79 @@
     }
 
     private void Cancel() => _cts?.Cancel();
+
+    /// <summary>
+    /// Provenance for the chat trace: which model ran, on which source image, with which
+    /// options, how long it took, and where the result was saved.
+    /// </summary>
+    private Lemonade3DRunInfo BuildRunInfo(Lemonade3DResult result)
+    {
+        var label = SelectedSettings?.Label;
+        if (string.IsNullOrWhiteSpace(label))
+            label = _selectedModel ?? "Lemonade 3D";
+
+        var sb = new StringBuilder();
+        var fileName = _resultFileName ?? ResultFileName;
+        sb.AppendLine($"🍋 Make it 3D · {label}");
+        sb.AppendLine(
+            $"Source: {SourceDisplayName} ({(string.IsNullOrWhiteSpace(SourceContentType) ? "image/png" : SourceContentType)}, " +
+            $"{FormatSize(SourceByteLength)}, sha256={ShortHash(SourceBase64)})");
+
+        var seed = string.IsNullOrWhiteSpace(_seedText) ? "random" : _seedText.Trim();
+        if (IsTrellis)
+            sb.AppendLine($"Options: resolution={_resolution} · background={ChoiceLabel(_bgRemoval)} · uv={ChoiceLabel(_uv)} · seed={seed}");
+        else if (IsTheNoise)
+            sb.AppendLine($"Options: octree={_octree} · triangles={_triangles:P0} · seed={seed}");
+        else
+            sb.AppendLine($"Options: seed={seed}");
+
+        sb.AppendLine(
+            $"Output: {fileName} ({FormatSize(result.Bytes?.LongLength ?? 0)}, {_stopwatch.Elapsed:m\\:ss})");
+        sb.AppendLine(_savedToGallery
+            ? "Saved: Creations → 3D Models"
+            : string.IsNullOrWhiteSpace(_saveError) ? "Not saved to Creations" : "Save failed: " + _saveError);
+
+        return new Lemonade3DRunInfo(result, fileName, sb.ToString().TrimEnd(), _stopwatch.Elapsed, _lastSaved);
+    }
+
+    private string SourceDisplayName =>
+        string.IsNullOrWhiteSpace(SourceName) ? "image" : SourceName.Trim();
+
+    private int SourceByteLength
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(SourceBase64))
+                return 0;
+            try { return Convert.FromBase64String(SourceBase64).Length; }
+            catch { return (int)(SourceBase64.Length * 3L / 4L); }
+        }
+    }
+
+    private static string ChoiceLabel(string value) =>
+        string.IsNullOrWhiteSpace(value) || value.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            ? "model default"
+            : value;
+
+    private static string FormatSize(long bytes) =>
+        bytes < 1024 ? $"{bytes} B"
+        : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.#} KB"
+        : $"{bytes / (1024.0 * 1024.0):0.#} MB";
+
+    private static string ShortHash(string? base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64))
+            return "unknown";
+        try
+        {
+            var hash = SHA256.HashData(Convert.FromBase64String(base64));
+            return Convert.ToHexString(hash)[..12].ToLowerInvariant();
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
 
     private async Task AddToChat()
     {

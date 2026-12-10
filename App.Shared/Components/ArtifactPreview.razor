@@ -5,8 +5,20 @@
 @inject IJSRuntime JS
 <aside class="artifact-preview" aria-label="File preview">
     <header><strong>@Name</strong>
+        @if (IsImage)
+        {
+            <button @onclick="CopyImage" title="Copy image" aria-label="Copy image"><i class="bi bi-clipboard"></i></button>
+            @if (CanMake3D && OnMake3D.HasDelegate)
+            {
+                <button @onclick="Make3D" title="Reconstruct a 3D model from this image with Lemonade" aria-label="Make 3D"><i class="bi bi-box"></i> Make 3D</button>
+            }
+        }
         @if (OpenHref != null) { <a href="@OpenHref" title="Open in Notes" aria-label="Open in Notes"><i class="bi bi-box-arrow-up-right"></i></a> }
         <button @onclick="Export" title="Download" aria-label="Download"><i class="bi bi-download"></i></button> <button @onclick="OnClose" title="Close preview" aria-label="Close preview">✕</button></header>
+    @if (!string.IsNullOrWhiteSpace(_copyStatus))
+    {
+        <p role="status" style="margin:0;padding:0 .5rem .35rem;font-size:.78rem;color:var(--cf-text-muted);">@_copyStatus</p>
+    }
     @if (Mime == "application/pdf")
     {
         @if (count > 0) {<div class="viewer-tools"><button aria-label="Previous page" disabled="@(page <= 1)" @onclick="() => Turn(-1)">‹</button> @(page) / @count <button aria-label="Next page" disabled="@(page >= count)" @onclick="() => Turn(1)">›</button>
@@ -29,9 +41,13 @@
     [Parameter] public string Mime { get; set; } = "";
     [Parameter] public int StartPage { get; set; } = 1;
     [Parameter] public string? OpenHref { get; set; }
+    [Parameter] public EventCallback<Attachment> OnMake3D { get; set; }
+    [Parameter] public bool CanMake3D { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     IJSObjectReference? module; ElementReference canvas; int page=1,count; double zoom=1; string? image,text,error,previewHtml;
     private string _base64 = "";
+    private string? _copyStatus;
+    private bool IsImage => Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
     private string Base64 => _base64;
     protected override void OnInitialized() {
         _base64 = Convert.ToBase64String(Bytes);
@@ -52,5 +68,22 @@
     async Task Turn(int delta){page=Math.Clamp(page+delta,1,count); await Draw();}
     async Task Zoom(double delta){zoom=Math.Clamp(zoom+delta,.5,3); await Draw();}
     async Task Export()=>await JS.InvokeVoidAsync("downloadBase64File",_base64,Name,Mime);
+    private async Task CopyImage()
+    {
+        try
+        {
+            var status = await JS.InvokeAsync<string>("copyImageFromDataUrl", _base64, Mime);
+            _copyStatus = status == "ok" ? "Copied to clipboard."
+                : status == "unsupported" ? "Clipboard image copy is not supported in this browser."
+                : "Copy failed: " + status;
+        }
+        catch (Exception ex)
+        {
+            _copyStatus = "Copy failed: " + ex.Message;
+        }
+    }
+    private Task Make3D() => OnMake3D.HasDelegate
+        ? OnMake3D.InvokeAsync(new Attachment(Name, Mime, _base64, Bytes.LongLength))
+        : Task.CompletedTask;
     public async ValueTask DisposeAsync(){ if(module!=null) try { await module.InvokeVoidAsync("close",canvas); await module.DisposeAsync(); } catch(JSException){} }
 }

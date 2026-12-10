@@ -94,9 +94,15 @@ public sealed class LemonadeVideoToolModule : IToolModule
         {
             if (!_media.TryGetImage(convoId, generationId, out source) || source is null)
             {
-                _trace.Record($"   ❌ No image with generation_id={generationId} in this chat");
-                return $"No image with generation_id={generationId} was found in this chat. " +
-                       "Attach an image or generate one first, then try again.";
+                // Chat history can name an image from an earlier session; use the newest one.
+                _trace.Record($"   ⚠️ generation_id={generationId} is not in this session; using the latest image.");
+                _media.TryGetLatestImage(convoId, out source);
+                if (source is null)
+                {
+                    _trace.Record($"   ❌ No image with generation_id={generationId} in this chat");
+                    return $"No image with generation_id={generationId} was found in this chat. " +
+                           "Attach an image or generate one first, then try again.";
+                }
             }
         }
         else if (wantsImage)
