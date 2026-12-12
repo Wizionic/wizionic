@@ -141,6 +141,47 @@ public class SqliteConversationStore : IConversationStore
         await WriteContentAsync(storageKey, json, ct);
     }
 
+    public async Task<ConversationRestoreResult> RestoreConversationAsync(
+        ConversationRestore restore,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(restore.Id))
+            throw new ArgumentException("A conversation id is required.", nameof(restore));
+
+        var id = restore.Id.Trim();
+        var ns = GetPrefix();
+        var storageKey = ns + ConvoPrefix + id;
+        var existing = await _db.GetConvoMetaByIdAsync(ns, id, ct);
+        var key = existing?.StorageKey ?? storageKey;
+        var title = NormalizeCustomTitle(restore.Title ?? "");
+        var messages = restore.Messages?.ToList() ?? [];
+        var now = DateTime.UtcNow.ToString("o");
+        var syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
+        var fingerprint = SyncFingerprint.ForConversation(
+            id, title, messages, restore.IsPasswordProtected, restore.ProtectionChangedTicks,
+            restore.IsPinned, restore.PinnedChangedTicks);
+
+        await WriteContentAsync(key, JsonSerializer.Serialize(messages), ct);
+
+        await _db.UpsertConvoMetaAsync(new SqliteHistoryDatabase.ConvoMetaRow(
+            key,
+            id,
+            ns,
+            title,
+            now,
+            syncEnabled,
+            fingerprint,
+            null,
+            true,
+            existing?.SortOrder ?? restore.SortOrder,
+            restore.IsPasswordProtected,
+            restore.ProtectionChangedTicks,
+            restore.IsPinned,
+            restore.PinnedChangedTicks), ct);
+
+        return new ConversationRestoreResult(true, id);
+    }
+
     public async Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default)
     {
         var deletedAt = DateTime.UtcNow;

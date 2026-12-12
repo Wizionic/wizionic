@@ -1,0 +1,696 @@
+@using App.Core.Auth
+@using App.Core.Backup
+@using App.Shared.Services.Backup
+@inject IBackupService Backup
+@inject IBackupFileSystem BackupFiles
+@inject IAuthService Auth
+@inject NavigationManager Nav
+@implements IDisposable
+
+<div class="@(Embedded ? "backup-page" : "settings-content backup-page")"
+     style="@(Embedded ? "" : "padding: 1rem 2rem; max-width: 1100px; margin: 0 auto;")">
+    @if (!Embedded)
+    {
+        <h4 class="help-heading">Backup <HelpGlyph Topic="backup" /></h4>
+    }
+    <p class="backup-lead">
+        Save your local data to a folder you choose. Open <code>README.html</code> in that
+        folder to read the backup in any browser.
+    </p>
+
+    @if (!Backup.IsSupported)
+    {
+        <div class="cf-sync-warning">
+            <strong>Backup is available in the desktop app.</strong>
+            <div class="mt-2">
+                The browser version cannot write to a folder on this device. Use the Windows or Linux
+                desktop app to create and restore backups.
+            </div>
+        </div>
+    }
+    else if (loading)
+    {
+        <div class="cf-info-box" role="status">Loading backup settings…</div>
+    }
+    else
+    {
+        @if (!Auth.IsAuthenticated)
+        {
+            <div class="cf-sync-warning">
+                <strong>Login required.</strong>
+                <div class="mt-2">Sign in before backing up or restoring your data.</div>
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2" @onclick="GoToLogin">Go to login</button>
+            </div>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <div class="@(messageIsError ? "cf-sync-warning" : "cf-sync-info-box")" role="status">@message</div>
+            }
+
+            <section class="settings-card">
+                <h3 class="help-heading" style="margin: 0 0 0.5rem;">Folder <HelpGlyph Topic="backup" /></h3>
+                <div class="backup-folder-row">
+                    <input class="form-control" @bind="settings.DestinationRoot"
+                           placeholder="@BackupFiles.GetDefaultRoot()" aria-label="Backup folder" />
+                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="ChooseFolderAsync">Choose folder</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OpenFolderAsync(settings.DestinationRoot)"
+                            disabled="@(string.IsNullOrWhiteSpace(settings.DestinationRoot))">Open</button>
+                </div>
+                <p class="backup-hint">
+                    Default: <code>@BackupFiles.GetDefaultRoot()</code>. Pick a folder outside the app's data
+                    folder, ideally on a drive with disk encryption.
+                </p>
+            </section>
+
+            <section class="settings-card">
+                <h3 class="help-heading" style="margin: 0 0 0.5rem;">What to back up</h3>
+                @foreach (var section in BackupSections.Implemented)
+                {
+                    <div class="backup-section-choice">
+                        <label class="backup-check">
+                            <input type="checkbox"
+                                   checked="@settings.Sections.Contains(section)"
+                                   @onchange="e => ToggleSection(section, e)" />
+                            <span>@BackupSections.Title(section)</span>
+                        </label>
+                        @if (settings.Sections.Contains(section) && section != BackupSection.Browser)
+                        {
+                            <div class="backup-item-row">
+                                <button type="button" class="btn btn-link-style btn-sm" @onclick="() => OpenItemPickerAsync(section)" disabled="@busy">
+                                    Choose items
+                                </button>
+                                <span class="backup-hint">@ItemSelectionLabel(section)</span>
+                            </div>
+                        }
+                    </div>
+                }
+                <label class="backup-check backup-check-warning">
+                    <input type="checkbox" @bind="settings.IncludeProtected" />
+                    <span>Include password-protected notebooks, chats, and albums</span>
+                </label>
+                <p class="backup-hint">
+                    Backups are <strong>not encrypted</strong>. If this is on, protected notebooks, chats,
+                    and Creations albums are readable in the backup folder. Turn it off to skip them.
+                </p>
+            </section>
+
+            <section class="settings-card">
+                <h3 class="help-heading" style="margin: 0 0 0.5rem;">Schedule</h3>
+                <div class="backup-schedule-row">
+                    <label>
+                        Automatic
+                        <select class="form-select" @bind="settings.Schedule">
+                            <option value="@BackupScheduleKind.Manual">Manual only</option>
+                            <option value="@BackupScheduleKind.OnLaunch">On launch (once a day)</option>
+                            <option value="@BackupScheduleKind.Daily">Daily</option>
+                            <option value="@BackupScheduleKind.Weekly">Weekly</option>
+                        </select>
+                    </label>
+                    @if (settings.Schedule is BackupScheduleKind.Daily or BackupScheduleKind.Weekly)
+                    {
+                        <label>
+                            Time
+                            <input type="time" class="form-control"
+                                   value="@settings.TimeOfDay"
+                                   @onchange="SetTime" />
+                        </label>
+                    }
+                    @if (settings.Schedule == BackupScheduleKind.Weekly)
+                    {
+                        <label>
+                            Day
+                            <select class="form-select" @bind="settings.WeeklyDay">
+                                @foreach (var day in Enum.GetValues<DayOfWeek>())
+                                {
+                                    <option value="@day">@day</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label>
+                        Keep
+                        <input type="number" class="form-control" min="1" max="365" @bind="settings.KeepRuns" />
+                    </label>
+                </div>
+                <p class="backup-hint">
+                    Automatic runs happen while the app is open. A missed daily or weekly run is caught up
+                    on the next launch. Manual runs are always available below.
+                </p>
+                <div class="backup-actions">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="SaveSettingsAsync" disabled="@busy">Save settings</button>
+                    <span class="backup-hint" role="status">@ScheduleSummary</span>
+                </div>
+            </section>
+
+            <section class="settings-card">
+                <h3 class="help-heading" style="margin: 0 0 0.5rem;">Back up or restore</h3>
+                <div class="backup-actions">
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="BackupNowAsync" disabled="@busy">
+                        @(busy ? "Backing up…" : "Back up now")
+                    </button>
+                    @if (busy)
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelRun">Cancel</button>
+                    }
+                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => OpenRestore(null)" disabled="@busy">
+                        Restore…
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OpenFolderAsync(LastBackupFolder)"
+                            disabled="@(string.IsNullOrWhiteSpace(LastBackupFolder))">
+                        Open last backup
+                    </button>
+                </div>
+                @if (progress is not null)
+                {
+                    <div class="backup-progress" role="status">
+                        <strong>@progress.Stage</strong>
+                        @if (progress.Total > 0)
+                        {
+                            <span>@progress.Completed / @progress.Total</span>
+                        }
+                    </div>
+                }
+                <div class="backup-status" role="status">
+                    <div>@LastRunText</div>
+                    @if (!string.IsNullOrWhiteSpace(status.LastError))
+                    {
+                        <div class="backup-hint">@status.LastError</div>
+                    }
+                </div>
+            </section>
+
+            @if (runs.Count > 0)
+            {
+                <section class="settings-card">
+                    <h3 class="help-heading" style="margin: 0 0 0.5rem;">Recent backups</h3>
+                    <p class="backup-hint">Sizes are logical file sizes. Unchanged media may be shared between runs on the same drive.</p>
+                    <div class="backup-run-list">
+                        @foreach (var run in runs.Take(12))
+                        {
+                            <div class="backup-run-row">
+                                <div>
+                                    <strong>@run.CreatedUtc.ToLocalTime().ToString("MMM d, yyyy HH:mm")</strong>
+                                    <div class="backup-hint">@run.ItemCount items · @BackupPaths.Bytes(run.TotalBytes) · @run.Status</div>
+                                    <div class="backup-hint backup-run-sections">@SectionSummary(run)</div>
+                                </div>
+                                <div class="backup-run-actions">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OpenFolderAsync(run.FolderPath)" title="Open this backup folder" aria-label="Open this backup folder">Open</button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => OpenRestore(run.FolderPath)" title="Restore this backup" aria-label="Restore this backup">Restore</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm backup-verify-btn" @onclick="() => VerifyRunAsync(run)" title="Verify backup" aria-label="Verify backup" disabled="@busy"><i class="bi bi-shield-check" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm backup-archive-btn" @onclick="() => OpenArchiveDialog(run)" title="Create .zip or encrypted archive" aria-label="Create archive" disabled="@busy"><i class="bi bi-file-earmark-zip" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm backup-delete-btn" @onclick="() => PromptDeleteRun(run)" title="Delete this backup" aria-label="Delete this backup" disabled="@busy"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+
+            @if (showRestore)
+            {
+                <BackupRestoreDialog InitialFolder="@restoreFolder" OnClose="CloseRestore" />
+            }
+
+            <ConfirmDialog IsVisible="@(pendingDeleteRun is not null)"
+                           Title="Delete backup?"
+                           Message="@DeleteBackupMessage"
+                           ConfirmText="Delete backup"
+                           OnConfirm="ConfirmDeleteRun"
+                           OnCancel="CancelDeleteRun" />
+
+            @if (archiveRun is not null)
+            {
+                <BackupArchiveDialog Run="archiveRun" OnClose="CloseArchiveDialog" />
+            }
+
+            @if (showItemPicker && pickerSection is not null)
+            {
+                <BackupItemPickerDialog @key="pickerSection"
+                                        IsVisible="true"
+                                        Title="@($"Choose {BackupSections.Title(pickerSection.Value)}")"
+                                        Items="pickerItems"
+                                        Selected="pickerSelected"
+                                        OnApply="ApplyItemSelection"
+                                        OnClose="CancelItemPicker" />
+            }
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public bool Embedded { get; set; }
+    [Parameter] public bool Active { get; set; } = true;
+
+    private BackupSettings settings = new();
+    private BackupStatus status = new();
+    private List<BackupRunSummary> runs = [];
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageIsError;
+    private BackupProgress? progress;
+    private CancellationTokenSource? cts;
+    private bool showRestore;
+    private string? restoreFolder;
+    private bool _initialized;
+    private BackupRunSummary? pendingDeleteRun;
+    private BackupRunSummary? archiveRun;
+    private readonly Dictionary<string, HashSet<string>> itemSelections = new(StringComparer.OrdinalIgnoreCase);
+    private bool showItemPicker;
+    private BackupSection? pickerSection;
+    private List<BackupItemInfo> pickerItems = [];
+    private HashSet<string> pickerSelected = new(StringComparer.OrdinalIgnoreCase);
+
+    private string LastBackupFolder => status.LastRunPath ?? "";
+
+    private string DeleteBackupMessage => pendingDeleteRun is null
+        ? ""
+        : $"Delete the backup from {pendingDeleteRun.CreatedUtc.ToLocalTime():MMM d, yyyy HH:mm} " +
+          $"({BackupPaths.Bytes(pendingDeleteRun.TotalBytes)})? This removes the folder from disk and cannot be undone.";
+
+    private static string SectionSummary(BackupRunSummary run) =>
+        string.Join(" · ", run.Sections
+            .Where(s => s.Items > 0 || s.Bytes > 0)
+            .Select(s =>
+            {
+                var title = BackupSections.TryParse(s.Id, out var section)
+                    ? BackupSections.Title(section)
+                    : s.Id;
+                return $"{title} {s.Items} ({BackupPaths.Bytes(s.Bytes)})";
+            }));
+
+    private string LastRunText
+    {
+        get
+        {
+            if (status.IsRunning)
+                return "A backup is running…";
+            if (status.LastRunUtc is null)
+                return "No backup has run yet.";
+            var text = $"Last run: {status.LastRunUtc.Value.ToLocalTime():MMM d, yyyy HH:mm} · {status.LastStatus ?? "unknown"}";
+            if (status.LastBytes > 0)
+                text += $" · {BackupPaths.Bytes(status.LastBytes)}";
+            if (status.NextDueUtc is not null)
+                text += $" · next due {status.NextDueUtc.Value.ToLocalTime():MMM d, yyyy HH:mm}";
+            return text;
+        }
+    }
+
+    private string ScheduleSummary =>
+        settings.Schedule == BackupScheduleKind.Manual
+            ? "Manual only"
+            : settings.Schedule == BackupScheduleKind.OnLaunch
+                ? "Runs once a day when the app starts"
+                : settings.Schedule == BackupScheduleKind.Daily
+                    ? $"Daily at {settings.TimeOfDay}"
+                    : $"Weekly on {settings.WeeklyDay} at {settings.TimeOfDay}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Active)
+            await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Active && !_initialized)
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_initialized)
+            return;
+        _initialized = true;
+
+        if (!Backup.IsSupported)
+        {
+            loading = false;
+            return;
+        }
+
+        try
+        {
+            settings = await Backup.GetSettingsAsync();
+            settings.Sections = settings.Sections
+                .Where(BackupSections.Implemented.Contains)
+                .Distinct()
+                .ToList();
+            if (settings.Sections.Count == 0)
+                settings.Sections = BackupSections.Implemented.ToList();
+            status = await Backup.GetStatusAsync();
+            runs = (await Backup.ListBackupsAsync()).ToList();
+
+            itemSelections.Clear();
+            foreach (var (key, ids) in settings.ItemIds)
+            {
+                if (ids is { Count: > 0 })
+                    itemSelections[key] = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex)
+        {
+            message = "Could not load backup settings: " + ex.Message;
+            messageIsError = true;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void GoToLogin() => Nav.NavigateTo("/account");
+
+    private async Task ChooseFolderAsync()
+    {
+        try
+        {
+            var picked = await BackupFiles.PickFolderAsync(settings.DestinationRoot);
+            if (string.IsNullOrWhiteSpace(picked))
+                return;
+
+            settings.DestinationRoot = picked;
+            await SaveSettingsAsync();
+        }
+        catch (Exception ex)
+        {
+            message = "Could not choose a folder: " + ex.Message;
+            messageIsError = true;
+        }
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        if (busy)
+            return;
+
+        try
+        {
+            settings.KeepRuns = Math.Clamp(settings.KeepRuns, 1, 365);
+            settings.Sections = settings.Sections
+                .Where(BackupSections.Implemented.Contains)
+                .Distinct()
+                .ToList();
+            SyncItemIdsToSettings();
+            await Backup.SaveSettingsAsync(settings);
+            settings = await Backup.GetSettingsAsync();
+            status = await Backup.GetStatusAsync();
+            message = "Backup settings saved.";
+            messageIsError = false;
+        }
+        catch (Exception ex)
+        {
+            message = "Could not save backup settings: " + ex.Message;
+            messageIsError = true;
+        }
+    }
+
+    private void SyncItemIdsToSettings()
+    {
+        settings.ItemIds = itemSelections
+            .Where(kv => kv.Value.Count > 0)
+            .ToDictionary(
+                kv => kv.Key,
+                kv => kv.Value.ToList(),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void ToggleSection(BackupSection section, ChangeEventArgs args)
+    {
+        var enabled = args.Value is bool b && b;
+        if (enabled && !settings.Sections.Contains(section))
+            settings.Sections.Add(section);
+        else if (!enabled)
+        {
+            settings.Sections.Remove(section);
+            itemSelections.Remove(BackupSections.Id(section));
+        }
+    }
+
+    private string ItemSelectionLabel(BackupSection section)
+    {
+        if (!itemSelections.TryGetValue(BackupSections.Id(section), out var ids))
+            return "All items";
+        return ids.Count == 0 ? "All items" : $"{ids.Count} selected";
+    }
+
+    private async Task OpenItemPickerAsync(BackupSection section)
+    {
+        var items = await Backup.ListItemsAsync(section);
+        if (items.Count == 0)
+        {
+            message = $"No individual {BackupSections.Title(section)} items to choose.";
+            messageIsError = false;
+            return;
+        }
+
+        pickerSection = section;
+        pickerItems = items.ToList();
+        pickerSelected = itemSelections.TryGetValue(BackupSections.Id(section), out var existing)
+            ? new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        showItemPicker = true;
+    }
+
+    private void ApplyItemSelection(HashSet<string> selected)
+    {
+        if (pickerSection is null)
+            return;
+
+        var key = BackupSections.Id(pickerSection.Value);
+        if (selected.Count == 0 || selected.Count >= pickerItems.Count)
+            itemSelections.Remove(key);
+        else
+            itemSelections[key] = selected;
+
+        showItemPicker = false;
+        pickerSection = null;
+        pickerItems = [];
+        pickerSelected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void CancelItemPicker()
+    {
+        showItemPicker = false;
+        pickerSection = null;
+        pickerItems = [];
+        pickerSelected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void SetTime(ChangeEventArgs args)
+    {
+        var value = args.Value?.ToString();
+        settings.TimeOfDay = string.IsNullOrWhiteSpace(value) ? "02:00" : value;
+    }
+
+    private async Task BackupNowAsync()
+    {
+        if (string.IsNullOrWhiteSpace(settings.DestinationRoot))
+        {
+            message = "Choose a backup folder first.";
+            messageIsError = true;
+            return;
+        }
+
+        var sections = settings.Sections
+            .Where(BackupSections.Implemented.Contains)
+            .Distinct()
+            .ToList();
+        if (sections.Count == 0)
+        {
+            message = "Choose at least one section to back up.";
+            messageIsError = true;
+            return;
+        }
+
+        busy = true;
+        message = null;
+        progress = null;
+        cts = new CancellationTokenSource();
+        try
+        {
+            SyncItemIdsToSettings();
+            await Backup.SaveSettingsAsync(settings);
+            var reporter = new Progress<BackupProgress>(p =>
+            {
+                progress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var itemIds = itemSelections.Count == 0
+                ? null
+                : itemSelections.ToDictionary(
+                    kv => kv.Key,
+                    kv => (IReadOnlySet<string>)kv.Value,
+                    StringComparer.OrdinalIgnoreCase);
+            var summary = await Backup.CreateBackupAsync(new BackupRequest(sections, null, itemIds), reporter, cts.Token);
+            message = summary.Status == BackupRunStatuses.Complete
+                ? $"Backup complete: {summary.FolderPath} ({summary.ItemCount} items, {BackupPaths.Bytes(summary.TotalBytes)})."
+                : $"Backup finished with warnings: {summary.Error ?? "some items could not be written."}";
+            var sectionNotes = summary.Sections
+                .Where(s => !string.IsNullOrWhiteSpace(s.Notes))
+                .Select(s => $"{(BackupSections.TryParse(s.Id, out var parsed) ? BackupSections.Title(parsed) : s.Id)}: {s.Notes}")
+                .ToList();
+            if (sectionNotes.Count > 0)
+                message += " " + string.Join(" ", sectionNotes);
+            messageIsError = summary.Status != BackupRunStatuses.Complete;
+            status = await Backup.GetStatusAsync();
+            runs = (await Backup.ListBackupsAsync()).ToList();
+        }
+        catch (OperationCanceledException)
+        {
+            message = "Backup canceled.";
+            messageIsError = false;
+            status = await Backup.GetStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            message = "Backup failed: " + ex.Message;
+            messageIsError = true;
+            status = await Backup.GetStatusAsync();
+            runs = (await Backup.ListBackupsAsync()).ToList();
+        }
+        finally
+        {
+            busy = false;
+            progress = null;
+            cts?.Dispose();
+            cts = null;
+        }
+    }
+
+    private void CancelRun()
+    {
+        try { cts?.Cancel(); }
+        catch { /* ignore */ }
+    }
+
+    private async Task OpenFolderAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        try { await Backup.RevealAsync(path); }
+        catch (Exception ex)
+        {
+            message = "Could not open the folder: " + ex.Message;
+            messageIsError = true;
+        }
+    }
+
+    private async Task CloseRestore()
+    {
+        showRestore = false;
+        restoreFolder = null;
+        status = await Backup.GetStatusAsync();
+        runs = (await Backup.ListBackupsAsync()).ToList();
+    }
+
+    private void OpenRestore(string? folder)
+    {
+        restoreFolder = folder;
+        showRestore = true;
+    }
+
+    private void PromptDeleteRun(BackupRunSummary run)
+    {
+        pendingDeleteRun = run;
+    }
+
+    private void OpenArchiveDialog(BackupRunSummary run)
+    {
+        archiveRun = run;
+    }
+
+    private void CloseArchiveDialog()
+    {
+        archiveRun = null;
+    }
+
+    private async Task VerifyRunAsync(BackupRunSummary run)
+    {
+        busy = true;
+        message = null;
+        progress = null;
+        cts = new CancellationTokenSource();
+        try
+        {
+            var reporter = new Progress<BackupProgress>(p =>
+            {
+                progress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var result = await Backup.VerifyBackupAsync(run.FolderPath, reporter, cts.Token);
+            var text = result.Success
+                ? $"Verified {result.FilesChecked} files ({BackupPaths.Bytes(result.Bytes)})."
+                : $"Verification failed: {result.MissingFiles} missing, {result.MismatchedFiles} checksum mismatch(es).";
+            if (!result.Success && result.Errors.Count > 0)
+                text += " " + string.Join("; ", result.Errors.Take(3));
+            message = text;
+            messageIsError = !result.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            message = "Verification canceled.";
+            messageIsError = false;
+        }
+        catch (Exception ex)
+        {
+            message = "Could not verify the backup: " + ex.Message;
+            messageIsError = true;
+        }
+        finally
+        {
+            busy = false;
+            progress = null;
+            cts?.Dispose();
+            cts = null;
+        }
+    }
+
+    private void CancelDeleteRun()
+    {
+        pendingDeleteRun = null;
+    }
+
+    private async Task ConfirmDeleteRun()
+    {
+        var run = pendingDeleteRun;
+        pendingDeleteRun = null;
+        if (run is null)
+            return;
+
+        busy = true;
+        message = null;
+        try
+        {
+            await Backup.DeleteBackupAsync(run.FolderPath);
+            message = "Backup deleted.";
+            messageIsError = false;
+        }
+        catch (Exception ex)
+        {
+            message = "Could not delete the backup: " + ex.Message;
+            messageIsError = true;
+        }
+        finally
+        {
+            try
+            {
+                status = await Backup.GetStatusAsync();
+                runs = (await Backup.ListBackupsAsync()).ToList();
+            }
+            catch
+            {
+                // The folder operation already succeeded or failed; list refresh is best effort.
+            }
+            busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        try { cts?.Cancel(); } catch { }
+        cts?.Dispose();
+    }
+}

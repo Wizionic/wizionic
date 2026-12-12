@@ -1225,6 +1225,33 @@ A phone/tablet without Ollama can designate another online device as **AI server
 | Settings: tools, skills, local-ai, … | **Workflows** calendar + events with `WorkflowId` |
 | Browser bookmarks/apps (MAUI) | Login server URL (never a settings category) |
 | — | **Agent receipts** and the orchestrator checkbox (local preferences). Skill **names** are presence, not a sync item. Run bodies are encrypted SignalR frames, not WebRTC. |
+| — | **Backups**: a folder the user picks; never synced, never on the server. |
+
+---
+
+## Backup & Restore (desktop)
+
+Device-local, open-format backup to a user-chosen folder. It never touches the central
+server, the Home Server database, or the WebRTC sync hub. The encrypted local DB is
+**not** copied: restore would be impossible after losing the per-user key, and the file
+would not be readable by clicking it.
+
+| Piece | Detail |
+|-------|--------|
+| **Contracts** | `App.Core/Backup/*` — `IBackupService`, `IBackupFileSystem`, `IBackupSectionHandler`, manifest/settings/status DTOs. `UnsupportedBackupService` satisfies browser/host DI. |
+| **Sections** | `NotesBackupSection`, `CalendarBackupSection`, `ChatsBackupSection`, `CreationsBackupSection`, `ProjectsBackupSection`, `SkillsBackupSection`, `WorkflowsBackupSection`, `SettingsBackupSection` (safe, non-secret categories), `BrowserBackupSection` (folders, bookmarks, pinned sidebar apps). Handlers write only inside their section folder. |
+| **Format** | Dated run folder with `README.html`, `FORMAT.md`, `manifest.json` (SHA-256 list), and per-section folders (`notes/`, `calendar/`, `chats/`, `creations/`, `projects/`, `skills/`, `workflows/`, `settings/`, `browser/`). Human layer is HTML; restore reads the section JSON/YAML. Images, audio, chat attachments, album media, and project records are separate files. |
+| **Reuse** | Media blocks are content-hashed. On the same drive, an identical file from the newest previous run is hardlinked (or copied as a fallback) into the new run, so large Creations albums do not multiply per snapshot. Runs remain independently restorable. |
+| **Safety** | Write to `.partial-*`, then rename; stale partial folders are cleaned up on the next run. Restore verifies file hashes. **Verify** re-hashes every manifest file. Retention deletes only folders with a valid Wizionic manifest. `IBackupFileSystem` rejects paths that escape the selected root. |
+| **Schedule** | `BackupScheduler` is ticked by `WorkflowDueHost` (MAUI/Linux) and runs at most once per check. Missed daily/weekly runs catch up after launch. Runs are deterministic and do not call a model. |
+| **Tool** | `BackupToolModule` (`Backup`): `backup_now`, `list_backups`, `backup_status`. Writes only to the configured root; restore/delete are never agent tools. Skills list `Backup` / `backup_now` in `allowed-tools`. |
+| **Restore** | Merge (add missing, undelete), Replace (overwrite matching), or restore-as-copy. Notes use `INoteStore.RestoreNotebookAsync`; chats use `IConversationStore.RestoreConversationAsync`; both clear tombstones and stamp `LastUpdated` to now so sync propagates. Calendar and Creations use their normal upsert APIs. Projects replay raw `ProjectBlock` records; skills/workflows upsert their text definitions; settings apply the safe category blobs. Handlers support selected item ids for both export and restore. |
+| **Archive** | Recent runs can be packaged into a portable `.zip`, or a password-encrypted `.wzb` using PBKDF2-SHA256 + chunked AES-GCM. Restore can open either; encrypted archives are extracted to a temporary folder and cleaned up afterward. |
+| **UI** | Settings → **Backup** category (`BackupPage.razor`, `BackupRestoreDialog.razor`, `BackupItemPickerDialog.razor`, `BackupArchiveDialog.razor`), also reachable at `/backup` and from the empty Notes sidebar. Notes/Creations menus offer quick backups. Desktop only; the browser route explains that backup needs the native app. Recent runs show per-section sizes and offer Open / Restore / Verify / Archive / Delete. |
+| **Security** | Plaintext by design. Password-protected notebooks and Creations albums are included by default with a visible warning. No account key, session, login-server URL, OAuth token, or provider key is written. |
+| **Not in this cut** | OS-level scheduling, incremental file-level archives, WASM/mobile writes. |
+
+**Key files:** `App.Core/Backup/*`, `App.Core/Storage/TransactionalNoteStore.cs` (`RestoreNotebookAsync`), `App.Shared/Services/Backup/*`, `App.Shared/Services/Tools/BackupToolModule.cs`, `App.Shared/Components/BackupPage.razor`, `App.Shared/Components/BackupRestoreDialog.razor`, `App.Maui/Services/Backup/MauiBackupFileSystem.cs`
 
 ---
 

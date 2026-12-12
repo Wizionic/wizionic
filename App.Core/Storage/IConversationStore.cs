@@ -41,4 +41,25 @@ public interface IConversationStore
     /// Sets sidebar order for chats (stable sort; does not change LastUpdated).
     /// </summary>
     Task ReorderConversationsAsync(IReadOnlyList<string> orderedIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Restores a conversation snapshot (backup import). Clears a local tombstone and
+    /// writes the title/flags from the backup. The restored chat is stamped as updated
+    /// now so the normal sync layer can propagate it.
+    /// </summary>
+    Task<ConversationRestoreResult> RestoreConversationAsync(
+        ConversationRestore restore,
+        CancellationToken ct = default);
 }
+
+public sealed record ConversationRestore(
+    string Id,
+    string Title,
+    IReadOnlyList<ChatMessage> Messages,
+    bool IsPinned = false,
+    long PinnedChangedTicks = 0,
+    bool IsPasswordProtected = false,
+    long ProtectionChangedTicks = 0,
+    int SortOrder = 0);
+
+public sealed record ConversationRestoreResult(bool Changed, string Id);

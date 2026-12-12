@@ -67,6 +67,7 @@ Bodies are AES-256-GCM encrypted before they are written (IndexedDB in the brows
 Extra protection **inside** Wizionic, for material you would not want visible in a quick look at an unlocked session:
 
 - Password-protect a **chat**, **notebook**, or **gallery album**. Unlocking those asks for the account password (not 2FA). Locked items stay blocked from AI tools until you unlock them in the UI.
+- **Backups are plaintext by default.** Settings → Backup writes notes, chats, calendar, Creations, projects, skills, workflows, non-secret settings, and browser bookmarks/apps to the folder you choose so they survive a lost account or device. Anyone with access to that folder can read them. Password-protected notebooks, chats, and albums are included by default; turn that off if the backup location is not trusted, and keep backups on an encrypted drive. The optional `.wzb` archive is password-encrypted and does not expose the backup folder itself.
 
 If a device is **lost or compromised**:
 

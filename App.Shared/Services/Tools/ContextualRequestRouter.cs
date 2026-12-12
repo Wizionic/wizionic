@@ -270,6 +270,14 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 source: "Rules");
         }
 
+        // Backup is a file action, not a notes/calendar edit. Check it before those intents.
+        if (MessageSuggestsBackupTools(message))
+        {
+            return Has("Backup")
+                ? RequestRoute.WithModules(["Backup"], "backup intent", source: "Rules")
+                : RequestRoute.PureChat("Backup is only available in the desktop app", "Rules");
+        }
+
         var imageIntent = MessageSuggestsImageTools(message);
         var galleryIntent = MessageSuggestsGalleryTools(message);
         var notesIntent = MessageSuggestsNotesTools(message);
@@ -801,6 +809,23 @@ public sealed class ContextualRequestRouter : IRequestRouter
     }
 
     /// <summary>
+    /// User wants to create or inspect a local backup. Deliberately narrow so ordinary
+    /// "back up a claim" or "restore my strength" language does not attach file tools.
+    /// </summary>
+    public static bool MessageSuggestsBackupTools(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant();
+        if (m.Contains("backup") || m.Contains("back up") || m.Contains("backups"))
+            return true;
+
+        return (m.Contains("save a copy") || m.Contains("archive my"))
+               && (m.Contains("notes") || m.Contains("notebook") || m.Contains("calendar") || m.Contains("data"));
+    }
+
+    /// <summary>
     /// User wants calendar list/add/update/delete or schedule language.
     /// </summary>
     public static bool MessageSuggestsCalendarTools(string message)
@@ -996,6 +1021,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             MessageSuggestsGalleryTools(m) || MessageSuggestsPdfTools(m) ||
             MessageSuggestsImageTools(m) || MessageSuggests3DTools(m) || MessageSuggestsAudioTools(m) ||
             MessageSuggestsVideoTools(m) || MessageSuggestsUtilityTools(m) ||
+            MessageSuggestsBackupTools(m) ||
             MessageSuggestsConnectorTools(m))
             return false;
 

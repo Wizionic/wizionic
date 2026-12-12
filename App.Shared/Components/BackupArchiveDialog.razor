@@ -1,0 +1,139 @@
+@using App.Core.Backup
+@using App.Shared.Services.Backup
+@inject IBackupService Backup
+@implements IDisposable
+
+@if (Run is not null)
+{
+    <div class="cal-modal-overlay" @onclick="Close">
+        <div class="cal-modal" style="width: min(560px, 100%);" @onclick:stopPropagation>
+            <h3>Archive backup</h3>
+            <p class="backup-hint">
+                @Run.CreatedUtc.ToLocalTime().ToString("MMM d, yyyy HH:mm") ·
+                @BackupPaths.Bytes(Run.TotalBytes)
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(createdPath))
+            {
+                <div class="cf-sync-info-box" role="status">
+                    Archive created: @createdPath
+                </div>
+                <div class="backup-actions">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="OpenFolderAsync">Open folder</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="Close">Done</button>
+                </div>
+            }
+            else
+            {
+                @if (!string.IsNullOrWhiteSpace(error))
+                {
+                    <div class="cf-sync-warning" role="status">@error</div>
+                }
+
+                <label>
+                    Password <span class="backup-hint">(optional)</span>
+                    <input type="password" class="form-control" @bind="passphrase" placeholder="Leave blank for a readable .zip" />
+                </label>
+                @if (!string.IsNullOrWhiteSpace(passphrase))
+                {
+                    <label>
+                        Confirm password
+                        <input type="password" class="form-control" @bind="confirmPassphrase" />
+                    </label>
+                    <p class="backup-hint">
+                        The password is not stored. A lost password cannot be recovered from the archive.
+                    </p>
+                }
+                else
+                {
+                    <p class="backup-hint">
+                        A plain .zip with the normal open-format files will be created next to the backup.
+                    </p>
+                }
+
+                @if (progress is not null)
+                {
+                    <div class="backup-progress" role="status">@progress.Stage</div>
+                }
+
+                <div class="backup-actions" style="justify-content: flex-end;">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Close" disabled="@busy">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="CreateAsync" disabled="@busy">
+                        @(busy ? "Creating…" : string.IsNullOrWhiteSpace(passphrase) ? "Create .zip" : "Create encrypted .wzb")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public BackupRunSummary? Run { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string passphrase = "";
+    private string confirmPassphrase = "";
+    private bool busy;
+    private string? error;
+    private string? createdPath;
+    private BackupProgress? progress;
+    private CancellationTokenSource? cts;
+
+    private async Task CreateAsync()
+    {
+        if (Run is null)
+            return;
+        if (!string.IsNullOrWhiteSpace(passphrase) && passphrase != confirmPassphrase)
+        {
+            error = "The two passwords do not match.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        cts = new CancellationTokenSource();
+        try
+        {
+            var reporter = new Progress<BackupProgress>(p =>
+            {
+                progress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            createdPath = await Backup.CreateArchiveAsync(Run.FolderPath, passphrase, reporter, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            error = "Archive creation canceled.";
+        }
+        catch (Exception ex)
+        {
+            error = "Could not create the archive: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+            progress = null;
+            cts?.Dispose();
+            cts = null;
+        }
+    }
+
+    private async Task OpenFolderAsync()
+    {
+        if (string.IsNullOrWhiteSpace(createdPath))
+            return;
+        try { await Backup.RevealAsync(System.IO.Path.GetDirectoryName(createdPath) ?? createdPath); }
+        catch { /* ignore */ }
+    }
+
+    private async Task Close()
+    {
+        await OnClose.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        try { cts?.Cancel(); } catch { }
+        cts?.Dispose();
+    }
+}

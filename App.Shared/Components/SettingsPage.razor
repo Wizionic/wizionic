@@ -8,6 +8,7 @@
 @inject App.Core.Configuration.IAppServerEndpoint ServerEndpoint
 @inject App.Core.UI.IAppRestartService AppRestart
 @inject App.Core.UI.IDesktopShellService DesktopShell
+@inject App.Core.Backup.IBackupFileSystem BackupFiles
 @inject App.Core.Setup.ISetupWizardHost SetupWizard
 @inject App.Shared.Services.ThemeService Theme
 @inject INavLayoutState NavLayout
@@ -73,6 +74,22 @@
             }
         </div>
     }
+    </section>
+
+    <section class="settings-section @SectionClass("backup")" data-settings-cat="backup">
+        @if (AppEnvironment.IsMaui && BackupFiles.IsSupported)
+        {
+            <BackupPage Embedded="true" Active="@(settingsCategory == "backup")" />
+        }
+        else
+        {
+            <div class="settings-card">
+                <h3 class="help-heading" style="margin: 0 0 0.25rem;">Backup <HelpGlyph Topic="backup" /></h3>
+                <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0;">
+                    Backup is available in the Windows and Linux desktop app.
+                </p>
+            </div>
+        }
     </section>
 
     <!-- Appearance -->
@@ -1122,14 +1139,47 @@
         new("you", "You", "bi-person"),
         new("chat", "Chat & AI", "bi-chat-dots"),
         new("device", "Device", "bi-pc-display"),
+        new("backup", "Backup", "bi-archive"),
         new("advanced", "Advanced", "bi-sliders"),
         new("about", "About", "bi-info-circle")
     ];
 
     private string settingsCategory = "appearance";
 
-    private static bool IsCategoryVisible(SettingsCategory category) =>
-        category.Id is not "device" and not "about" || AppEnvironment.IsMaui;
+    private bool IsCategoryVisible(SettingsCategory category)
+    {
+        if (category.Id == "backup")
+            return AppEnvironment.IsMaui && BackupFiles.IsSupported;
+        return category.Id is not "device" and not "about" || AppEnvironment.IsMaui;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        ApplyRequestedCategory();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void ApplyRequestedCategory()
+    {
+        try
+        {
+            var query = Nav.ToAbsoluteUri(Nav.Uri).Query;
+            foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var pair = part.Split('=', 2);
+                if (pair.Length != 2 || !pair[0].Equals("cat", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var id = Uri.UnescapeDataString(pair[1]);
+                if (SettingsCategories.Any(c => c.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && IsCategoryVisible(c)))
+                    settingsCategory = id;
+            }
+        }
+        catch
+        {
+            // A malformed query should not stop Settings from opening.
+        }
+    }
 
     private string SectionClass(string id) =>
         settingsCategory == id ? "is-active" : "";
@@ -1261,6 +1311,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        ApplyRequestedCategory();
+        Nav.LocationChanged += OnLocationChanged;
         Theme.OnChanged += OnThemeChangedFromService;
         Auth.OnChanged += OnAuthOrServerChanged;
         ServerEndpoint.OnChanged += OnAuthOrServerChanged;
@@ -2108,6 +2160,7 @@
 
     public void Dispose()
     {
+        Nav.LocationChanged -= OnLocationChanged;
         ChatHttpInspector.Changed -= OnChatHttpInspectorLogChanged;
         Theme.OnChanged -= OnThemeChangedFromService;
         Auth.OnChanged -= OnAuthOrServerChanged;

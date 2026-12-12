@@ -56,6 +56,10 @@ public static class SkillToolResolver
         ["skill-edit"] = "Skills",
         ["record_skill_fact"] = "Skills",
         ["create_skill"] = "Skills",
+        ["backup"] = "Backup",
+        ["backup_now"] = "Backup",
+        ["list_backups"] = "Backup",
+        ["backup_status"] = "Backup",
 
         // Gallery functions
         ["list_gallery_albums"] = "Gallery",
@@ -142,7 +146,7 @@ public static class SkillToolResolver
             // Pascal/camel module names as-is
             if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D"
                 or "LemonadeAudio" or "LemonadeVideo" or "Native" or "Pdf"
-                or "HomeAssistant" or "BrowserAgent" or "Skills")
+                or "HomeAssistant" or "BrowserAgent" or "Skills" or "Backup")
             {
                 modules.Add(token);
                 continue;
@@ -200,6 +204,10 @@ public static class SkillToolResolver
         ("list_library_documents", "list_library_documents", "Pdf"),
         ("record_skill_fact", "record_skill_fact (propose skill facts)", "Skills"),
         ("create_skill", "create_skill (draft a new skill)", "Skills"),
+        ("Backup", "Backup (save notes and calendar)", "Backup"),
+        ("backup_now", "backup_now", "Backup"),
+        ("list_backups", "list_backups", "Backup"),
+        ("backup_status", "backup_status", "Backup"),
         ("HomeAssistant", "Home Assistant (all)", "Home Assistant"),
         ("ListEntities", "ListEntities", "Home Assistant"),
         ("ControlLight", "ControlLight", "Home Assistant"),

@@ -3,7 +3,9 @@
 @using App.Core.Lemonade
 @using App.Core.Storage
 @using App.Core.UI
+@using App.Core.Backup
 @using App.Shared.Services
+@using App.Shared.Services.Backup
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.AspNetCore.Components.Web
@@ -23,6 +25,7 @@
 @inject IGalleryChatHandoff GalleryChatHandoff
 @inject ILemonade3DService Lemonade3D
 @inject IKeyStore KeyStore
+@inject IBackupService Backup
 
 <WasmSidebarSync />
 
@@ -80,6 +83,12 @@
 
     <main>
         <div class="chat-wrapper" style="flex: 1; display: flex; flex-direction: column;">
+            @if (!string.IsNullOrWhiteSpace(backupStatus))
+            {
+                <div class="@(backupStatusError ? "cf-sync-warning" : "cf-sync-info-box")" style="margin:0.5rem 1rem;" role="status">
+                    @backupStatus
+                </div>
+            }
             @if (string.IsNullOrEmpty(activeAlbumId))
             {
                 <div class="gallery-empty">
@@ -300,6 +309,13 @@
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-file-earmark-arrow-down"></i></button>
                 Export
             </div>
+            @if (Backup.IsSupported && !menuIsMyMedia)
+            {
+                <div @onclick="() => BackupAlbumAsync(openMenuId)">
+                    <button type="button" class="menu-button"><i class="cf-icon bi bi-archive"></i></button>
+                    Back up this album
+                </div>
+            }
             @if (AuthService.IsAuthenticated && AuthService.HasPassword)
             {
                 var menuAlbum = albums.FirstOrDefault(n => n.Id == openMenuId);
@@ -575,6 +591,8 @@
     private bool openExportAllMenu;
     private bool openAddMenu;
     private string? openTileMenuId;
+    private string? backupStatus;
+    private bool backupStatusError;
     private string activePopupStyle = "";
     private string exportAllPopupStyle = "";
     private string addMenuPopupStyle = "";
@@ -1785,10 +1803,51 @@
         showUnlockDialog = true;
     }
 
-    private async Task ExportAlbum(string? albumId)
+    private async Task BackupAlbumAsync(string? albumId)
     {
         CloseMenu();
-        if (string.IsNullOrEmpty(albumId)) return;
+        if (string.IsNullOrEmpty(albumId) || GalleryConstants.IsMyMediaAlbum(albumId))
+            return;
+
+        await RunQuickBackupAsync(new BackupRequest(
+            [BackupSection.Creations],
+            null,
+            new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [BackupSections.Id(BackupSection.Creations)] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { albumId }
+            }));
+    }
+
+    private async Task RunQuickBackupAsync(BackupRequest request)
+    {
+        backupStatus = "Backing up…";
+        backupStatusError = false;
+        try
+        {
+            var settings = await Backup.GetSettingsAsync();
+            if (string.IsNullOrWhiteSpace(settings.DestinationRoot))
+            {
+                backupStatus = "Choose a backup folder in Settings → Backup.";
+                backupStatusError = true;
+                return;
+            }
+
+            var summary = await Backup.CreateBackupAsync(request);
+            backupStatus = summary.Status == BackupRunStatuses.Complete
+                ? $"Backup complete: {summary.ItemCount} items, {BackupPaths.Bytes(summary.TotalBytes)}."
+                : $"Backup finished with warnings: {summary.Error ?? "some items were skipped."}";
+            backupStatusError = summary.Status != BackupRunStatuses.Complete;
+        }
+        catch (Exception ex)
+        {
+            backupStatus = "Backup failed: " + ex.Message;
+            backupStatusError = true;
+        }
+    }
+
+    private async Task ExportAlbum(string? albumId)
+    {
+        CloseMenu();        if (string.IsNullOrEmpty(albumId)) return;
 
         var album = albums.FirstOrDefault(a => a.Id == albumId);
         if (album == null) return;

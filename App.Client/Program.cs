@@ -49,6 +49,8 @@ builder.Services.AddSingleton<IBrowserSidePanelState>(sp => sp.GetRequiredServic
 builder.Services.AddSingleton<IBrowserSideAgentService, NullBrowserSideAgentService>();
 builder.Services.AddSingleton<IPwaDetector, NullPwaDetector>();
 builder.Services.AddSingleton<IBrowserDownloadService, NullBrowserDownloadService>();
+builder.Services.AddSingleton<App.Core.Backup.IBackupFileSystem>(_ => App.Core.Backup.UnsupportedBackupFileSystem.Instance);
+builder.Services.AddSingleton<App.Core.Backup.IBackupService>(_ => App.Core.Backup.UnsupportedBackupService.Instance);
 // Singleton so settings survive navigation and stay aligned with auth + multi-user prefixes.
 builder.Services.AddSingleton<WasmKeyStore>();
 builder.Services.AddSingleton<IKeyStore>(sp => sp.GetRequiredService<WasmKeyStore>());

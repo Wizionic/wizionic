@@ -1,0 +1,98 @@
+@using App.Core.Backup
+
+@if (IsVisible)
+{
+    <div class="cal-modal-overlay" @onclick="Close">
+        <div class="cal-modal" style="width: min(640px, 100%);" @onclick:stopPropagation>
+            <h3>@Title</h3>
+            <p class="backup-hint">Leave everything checked for the whole section, or choose specific items.</p>
+
+            @if (Items.Count == 0)
+            {
+                <p class="backup-hint">This section has no individual items.</p>
+            }
+            else
+            {
+                <div class="backup-item-actions">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="SelectAll">Select all</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearAll">Reset to all</button>
+                    <span class="backup-hint">@selected.Count of @Items.Count selected</span>
+                </div>
+                <div class="backup-item-list">
+                    @foreach (var item in Items)
+                    {
+                        <label class="backup-check">
+                            <input type="checkbox" checked="@selected.Contains(item.Id)" @onchange="e => Toggle(item.Id, e)" />
+                            <span>
+                                @item.Title
+                                @if (!string.IsNullOrWhiteSpace(item.Subtitle))
+                                {
+                                    <span class="backup-hint">— @item.Subtitle</span>
+                                }
+                                @if (item.Count > 0)
+                                {
+                                    <span class="backup-hint">· @item.Count</span>
+                                }
+                            </span>
+                        </label>
+                    }
+                </div>
+            }
+
+            <div class="backup-actions" style="justify-content: flex-end;">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Close">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="Apply">Apply</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public string Title { get; set; } = "Choose items";
+    [Parameter] public IReadOnlyList<BackupItemInfo> Items { get; set; } = [];
+    [Parameter] public IReadOnlySet<string> Selected { get; set; } = new HashSet<string>();
+    [Parameter] public EventCallback<HashSet<string>> OnApply { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
+    private bool initialized;
+
+    protected override void OnParametersSet()
+    {
+        if (initialized)
+            return;
+        selected.Clear();
+        foreach (var id in Selected)
+            selected.Add(id);
+        initialized = true;
+    }
+
+    private void Toggle(string id, ChangeEventArgs args)
+    {
+        if (args.Value is bool on && on)
+            selected.Add(id);
+        else
+            selected.Remove(id);
+    }
+
+    private void SelectAll()
+    {
+        foreach (var item in Items)
+            selected.Add(item.Id);
+    }
+
+    private void ClearAll() => selected.Clear();
+
+    private async Task Apply()
+    {
+        initialized = false;
+        await OnApply.InvokeAsync(new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private async Task Close()
+    {
+        initialized = false;
+        await OnClose.InvokeAsync();
+    }
+}

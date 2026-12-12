@@ -7,6 +7,7 @@
 @inject INotesPanelState NotesPanel
 @inject INavLayoutState NavLayout
 @inject App.Core.Auth.IAuthService Auth
+@inject App.Core.Backup.IBackupFileSystem BackupFiles
 @using App.Core.UI
 @using App.Shared.Services
 
@@ -261,6 +262,13 @@
                     <i class="bi bi-arrow-repeat"></i>
                     <span>Devices &amp; Sync</span>
                 </a>
+                @if (AppEnvironment.IsMaui && BackupFiles.IsSupported)
+                {
+                    <a href="/settings?cat=backup" class="app-nav-account-dropdown-item">
+                        <i class="bi bi-archive"></i>
+                        <span>Backup</span>
+                    </a>
+                }
                 <a href="/help" class="app-nav-account-dropdown-item">
                     <i class="bi bi-question-circle"></i>
                     <span>Help</span>

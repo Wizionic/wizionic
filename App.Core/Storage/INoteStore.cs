@@ -35,4 +35,26 @@ public interface INoteStore
 
     Task<bool> TryApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default);
     Task<NoteCommit> ApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default);
+
+    /// <summary>
+    /// Restores a notebook snapshot (backup import). Unlike <see cref="CommitAsync"/> this
+    /// can clear a local tombstone and accepts older entry timestamps, because the user
+    /// explicitly chose a backup to restore.
+    /// </summary>
+    Task<NotebookRestoreResult> RestoreNotebookAsync(NotebookRestore restore, CancellationToken ct = default);
 }
+
+/// <summary>One notebook recovered from a backup.</summary>
+public sealed record NotebookRestore(
+    string Id,
+    string Title,
+    IReadOnlyList<ChatMessage> Entries,
+    long TitleTicks = 0,
+    bool IsPasswordProtected = false,
+    long ProtectionTicks = 0,
+    int SortOrder = 0,
+    bool Overwrite = false,
+    bool AddMissingEntries = true,
+    bool RestoreDeletedEntries = true);
+
+public sealed record NotebookRestoreResult(bool Changed, string Id, int ImportedEntries, int SkippedEntries);

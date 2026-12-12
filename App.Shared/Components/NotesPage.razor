@@ -3,7 +3,9 @@
 @using App.Core.Speech
 @using App.Core.Storage
 @using App.Core.UI
+@using App.Core.Backup
 @using App.Shared.Services
+@using App.Shared.Services.Backup
 @using Microsoft.AspNetCore.Components.Routing
 @using System.Text
 @using System.Net
@@ -22,6 +24,7 @@
 @inject INotesSearchService NotesSearch
 @inject IStorageQuotaService Quota
 @inject IKeyStore KeyStore
+@inject IBackupService Backup
 
 <WasmSidebarSync />
 
@@ -120,12 +123,24 @@
             @if (!notes.Any())
             {
                 <div class="cf-item" style="font-size:0.75em; color:var(--cf-text-muted); padding-left:12px;">No notes yet.</div>
+                @if (AppEnvironment.IsMaui)
+                {
+                    <div class="cf-item" style="padding-left:12px;">
+                        <a href="/settings?cat=backup" style="font-size:0.78em;">Restore from a backup</a>
+                    </div>
+                }
             }
         </nav>
     </div>
 
     <main @onclick="OnNotesChromeClick">
         <div class="chat-wrapper" style="flex: 1; display: flex; flex-direction: column;">
+            @if (!string.IsNullOrWhiteSpace(backupStatus))
+            {
+                <div class="@(backupStatusError ? "cf-sync-warning" : "cf-sync-info-box")" style="margin:0.5rem 1rem;" role="status">
+                    @backupStatus
+                </div>
+            }
             @if (IsActiveNoteLocked)
             {
                 <div style="flex:1; display:flex; align-items:center; justify-content:center; padding:2rem; text-align:center;">
@@ -377,6 +392,13 @@
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-file-earmark-arrow-down"></i></button>
                 Export
             </div>
+            @if (Backup.IsSupported)
+            {
+                <div @onclick="() => BackupNotebookAsync(openMenuId)">
+                    <button type="button" class="menu-button"><i class="cf-icon bi bi-archive"></i></button>
+                    Back up this notebook
+                </div>
+            }
             @if (AuthService.IsAuthenticated && AuthService.HasPassword)
             {
                 var menuNote = notes.FirstOrDefault(n => n.Id == openMenuId);
@@ -410,6 +432,13 @@
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-file-earmark-arrow-down"></i></button>
                 Export all
             </div>
+            @if (Backup.IsSupported)
+            {
+                <div @onclick="() => BackupAllNotesAsync()">
+                    <button type="button" class="menu-button"><i class="cf-icon bi bi-archive"></i></button>
+                    Back up all notes
+                </div>
+            }
         </div>
         <div class="menu-overlay" @onclick="CloseExportAllMenu"></div>
     }
@@ -500,6 +529,8 @@
     private string? openExportAllMenuId;
     private string activePopupStyle = "";
     private string exportAllPopupStyle = "";
+    private string? backupStatus;
+    private bool backupStatusError;
     private ElementReference chatContainer;
 
     private int? editingMessageIndex;
@@ -1710,10 +1741,56 @@
         await BuildAndDownloadHtml(targetNote, entries, sanitizeFileName(targetNote.Title));
     }
 
+    private async Task BackupNotebookAsync(string? noteId)
+    {
+        CloseMenu();
+        if (string.IsNullOrEmpty(noteId))
+            return;
+        await RunQuickBackupAsync(new BackupRequest(
+            [BackupSection.Notes],
+            null,
+            new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [BackupSections.Id(BackupSection.Notes)] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { noteId }
+            }));
+    }
+
+    private async Task BackupAllNotesAsync()
+    {
+        CloseExportAllMenu();
+        await RunQuickBackupAsync(new BackupRequest([BackupSection.Notes]));
+    }
+
+    private async Task RunQuickBackupAsync(BackupRequest request)
+    {
+        backupStatus = "Backing up…";
+        backupStatusError = false;
+        try
+        {
+            var settings = await Backup.GetSettingsAsync();
+            if (string.IsNullOrWhiteSpace(settings.DestinationRoot))
+            {
+                backupStatus = "Choose a backup folder in Settings → Backup.";
+                backupStatusError = true;
+                return;
+            }
+
+            var summary = await Backup.CreateBackupAsync(request);
+            backupStatus = summary.Status == BackupRunStatuses.Complete
+                ? $"Backup complete: {summary.ItemCount} items, {BackupPaths.Bytes(summary.TotalBytes)}."
+                : $"Backup finished with warnings: {summary.Error ?? "some items were skipped."}";
+            backupStatusError = summary.Status != BackupRunStatuses.Complete;
+        }
+        catch (Exception ex)
+        {
+            backupStatus = "Backup failed: " + ex.Message;
+            backupStatusError = true;
+        }
+    }
+
     private async Task ExportAllNotebooks()
     {
         CloseExportAllMenu();
-
         var allNotes = await NoteStore.LoadIndexAsync();
         var notesToExport = new List<(LocalNote Note, List<ChatMessage> Entries)>();
 

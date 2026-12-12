@@ -123,6 +123,29 @@ public static class WorkflowSeedCatalog
                     Title = "Image to 3D model",
                     Color = "#0f766e"
                 }
+            }),
+            Make(new WorkflowDocument
+            {
+                Id = "daily-notes-calendar-backup",
+                Name = "Daily notes & calendar backup",
+                Enabled = false,
+                Trigger = new WorkflowTrigger { Type = "cron", Expression = "0 2 * * *" },
+                Orchestrator = new WorkflowOrchestration
+                {
+                    Strategy = "fallback_chain",
+                    PreferredModel = model
+                },
+                ExecuteSkill = new WorkflowExecuteSkill
+                {
+                    Id = "backup-notes-calendar",
+                    UserMessage = "Create the scheduled notes and calendar backup."
+                },
+                Calendar = new WorkflowCalendarProjection
+                {
+                    Project = true,
+                    Title = "Daily notes & calendar backup",
+                    Color = "#0f766e"
+                }
             })
         };
     }

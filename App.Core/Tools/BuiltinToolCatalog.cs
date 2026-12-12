@@ -51,6 +51,7 @@ public static class BuiltinToolCatalog
     public const string HomeAssistant = "homeassistant";
     public const string SkillCreate = "skills.create";
     public const string SkillEdit = "skills.edit";
+    public const string Backup = "backup";
 
     private static readonly IReadOnlyList<BuiltinToolDescriptor> Catalog =
     [
@@ -71,7 +72,8 @@ public static class BuiltinToolCatalog
         new(Browser, "BrowserAgent", [], BuiltinToolTier.Ambiguous, "Web browser"),
         new(HomeAssistant, "HomeAssistant", [], BuiltinToolTier.Ambiguous, "Home Assistant"),
         new(SkillCreate, "Skills", ["create_skill"], BuiltinToolTier.SemiAmbiguous, "Create skills"),
-        new(SkillEdit, "Skills", ["record_skill_fact"], BuiltinToolTier.SemiAmbiguous, "Skill self-improvement")
+        new(SkillEdit, "Skills", ["record_skill_fact"], BuiltinToolTier.SemiAmbiguous, "Skill self-improvement"),
+        new(Backup, "Backup", ["backup_now", "list_backups", "backup_status"], BuiltinToolTier.Deterministic, "Backup")
     ];
 
     public static IReadOnlyList<BuiltinToolDescriptor> All => Catalog;
