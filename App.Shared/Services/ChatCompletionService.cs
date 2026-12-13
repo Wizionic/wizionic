@@ -707,60 +707,53 @@ public sealed class ChatCompletionService : IChatCompletionService
                     if (!string.IsNullOrWhiteSpace(extractSource))
                         _trace.Record($"ℹ️ Extracted final response from {extractSource}.");
 
-                    // Only force HA retry when this turn actually looks like device control.
-                    // Avoid turning a weather answer into Assist fallback after a prior light command.
+                    // Only look at Home Assistant recovery when this turn actually looks like
+                    // device control. The model's own answer is NEVER replaced: a misrouted turn
+                    // (e.g. a video-editing question that matched "mute") can still answer
+                    // correctly, and losing that answer is worse than an action that did not run.
                     if (!projectTurn && IsModuleActive("HomeAssistant")
                         && ContextualRequestRouter.ShouldEnforceHomeAssistantTools(_currentRoute) &&
                         !HaToolsWereInvoked() &&
                         ContextualRequestRouter.MessageSuggestsHomeAssistant(lastUserMessage))
                     {
-                        _trace.Record("⚠️ Model replied without calling Home Assistant tools — retrying with tool-required prompt.");
-
-                        // Always re-drive the function-invocation client so tools can actually run
-                        // (raw Ollama path returns on first text and skips tool execution).
-                        var answerBeforeRetry = responseText;
-                        var retryHistory = BuildRetryHistoryForHomeAssistant(chatHistory);
-                        try
+                        if (!string.IsNullOrWhiteSpace(responseText))
                         {
-                            var retryResponse = await client.GetResponseAsync(retryHistory, chatOptions ?? new ChatOptions(), ct);
-                            var retryText = ExtractFinalDisplayText(retryResponse);
-                            if (!string.IsNullOrWhiteSpace(retryText) && !IsBogusExtractedText(retryText))
-                                responseText = retryText;
+                            _trace.Record("ℹ️ Home Assistant tools were not used — keeping the model's answer.");
                         }
-                        catch (Exception retryEx)
+                        else
                         {
-                            _trace.Record($"⚠️ HA tool retry failed: {retryEx.Message}");
-                        }
+                            _trace.Record("⚠️ Model replied without calling Home Assistant tools and with no text — retrying once.");
 
-                        if (!HaToolsWereInvoked())
-                        {
-                            // 1) Structured REST fallback (volume/media/lights) — survives weak tool-calling models
-                            // 2) Clean Assist sentence (no raw entity_ids, domain-correct target)
-                            // 3) Honest failure — only when the user actually named a device.
-                            //    A mismatched route must not replace a normal answer.
-                            var originalAnswer = responseText;
-                            var recovered = await RecoverHomeAssistantWithoutModelToolsAsync(
-                                lastUserMessage, conversationId, ct);
-                            if (!string.IsNullOrWhiteSpace(recovered))
+                            // Always re-drive the function-invocation client so tools can actually run
+                            // (raw Ollama path returns on first text and skips tool execution).
+                            var retryHistory = BuildRetryHistoryForHomeAssistant(chatHistory);
+                            try
                             {
-                                responseText = recovered;
+                                var retryResponse = await client.GetResponseAsync(retryHistory, chatOptions ?? new ChatOptions(), ct);
+                                var retryText = ExtractFinalDisplayText(retryResponse);
+                                if (!string.IsNullOrWhiteSpace(retryText) && !IsBogusExtractedText(retryText))
+                                    responseText = retryText;
                             }
-                            else if (string.IsNullOrWhiteSpace(originalAnswer)
-                                     || ContextualRequestRouter.MessageNamesConcreteHomeAssistantDevice(lastUserMessage))
+                            catch (Exception retryEx)
                             {
-                                _trace.Record("⚠️ Home Assistant action was NOT performed — model, structured fallback, and Assist all failed.");
-                                responseText =
-                                    $"I wasn't able to control your Home Assistant devices — the model did not call tools, " +
-                                    "and automatic recovery (direct control + Assist) could not complete the request. " +
-                                        "Try naming the device and its intended action explicitly, " +
-                                    "or use a model with stronger tool calling.";
+                                _trace.Record($"⚠️ HA tool retry failed: {retryEx.Message}");
                             }
-                            else
+
+                            // Only fill silence. Never overwrite text the model produced.
+                            if (!HaToolsWereInvoked() && string.IsNullOrWhiteSpace(responseText))
                             {
-                                _trace.Record("⚠️ Home Assistant recovery failed — kept the model's answer (no device named).");
-                                responseText = string.IsNullOrWhiteSpace(answerBeforeRetry)
-                                    ? originalAnswer
-                                    : answerBeforeRetry;
+                                var recovered = await RecoverHomeAssistantWithoutModelToolsAsync(
+                                    lastUserMessage, conversationId, ct);
+                                if (!string.IsNullOrWhiteSpace(recovered))
+                                {
+                                    responseText = recovered;
+                                }
+                                else
+                                {
+                                    _trace.Record("⚠️ Home Assistant action was NOT performed — model, structured fallback, and Assist all failed.");
+                                    responseText =
+                                        "I couldn't complete that request. Try naming the device and the action you want.";
+                                }
                             }
                         }
                     }

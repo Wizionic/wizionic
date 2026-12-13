@@ -737,11 +737,13 @@ The page calls `TestConnectionAsync`, `GetInstanceInfoAsync` (`GET /api/config` 
 
 **When the model skips tools** (common with small VL models):
 
-1. First completion with HA tools available  
-2. Tool-required retry  
-3. **Structured REST fallback** (`HomeAssistantFallback`) — volume/media/light **and** climate setpoints / cover open-close, using catalog match + session entities (`LastMediaPlayerEntity` / `LastLightEntity` / `LastClimateEntity` / `LastCoverEntity`)  
-4. **Clean Assist fallback** — `POST /api/conversation/process` (friendly names only)  
-5. Honest failure if all fail (never keep a hallucinated “volume has been set”)
+1. First completion with HA tools available
+2. Tool-required retry **only if the model produced no text** (a reply that exists is never replaced)
+3. **Structured REST fallback** (`HomeAssistantFallback`) — volume/media/light **and** climate setpoints / cover open-close, using catalog match + session entities (`LastMediaPlayerEntity` / `LastLightEntity` / `LastClimateEntity` / `LastCoverEntity`), also only when there is no text
+4. **Clean Assist fallback** — `POST /api/conversation/process` (friendly names only), only when there is no text
+5. One neutral sentence (`"I couldn't complete that request…"`) if the reply is still empty — never an HA-specific blame message, and never in place of an answer
+
+**A model answer is never overwritten by this path.** A misrouted turn (for example a video-editing question that matched the word "mute") can still answer correctly, and losing that answer is worse than an action that did not happen. The trace records `ℹ️ Home Assistant tools were not used — keeping the model's answer` instead.
 
 After a successful HA tool call, the device catalog is refreshed in the background.
 
