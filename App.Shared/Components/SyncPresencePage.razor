@@ -223,7 +223,7 @@
                     }
                     else
                     {
-                        <span>Choose which devices receive sync. Turn on “Sync to all devices” to include every peer automatically.</span>
+                        <span>Choose which devices receive sync.</span>
                     }
                 </p>
 
@@ -252,7 +252,7 @@
                 }
                 else
                 {
-                    <div class="sync-muted-text">No other devices are known for this account yet. Open Wizionic on another browser or device and log in with the same email.</div>
+                    <div class="sync-muted-text">No other devices yet. Sign in on another device with the same email.</div>
                 }
             </section>
         }
@@ -489,7 +489,7 @@
                     </div>
                     @if (!SyncService.AutoSyncCalendar)
                     {
-                        <div class="sync-muted-text">Auto sync is off — use Sync All to push calendars and events over WebRTC.</div>
+                        <div class="sync-muted-text">Auto sync is off. Use Sync All to send changes.</div>
                     }
                 </div>
 
@@ -627,7 +627,7 @@
                     <span> Console: start the app from a terminal to see stdout.</span>
                 }
             </p>
-            <pre class="sync-debug-log">@(_syncDebugText.Length == 0 ? "(no events yet — enable targets, then Sync All on bookmarks)" : _syncDebugText)</pre>
+            <pre class="sync-debug-log">@(_syncDebugText.Length == 0 ? "(Nothing yet.)" : _syncDebugText)</pre>
         </section>
 
         @if (ShowBackToChat)

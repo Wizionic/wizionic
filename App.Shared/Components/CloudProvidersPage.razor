@@ -16,8 +16,8 @@
     <h4 class="help-heading">Cloud providers <HelpGlyph Topic="cloud-providers" /></h4>
 
     <p style="color: var(--color-text-muted); font-size: 0.9em;">
-        Optional. Although Wizionic is built primarily for local AI you can still add any OpenAI-compatible endpoint to use with Wizionic and it's available features.
-        API Keys and generated data will still be saved and sync locally but please be aware message prompts are sent to the provider you configure.
+        Optional. Add any OpenAI-compatible provider. Your files stay on this device,
+        but the messages you send go to the provider you configure.
     </p>
 
     <h3>Add a cloud provider</h3>
@@ -33,7 +33,7 @@
                 }
             </select>
             <div style="font-size: 0.75em; color: var(--cf-text-muted); margin-top: 2px;">
-                Fills display name and base URL from models.dev. You can still edit them. Endpoints should be OpenAI-compatible.
+                Fills in the name and URL. You can edit them.
             </div>
         </div>
         <div>
@@ -44,7 +44,7 @@
             <label>Base URL</label>
             <input type="text" @bind="formBaseUrl" placeholder="https://api.x.ai/v1" class="form-control" />
             <div style="font-size: 0.75em; color: var(--cf-text-muted); margin-top: 2px;">
-                OpenAI-compatible root, including <code>/v1</code> when the vendor uses it.
+                Usually ends with <code>/v1</code>.
             </div>
         </div>
         <div>
@@ -68,7 +68,7 @@
     <h3 style="margin-top: 1.75rem;">Providers</h3>
     @if (!providers.Any())
     {
-        <p style="color: var(--color-text-muted); font-size: 0.9em;">None yet. Add one above, refresh models, then Add the models you want in Chat.</p>
+        <p style="color: var(--color-text-muted); font-size: 0.9em;">None yet. Add one above, then refresh its models.</p>
     }
     else
     {
@@ -105,8 +105,8 @@
                         <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => RefreshProvider(p.Id)" disabled="@busy">
                             @(busy && busyAction == "refresh-" + p.Id ? "…" : "Refresh")
                         </button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" title="Re-apply models.dev metadata to existing models (keeps Add choices, overrides still win)" @onclick="() => RefreshProvider(p.Id, syncMetadata: true)" disabled="@busy">
-                            @(busy && busyAction == "sync-" + p.Id ? "…" : "Sync metadata")
+                        <button type="button" class="btn btn-outline-secondary btn-sm" title="Update names, sizes, and context from models.dev. Your model choices are kept." @onclick="() => RefreshProvider(p.Id, syncMetadata: true)" disabled="@busy">
+                            @(busy && busyAction == "sync-" + p.Id ? "…" : "Update details")
                         </button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => BeginEdit(p)" disabled="@busy">Edit</button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => RemoveProvider(p.Id)" disabled="@busy">Delete</button>
@@ -218,7 +218,7 @@
                                             <div class="ollama-toggle-row">
                                                 <div>
                                                     <label class="ollama-toggle-label">Chat</label>
-                                                    <div class="ollama-field-hint">Show this model in the Chat picker. Multi-modal models can be Chat and STT/TTS at once.</div>
+                                                    <div class="ollama-field-hint">Show this model in the Chat list. Some models can also do speech.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="CloudDraftChatEnabled" />
@@ -228,8 +228,8 @@
 
                                             <div class="ollama-toggle-row">
                                                 <div>
-                                                    <label class="ollama-toggle-label">Tool Support</label>
-                                                    <div class="ollama-field-hint">Enable agentic tools for this model.</div>
+                                                    <label class="ollama-toggle-label">Tools</label>
+                                                    <div class="ollama-field-hint">Let this model use tools.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="editingCloudModelDraft.SupportsTools" />
@@ -251,7 +251,6 @@
                                             <div class="ollama-toggle-row">
                                                 <div>
                                                     <label class="ollama-toggle-label">Image generation</label>
-                                                    <div class="ollama-field-hint">Use this model for image generation.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="editingCloudModelDraft.IsImage" />
@@ -262,7 +261,6 @@
                                             <div class="ollama-toggle-row">
                                                 <div>
                                                     <label class="ollama-toggle-label">Image edit</label>
-                                                    <div class="ollama-field-hint">Use this model for image editing.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="editingCloudModelDraft.IsEdit" />
@@ -273,7 +271,6 @@
                                             <div class="ollama-toggle-row">
                                                 <div>
                                                     <label class="ollama-toggle-label">Text-to-speech</label>
-                                                    <div class="ollama-field-hint">Use this model for speech output.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="editingCloudModelDraft.IsTts" />
@@ -284,7 +281,6 @@
                                             <div class="ollama-toggle-row">
                                                 <div>
                                                     <label class="ollama-toggle-label">Speech-to-text</label>
-                                                    <div class="ollama-field-hint">Use this model for speech input.</div>
                                                 </div>
                                                 <label class="ollama-toggle">
                                                     <input type="checkbox" @bind="editingCloudModelDraft.IsTranscription" />

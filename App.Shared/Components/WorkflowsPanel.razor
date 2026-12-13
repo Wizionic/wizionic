@@ -296,9 +296,9 @@
                         </div>
                         @if (fRepeatPreset == "custom")
                         {
-                            <label class="cf-conn-label">Cron expression (min hour dom mon dow)</label>
+                            <label class="cf-conn-label">Schedule (cron)</label>
                             <input class="cf-dialog-input" @bind="fCronExpression" placeholder="0 9 * * *" spellcheck="false" />
-                            <p class="text-muted" style="font-size:0.75rem;margin:0.2rem 0 0;">Local device time. Example: <code>0 9 * * *</code> = every day at 09:00.</p>
+                            <p class="text-muted" style="font-size:0.75rem;margin:0.2rem 0 0;">Device time. <code>0 9 * * *</code> = 9:00 every day.</p>
                         }
                         else
                         {
@@ -369,8 +369,8 @@
 
                     <label class="cf-conn-label">Model strategy</label>
                     <select class="cf-dialog-input" @bind="fStrategy">
-                        <option value="fallback_chain">Fallback chain (preferred → fallback → last chat)</option>
-                        <option value="fixed">Fixed (preferred only, then last chat)</option>
+                        <option value="fallback_chain">Try each in order</option>
+                        <option value="fixed">Use the chosen model only</option>
                     </select>
 
                     @if (fTriggerMode == "schedule")

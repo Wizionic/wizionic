@@ -16,8 +16,8 @@
         <div>
             <h4 class="lemonade-page-title help-heading">🍋 Lemonade <HelpGlyph Topic="lemonade" /></h4>
             <p class="lemonade-page-lead">
-                <a href="https://lemonade-server.ai/" target="_blank" rel="noopener">Lemonade Server</a>
-                is a local OpenAI-compatible AI server with some advanced features from AMD. 
+                <a href="https://lemonade-server.ai/" target="_blank" rel="noopener">Lemonade</a>
+                is a local AI server from AMD for images, speech, and video.
             </p>
         </div>
         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="@(() => Nav.NavigateTo("/chat"))">
@@ -30,19 +30,25 @@
         <div class="lemonade-config-pane" @ref="lemonadeConfigPane">
             <div class="ollama-instructions">
                 <p>
-                    Install Lemonade from <a href="https://lemonade-server.ai/docs/guide/install/" target="_blank" rel="noopener">the official website</a> or
-                    or run the setup wizard from the Settings Page  <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="@(() => Nav.NavigateTo("/settings"))">Settings</button>
+                    <a href="https://lemonade-server.ai/docs/guide/install/" target="_blank" rel="noopener">Install Lemonade</a>,
+                    or run the setup wizard from
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="@(() => Nav.NavigateTo("/settings"))">Settings</button>
                 </p>
 
                 @if (!AppEnvironment.IsMaui)
                 {
-                    <div class="cf-info-box" style="margin: 0.75rem 0; border-color: var(--color-accent);">
-                        <strong>On https://wizionic.com:</strong> allow this origin on Lemonade (CORS). Mixed content may block
-                        <code>http://localhost</code> embeds and API calls from HTTPS pages.
-                        <div class="model-command" style="margin-top: 0.5rem;">
-                            <span class="model-desc">Windows PowerShell</span>
-                            <pre><code>[System.Environment]::SetEnvironmentVariable("LEMONADE_ALLOWED_ORIGINS","https://wizionic.com","User")</code></pre>
-                        </div>
+                    <div class="cf-info-box" style="margin: 0.75rem 0;">
+                        <details>
+                            <summary style="cursor: pointer; font-weight: 600;">Connecting from https://wizionic.com?</summary>
+                            <div style="margin-top: 0.5rem; font-size: 0.9em;">
+                                Browsers block a web page from calling a local server unless you allow it.
+                                Run this once, then restart Lemonade:
+                            </div>
+                            <div class="model-command" style="margin-top: 0.5rem;">
+                                <span class="model-desc">Windows PowerShell</span>
+                                <pre><code>[System.Environment]::SetEnvironmentVariable("LEMONADE_ALLOWED_ORIGINS","https://wizionic.com","User")</code></pre>
+                            </div>
+                        </details>
                     </div>
                 }
             </div>
@@ -55,13 +61,13 @@
                    placeholder="http://localhost:13305"
                    class="form-control" />
             <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
-                Default: http://localhost:13305. Saved when you click Save and Test (not while typing).
+                Default: http://localhost:13305.
             </div>
 
             <label style="margin-top: 0.5rem;">API key (optional)</label>
             <input type="password" @bind="lemonadeApiKey" @bind:event="oninput" @bind:after="MarkLemonadeApiKeyEdited" placeholder="Only if LEMONADE_API_KEY is set" class="form-control" autocomplete="off" />
             <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
-                Sent as <code>Authorization: Bearer …</code> when set.
+                Only if your server asks for one.
             </div>
 
             <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem;">
@@ -74,7 +80,7 @@
             }
 
             <p style="font-size: 0.8em; color: var(--cf-text-muted); margin: 0.75rem 0 0;">
-                Raw models use their own image and speech components. A model profile can override those roles in
+                Some models bring their own image and speech models. Change that in
                 <a href="/settings">Settings → Model profiles</a>.
             </p>
 
@@ -121,7 +127,7 @@
                         else
                         {
                             <div style="font-size: 0.8em; color: var(--cf-text-muted);">
-                                No models loaded. Start Lemonade and click refresh, or add a model name manually.
+                                No models yet. Start Lemonade and refresh, or add a name manually.
                             </div>
                         }
                     </div>
@@ -133,7 +139,7 @@
                             <button type="button" @onclick="AddCustomLemonadeModel" class="btn btn-outline-secondary">Add</button>
                         </div>
                         <div style="font-size:0.72em; color:var(--cf-text-muted); margin-top:2px;">
-                            Manual adds last until the next Refresh (refresh replaces the list from the server).
+                            Manual adds stay until the next Refresh.
                         </div>
                     </div>
                 </div>
@@ -164,7 +170,7 @@
                     <div class="ollama-toggle-row">
                         <div>
                             <label class="ollama-toggle-label">Chat</label>
-                            <div class="ollama-field-hint">Show this model in the Chat model picker.</div>
+                            <div class="ollama-field-hint">Show in the Chat list.</div>
                         </div>
                         <label class="ollama-toggle">
                             <input type="checkbox" @bind="LemonadeEditChatEnabled" />
@@ -177,13 +183,13 @@
                         <label>Context size</label>
                         <input type="number" min="0" step="1" @bind="lemonadeEditDraft.ContextSize" class="form-control" />
                         <div class="ollama-field-hint">
-                            Filled from Lemonade’s advertised window on Refresh. Chat loads the model with this size (never the 4096 auto-load default). Save only if you change it.
+                            Filled from Lemonade on Refresh. Chat loads the model with this size. Save only if you change it.
                         </div>
 
                         <div class="ollama-toggle-row">
                             <div>
-                                <label class="ollama-toggle-label">Vision Support</label>
-                                <div class="ollama-field-hint">Allow image attachments in chat for this model.</div>
+                                <label class="ollama-toggle-label">Vision</label>
+                                <div class="ollama-field-hint">Accepts images in chat.</div>
                             </div>
                             <label class="ollama-toggle">
                                 <input type="checkbox" @bind="lemonadeEditDraft.SupportsVision" />
@@ -193,8 +199,8 @@
 
                         <div class="ollama-toggle-row">
                             <div>
-                                <label class="ollama-toggle-label">Tool Support</label>
-                                <div class="ollama-field-hint">Enable agentic tools for this chat model.</div>
+                                <label class="ollama-toggle-label">Tools</label>
+                                <div class="ollama-field-hint">Let this model use tools.</div>
                             </div>
                             <label class="ollama-toggle">
                                 <input type="checkbox" @bind="lemonadeEditDraft.SupportsTools" />
