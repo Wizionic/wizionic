@@ -1326,6 +1326,8 @@ Project records use the WebRTC queue, peer acknowledgements and retry path along
 
 PDF.js 5.4.624 and its workers, fonts and character maps live in `App.Shared/wwwroot/vendor/pdfjs/` (upstream license included). `projects.js` renders pages and extracts text locally. `ProjectRetrieval` builds an encrypted, device-only passage index, using keyword retrieval and optional local embeddings. Only the selected project's retrieved excerpts and file inventory accompany a model request. Search indexes never enter the sync queue.
 
+**Vendored UI assets.** Bootstrap Icons 1.11.3, Quill 2.0.3 and `quill-resize-image` 1.0.11 live in `App.Shared/wwwroot/vendor/` and are loaded locally by the host, standalone WASM, and desktop shells (no CDN). Do not add a cache-busting query string (`?v=`, `?hash`) to an asset URL: the Linux desktop shell serves files through a custom `app://` scheme, and its handler passes the query into the file lookup, which 404s. The HTTP shells strip it, so the break only shows on the desktop app — that is what hid every icon after the local Bootstrap Icons copy was added.
+
 **Run panel:** `WorkflowRunPanel` is shared by Projects and Workflows. It is non-sticky, capped (`max-height: min(45vh, 32rem)`), scrolls its detail body, expands while running, and collapses when terminal. `WorkflowRunStateStore` holds live progress; `ISkillRunLogStore` is the persistent history, grouped by `WorkflowRunId` in **Recent workflow runs**.
 
 ## In-app Help and optional RAG

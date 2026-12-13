@@ -21,7 +21,7 @@
         <div class="setup-wizard-panel">
             <div class="setup-wizard-header">
                 <h2 id="setup-wizard-title" class="help-heading">Wizionic setup <HelpGlyph Topic="setup-wizard" /></h2>
-                <p class="setup-wizard-sub">Optional: turn this PC into a Home Server with a first account, then local AI. You can run this wizard again anytime from Settings.</p>
+                <p class="setup-wizard-sub">Optional: turn this PC into a Home Server and local AI. Run it again anytime from Settings.</p>
                 <div class="setup-wizard-steps">
                     @for (var i = 0; i < StepLabels.Length; i++)
                     {
@@ -38,8 +38,8 @@
                         The Wizionic desktop app is ready. You can optionally install:
                     </p>
                     <ul>
-                        <li><strong>Home Server</strong> — login website and auth server on this PC (port 5150). Create the first username and password here (no email code). Other devices use the network URL from Settings.</li>
-                        <li><strong>Lemonade</strong> (recommended) — local AI with multimodal / advanced features (port 13305)</li>
+                        <li><strong>Home Server</strong> — website and sign-in on this PC (port 5150). Create the first account here. Other devices use the address from Settings.</li>
+                        <li><strong>Lemonade</strong> (recommended) — local AI for chat, images, speech, and video (port 13305)</li>
                         <li><strong>Ollama</strong> — popular local model runner (port 11434)</li>
                     </ul>
                     <p style="color: var(--color-text-muted); font-size: 0.9em;">
@@ -51,7 +51,7 @@
                     <h3>Home Server (login + website)</h3>
                     @if (!Homeserver.IsSupported)
                     {
-                        <p>Home Server install is only available on Windows and Linux desktop right now.</p>
+                        <p>Home Server install is only available in the desktop app.</p>
                     }
                     else
                     {
@@ -59,7 +59,7 @@
                         @if (hs.IsInstalled)
                         {
                             <p class="setup-ok">Already installed: <strong>@Homeserver.GetServiceStatusText()</strong></p>
-                            <p>Continue starts the Home Server service and verifies that <code>http://localhost:5150</code> answers. If it cannot start, you stay on this step with the log path.</p>
+                            <p>Continue starts the server and checks that <code>http://localhost:5150</code> answers. If it fails, you stay here with the log path.</p>
                             <p>This app uses <code>http://localhost:5150</code>. Other devices use the network URL under Settings → Home Server.</p>
                         }
                         else
@@ -142,7 +142,7 @@
                         </p>
                         @if (!Lemonade.IsSupported)
                         {
-                            <p>Lemonade install is only available on Windows and Linux desktop right now.</p>
+                            <p>Lemonade install is only available in the desktop app.</p>
                         }
                         else
                         {
@@ -211,7 +211,7 @@
                         </p>
                         @if (!Ollama.IsSupported)
                         {
-                            <p>Ollama install is only available on Windows and Linux desktop right now.</p>
+                            <p>Ollama install is only available in the desktop app.</p>
                         }
                         else
                         {

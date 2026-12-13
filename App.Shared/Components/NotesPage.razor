@@ -334,7 +334,7 @@
                                                 <button type="button"
                                                         class="menu-button note-action-btn"
                                                         style="opacity:1;margin-left:6px"
-                                                        title="Compare an earlier version kept from a sync conflict"
+                                                        title="Open an earlier saved version"
                                                         @onclick="() => ShowEarlierVersion(entryId)"
                                                         @onclick:stopPropagation="true">
                                                     Earlier version (@earlier.Count)
@@ -458,7 +458,7 @@
                 </h4>
                 @if (nameDialogMode == NoteNameDialogMode.Create)
                 {
-                    <p style="font-size:0.85rem;color:var(--cf-text-muted);margin:0 0 12px 0;">Enter a name for your notebook. A first note entry will be added automatically.</p>
+                    <p style="font-size:0.85rem;color:var(--cf-text-muted);margin:0 0 12px 0;">Name the notebook. A first entry is added for you.</p>
                 }
                 <input type="text"
                        @bind="nameDialogTitle"
