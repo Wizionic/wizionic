@@ -84,6 +84,9 @@ public static class ToolActivityLabel
             "addnoteentry" => "Adding a note…",
             "appendtonoteentry" => "Adding to a note…",
             "updatenoteentry" => "Updating a note…",
+            "backupnow" or "createbackup" => "Backing up your data…",
+            "listbackups" => "Checking backups…",
+            "backupstatus" => "Checking backup status…",
             _ when key.Contains("websearch", StringComparison.Ordinal) => SearchPhrase(args),
             _ => Calling(name)
         };

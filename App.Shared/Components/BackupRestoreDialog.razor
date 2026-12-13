@@ -1,0 +1,515 @@
+@using App.Core.Backup
+@using App.Shared.Services.Backup
+@inject IBackupService Backup
+@inject IBackupFileSystem BackupFiles
+@implements IDisposable
+
+<div class="cal-modal-overlay" @onclick="Close">
+    <div class="cal-modal" style="width: min(760px, 100%);" @onclick:stopPropagation>
+        <h3>Restore backup</h3>
+
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="cf-sync-warning" role="status">@error</div>
+        }
+
+        <label>
+            Backup folder
+            <div class="backup-folder-row">
+                <input class="form-control" @bind="folder" placeholder="Choose the backup folder" aria-label="Backup folder" />
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ChooseFolderAsync" disabled="@busy">Choose</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="InspectAsync" disabled="@busy">Inspect</button>
+            </div>
+        </label>
+
+        <label>
+            Or open a single-file archive
+            <div class="backup-folder-row">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ChooseArchiveAsync" disabled="@busy">Choose archive</button>
+                <input type="password" class="form-control" @bind="archivePassphrase" placeholder="Password for .wzb" aria-label="Archive password" />
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="ExtractArchiveAsync" disabled="@busy">Extract</button>
+            </div>
+            <span class="backup-hint">Plain .zip archives need no password. Encrypted .wzb archives do.</span>
+            @if (!string.IsNullOrWhiteSpace(archivePath))
+            {
+                <span class="backup-hint">Selected: @System.IO.Path.GetFileName(archivePath)</span>
+            }
+        </label>
+
+        @if (inspection is not null)
+        {
+            <div class="backup-status">
+                <strong>@inspection.Manifest.CreatedUtc.ToLocalTime().ToString("MMMM d, yyyy HH:mm")</strong>
+                <div class="backup-hint">
+                    @inspection.Manifest.Totals.Items items · @BackupPaths.Bytes(inspection.Manifest.Totals.Bytes)
+                    @if (!string.IsNullOrWhiteSpace(inspection.Manifest.AccountEmail))
+                    {
+                        <text> · made by @inspection.Manifest.AccountEmail</text>
+                    }
+                </div>
+            </div>
+
+            foreach (var warning in inspection.Warnings)
+            {
+                <div class="backup-warning">@warning</div>
+            }
+
+            <div>
+                <strong>Restore these sections</strong>
+                @foreach (var section in inspection.Manifest.Sections)
+                {
+                    var id = section.Id;
+                    var parsedSection = BackupSections.TryParse(id, out var parsed) ? parsed : (BackupSection?)null;
+                    var title = parsedSection is not null ? BackupSections.Title(parsedSection.Value) : id;
+                    <div class="backup-section-choice">
+                        <label class="backup-check">
+                            <input type="checkbox"
+                                   checked="@selected.Contains(id)"
+                                   @onchange="e => ToggleSection(id, e)" />
+                            <span>@title <span class="backup-hint">— @section.Items items</span></span>
+                        </label>
+                        @if (parsedSection is not null &&
+                             parsedSection != BackupSection.Browser &&
+                             selected.Contains(id))
+                        {
+                            <div class="backup-item-row">
+                                <button type="button" class="btn btn-link-style btn-sm" @onclick="() => OpenRestoreItemPickerAsync(parsedSection.Value)" disabled="@busy">
+                                    Choose items
+                                </button>
+                                <span class="backup-hint">@ItemSelectionLabel(parsedSection.Value)</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div>
+                <strong>How to restore</strong>
+                <label class="backup-check">
+                    <input type="radio" name="backup-restore-mode"
+                           checked="@(mode == RestoreMode.Merge)"
+                           @onchange="() => { mode = RestoreMode.Merge; preview = null; }" />
+                    <span>Merge — add missing notebooks/events, restore deleted ones, keep current data</span>
+                </label>
+                <label class="backup-check">
+                    <input type="radio" name="backup-restore-mode"
+                           checked="@(mode == RestoreMode.Replace)"
+                           @onchange="() => { mode = RestoreMode.Replace; preview = null; }" />
+                    <span>Replace — overwrite matching items with the backup versions</span>
+                </label>
+                @if (mode == RestoreMode.Replace)
+                {
+                    <div class="backup-warning">
+                        Replace overwrites notebooks, calendars, and events that exist in both places.
+                        Use Merge if you are not sure.
+                    </div>
+                }
+                <label class="backup-check">
+                    <input type="checkbox" @bind="restoreDeleted" />
+                    <span>Restore notebooks/calendars deleted after the backup</span>
+                </label>
+                <label class="backup-check">
+                    <input type="checkbox" @bind="restoreAsCopy" />
+                    <span>If an item already exists, restore the backup item as a copy</span>
+                </label>
+            </div>
+
+            <div class="backup-actions">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="PreviewAsync" disabled="@busy">Preview</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="RestoreAsync" disabled="@busy">
+                    @(busy ? "Restoring…" : "Restore")
+                </button>
+                @if (busy)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelRun">Cancel</button>
+                }
+            </div>
+
+            @if (progress is not null)
+            {
+                <div class="backup-progress" role="status">
+                    <strong>@progress.Stage</strong>
+                    @if (progress.Total > 0)
+                    {
+                        <span>@progress.Completed / @progress.Total</span>
+                    }
+                </div>
+            }
+
+            @if (preview is not null)
+            {
+                <div class="backup-status">
+                    <strong>Preview</strong>
+                    @foreach (var item in preview.Sections)
+                    {
+                        var title = BackupSections.TryParse(item.Key, out var parsed) ? BackupSections.Title(parsed) : item.Key;
+                        <div class="backup-hint">
+                            @title: @item.Value.New new · @item.Value.Existing existing ·
+                            @item.Value.Deleted deleted · @item.Value.Missing missing entries
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (result is not null)
+            {
+                <div class="@(result.Success ? "cf-sync-info-box" : "cf-sync-warning")" role="status">
+                    <strong>@(result.Success ? "Restore complete." : "Restore finished with warnings.")</strong>
+                    @foreach (var section in result.Sections)
+                    {
+                        <div class="backup-hint">@section.Section: @section.Imported imported, @section.Skipped skipped, @section.Failed failed</div>
+                    }
+                    @foreach (var restoreError in result.Errors)
+                    {
+                        <div class="backup-hint">@restoreError</div>
+                    }
+                    <details>
+                        <summary>Restore report</summary>
+                        <pre style="white-space:pre-wrap;margin:.5rem 0 0;font-size:.8rem;">@result.BuildReportText()</pre>
+                    </details>
+                </div>
+            }
+        }
+
+        <div class="backup-actions" style="justify-content: flex-end;">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Close">Close</button>
+        </div>
+    </div>
+</div>
+
+@if (showItemPicker && pickerSection is not null)
+{
+    <BackupItemPickerDialog @key="pickerSection"
+                            IsVisible="true"
+                            Title="@($"Choose {BackupSections.Title(pickerSection.Value)}")"
+                            Items="pickerItems"
+                            Selected="pickerSelected"
+                            OnApply="ApplyItemSelection"
+                            OnClose="CancelItemPicker" />
+}
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public string? InitialFolder { get; set; }
+
+    private string folder = "";
+    private string archivePath = "";
+    private string archivePassphrase = "";
+    private string? tempExtractFolder;
+    private BackupInspection? inspection;
+    private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
+    private RestoreMode mode = RestoreMode.Merge;
+    private bool restoreDeleted = true;
+    private bool restoreAsCopy;
+    private RestorePreview? preview;
+    private RestoreResult? result;
+    private bool busy;
+    private string? error;
+    private BackupProgress? progress;
+    private CancellationTokenSource? cts;
+    private readonly Dictionary<string, HashSet<string>> itemSelections = new(StringComparer.OrdinalIgnoreCase);
+    private bool showItemPicker;
+    private BackupSection? pickerSection;
+    private List<BackupItemInfo> pickerItems = [];
+    private HashSet<string> pickerSelected = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(InitialFolder))
+        {
+            folder = InitialFolder!;
+            await InspectAsync();
+        }
+    }
+
+    private async Task ChooseFolderAsync()
+    {
+        try
+        {
+            var picked = await BackupFiles.PickFolderAsync(folder);
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                await CleanupTempAsync();
+                archivePath = "";
+                folder = picked;
+                await InspectAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "Could not choose a folder: " + ex.Message;
+        }
+    }
+
+    private async Task ChooseArchiveAsync()
+    {
+        try
+        {
+            var picked = await BackupFiles.PickArchiveAsync(folder);
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                archivePath = picked;
+                await ExtractArchiveAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "Could not choose an archive: " + ex.Message;
+        }
+    }
+
+    private async Task ExtractArchiveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(archivePath))
+        {
+            error = "Choose a .zip or .wzb archive first.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        preview = null;
+        result = null;
+        try
+        {
+            await CleanupTempAsync();
+            var extracted = await Backup.ExtractArchiveAsync(archivePath, archivePassphrase);
+            tempExtractFolder = extracted;
+            folder = extracted;
+            inspection = await Backup.InspectAsync(folder);
+            selected.Clear();
+            itemSelections.Clear();
+            foreach (var section in inspection.Manifest.Sections)
+                selected.Add(section.Id);
+        }
+        catch (Exception ex)
+        {
+            inspection = null;
+            error = "Could not open the archive: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CleanupTempAsync()
+    {
+        if (string.IsNullOrWhiteSpace(tempExtractFolder))
+            return;
+        var path = tempExtractFolder;
+        tempExtractFolder = null;
+        try { await Backup.DeleteTempDirectoryAsync(path); }
+        catch { /* best effort */ }
+    }
+
+    private async Task InspectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            error = "Choose a backup folder first.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        preview = null;
+        result = null;
+        try
+        {
+            inspection = await Backup.InspectAsync(folder);
+            selected.Clear();
+            itemSelections.Clear();
+            foreach (var section in inspection.Manifest.Sections)
+                selected.Add(section.Id);
+        }
+        catch (Exception ex)
+        {
+            inspection = null;
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ToggleSection(string id, ChangeEventArgs args)
+    {
+        if (args.Value is bool b && b)
+            selected.Add(id);
+        else
+        {
+            selected.Remove(id);
+            itemSelections.Remove(id);
+        }
+        preview = null;
+    }
+
+    private App.Core.Backup.RestoreOptions BuildRestoreOptions()
+    {
+        var itemIds = itemSelections.Count == 0
+            ? null
+            : itemSelections.ToDictionary(
+                kv => kv.Key,
+                kv => (IReadOnlySet<string>)kv.Value,
+                StringComparer.OrdinalIgnoreCase);
+        return new App.Core.Backup.RestoreOptions(
+            SelectedSections(), mode, restoreDeleted, restoreAsCopy, itemIds);
+    }
+
+    private string ItemSelectionLabel(BackupSection section)
+    {
+        if (!itemSelections.TryGetValue(BackupSections.Id(section), out var ids))
+            return "All items";
+        return ids.Count == 0 ? "All items" : $"{ids.Count} selected";
+    }
+
+    private async Task OpenRestoreItemPickerAsync(BackupSection section)
+    {
+        if (inspection is null)
+            return;
+
+        var items = await Backup.ListBackupItemsAsync(inspection.FolderPath, section, cts?.Token ?? default);
+        if (items.Count == 0)
+        {
+            error = $"No individual {BackupSections.Title(section)} items in this backup.";
+            return;
+        }
+
+        pickerSection = section;
+        pickerItems = items.ToList();
+        pickerSelected = itemSelections.TryGetValue(BackupSections.Id(section), out var existing)
+            ? new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        showItemPicker = true;
+        preview = null;
+    }
+
+    private void ApplyItemSelection(HashSet<string> ids)
+    {
+        if (pickerSection is null)
+            return;
+
+        var key = BackupSections.Id(pickerSection.Value);
+        if (ids.Count == 0 || ids.Count >= pickerItems.Count)
+            itemSelections.Remove(key);
+        else
+            itemSelections[key] = ids;
+
+        showItemPicker = false;
+        pickerSection = null;
+        pickerItems = [];
+        pickerSelected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        preview = null;
+    }
+
+    private void CancelItemPicker()
+    {
+        showItemPicker = false;
+        pickerSection = null;
+        pickerItems = [];
+        pickerSelected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private IReadOnlyList<BackupSection> SelectedSections()
+    {
+        var list = new List<BackupSection>();
+        foreach (var id in selected)
+            if (BackupSections.TryParse(id, out var section))
+                list.Add(section);
+        return list;
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (inspection is null)
+            return;
+        if (SelectedSections().Count == 0)
+        {
+            error = "Choose at least one section to preview.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            preview = await Backup.PreviewRestoreAsync(inspection.FolderPath, BuildRestoreOptions());
+        }
+        catch (Exception ex)
+        {
+            error = "Preview failed: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (inspection is null)
+            return;
+        if (SelectedSections().Count == 0)
+        {
+            error = "Choose at least one section to restore.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        result = null;
+        cts = new CancellationTokenSource();
+        try
+        {
+            var reporter = new Progress<BackupProgress>(p =>
+            {
+                progress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            result = await Backup.RestoreAsync(
+                inspection.FolderPath,
+                BuildRestoreOptions(),
+                reporter,
+                cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            error = "Restore canceled.";
+        }
+        catch (Exception ex)
+        {
+            error = "Restore failed: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+            progress = null;
+            cts?.Dispose();
+            cts = null;
+        }
+    }
+
+    private void CancelRun()
+    {
+        try { cts?.Cancel(); }
+        catch { /* ignore */ }
+    }
+
+    private async Task Close()
+    {
+        if (busy)
+            return;
+        await CleanupTempAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        try { cts?.Cancel(); } catch { }
+        cts?.Dispose();
+        try { Backup.DeleteTempDirectoryAsync(tempExtractFolder ?? "").GetAwaiter().GetResult(); }
+        catch { /* best effort */ }
+    }
+}

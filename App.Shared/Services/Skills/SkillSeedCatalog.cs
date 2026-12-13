@@ -21,6 +21,7 @@ public static class SkillSeedCatalog
             Make("github-create-issue-from-note", GitHubCreateIssueMarkdown),
             Make("weekly-planning-block", WeeklyPlanningBlockMarkdown),
             Make("research-url-to-notes", ResearchUrlToNotesMarkdown),
+            Make("backup-notes-calendar", BackupNotesCalendarMarkdown),
         };
     }
 
@@ -515,5 +516,41 @@ Turn a web page into a durable research note with source link.
 ## Notes
 - Do not invent content not present on the page.
 - Skip login-walled pages gracefully and report the limitation.
+""";
+
+    private const string BackupNotesCalendarMarkdown = """
+---
+name: backup-notes-calendar
+description: >
+  Create a local backup of the user's notes and calendar in the folder they chose
+  under Settings → Backup. Use when the user asks to back up, archive, or save a
+  copy of their notes/calendar, or runs /backup-notes-calendar.
+license: MIT
+compatibility: Wizionic desktop app with a configured backup folder
+metadata:
+  author: wizionic
+  version: "1.0"
+  tags: backup,notes,calendar
+  trigger-phrases: back up my notes, backup notes and calendar, archive my data
+allowed-tools: Backup backup_now list_backups
+---
+
+# Back up notes and calendar
+
+## Purpose
+Create a local, open-format backup without changing any user data.
+
+## Steps
+1. Call `backup_now` with `sections` set to `notes,calendar`.
+2. If it reports that no folder is configured, tell the user to open
+   **Settings → Backup** and choose a folder. Do not guess a path.
+3. Report the backup folder and item counts from the tool result.
+4. If the user asks what backups exist, call `list_backups` and summarize the
+   most recent runs.
+
+## Rules
+- Never restore or delete data from a skill; restore is a user-confirmed action
+  on the Backup page.
+- Do not claim a backup exists unless `backup_now` or `list_backups` confirmed it.
 """;
 }

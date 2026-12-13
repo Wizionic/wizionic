@@ -347,6 +347,168 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
         if (applied.Changed) await DeleteSideRecordsAsync(id, ct);
         return applied;
     }
+    public async Task<NotebookRestoreResult> RestoreNotebookAsync(NotebookRestore restore, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(restore.Id))
+            throw new ArgumentException("A notebook id is required.", nameof(restore));
+
+        var id = restore.Id.Trim();
+        var ns = Namespace;
+        var key = Key(ns, id);
+
+        var incoming = NoteSyncMerger.Normalize(restore.Entries ?? []);
+        incoming = restore.RestoreDeletedEntries
+            ? incoming.Select(e => e with { DeletedAt = null }).ToList()
+            : incoming.Where(e => e.DeletedAt is null).ToList();
+        incoming = await ExtractInlineImagesAsync(incoming, ct);
+
+        var now = DateTime.UtcNow;
+        for (var attempt = 0; ; attempt++)
+        {
+            if (attempt >= 8)
+                throw new IOException("The notebook kept changing while restoring. Try again.");
+            ct.ThrowIfCancellationRequested();
+            if (ns != Namespace)
+                throw new InvalidOperationException("Notebook user changed during restore.");
+
+            var row = await ReadAsync(key, ct);
+            var old = row.Meta;
+            var local = await DecodeAsync(row, ct);
+
+            List<ChatMessage> entries;
+            int imported;
+            int skipped;
+
+            if (restore.Overwrite)
+            {
+                entries = incoming;
+                imported = incoming.Count;
+                skipped = 0;
+            }
+            else
+            {
+                (entries, imported, skipped) = MergeRestoredEntries(
+                    local, incoming, restore.AddMissingEntries, restore.RestoreDeletedEntries);
+            }
+
+            var wasDeleted = old is not null && !string.IsNullOrEmpty(old.DeletedAt);
+            var useRestoreTitle = old is null || restore.Overwrite || wasDeleted ||
+                                  string.IsNullOrWhiteSpace(old.Title) ||
+                                  string.Equals(old.Title, id, StringComparison.Ordinal);
+            var title = useRestoreTitle
+                ? (string.IsNullOrWhiteSpace(restore.Title) ? (old?.Title ?? "Untitled") : restore.Title)
+                : old!.Title;
+
+            var titleClock = useRestoreTitle
+                ? now.Ticks
+                : old!.TitleClock();
+
+            var keepLocalProtection = old is not null && !restore.Overwrite && !wasDeleted;
+            var locked = keepLocalProtection
+                ? old!.IsPasswordProtected == true
+                : restore.IsPasswordProtected;
+            var lockClock = keepLocalProtection
+                ? old!.ProtectionClock()
+                : now.Ticks;
+
+            var sortOrder = old?.SortOrder ?? restore.SortOrder;
+            var fingerprint = SyncFingerprint.ForNote(id, title, entries, locked, lockClock, titleClock);
+            var previousFingerprint = old is null
+                ? null
+                : SyncFingerprint.ForNote(id, old.Title, local, old.IsPasswordProtected == true,
+                    old.ProtectionClock(), old.TitleClock());
+            var changed = old is null ||
+                          !string.IsNullOrEmpty(old.DeletedAt) ||
+                          !string.Equals(previousFingerprint, fingerprint, StringComparison.Ordinal);
+            if (!changed)
+                return new NotebookRestoreResult(false, id, imported, skipped);
+
+            var head = old ?? new NoteHeader(
+                key, id, ns, title, now.ToString("o"), auth.IsAuthenticated, null, null,
+                IsPasswordProtected: false, SortOrder: sortOrder, ProtectionChangedTicks: 0, TitleChangedTicks: 0);
+            var next = head with
+            {
+                Title = title,
+                TitleChangedTicks = titleClock,
+                ExactTitle = titleClock.ToString(),
+                IsPasswordProtected = locked,
+                ProtectionChangedTicks = lockClock,
+                ExactProtection = lockClock.ToString(),
+                LastUpdated = now.ToString("o"),
+                DeletedAt = null,
+                ContentFingerprint = Verified + fingerprint,
+                SortOrder = sortOrder
+            };
+
+            var json = JsonSerializer.Serialize(entries);
+            var secret = await auth.GetOrCreateHistoryEncryptionKeyAsync();
+            var cipher = await crypto.EncryptAsync(secret, json, ct);
+            if (string.IsNullOrEmpty(secret) || string.IsNullOrEmpty(cipher) || cipher == json)
+                throw new InvalidOperationException("Could not encrypt notebook.");
+
+            if (ns != Namespace)
+                throw new InvalidOperationException("Notebook user changed during restore.");
+
+            if (await ReplaceAsync(row, next, cipher, ct))
+                return new NotebookRestoreResult(true, id, imported, skipped);
+        }
+    }
+
+    private static (List<ChatMessage> Entries, int Imported, int Skipped) MergeRestoredEntries(
+        IReadOnlyList<ChatMessage> local,
+        IReadOnlyList<ChatMessage> incoming,
+        bool addMissingEntries,
+        bool restoreDeletedEntries)
+    {
+        var entries = local.ToList();
+        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var itemId = entries[i].ItemId;
+            if (!string.IsNullOrEmpty(itemId))
+                index[itemId] = i;
+        }
+
+        var imported = 0;
+        var skipped = 0;
+        foreach (var entry in incoming)
+        {
+            var itemId = entry.ItemId;
+            if (string.IsNullOrEmpty(itemId))
+            {
+                skipped++;
+                continue;
+            }
+
+            if (!index.TryGetValue(itemId, out var at))
+            {
+                if (!addMissingEntries)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                index[itemId] = entries.Count;
+                entries.Add(entry);
+                imported++;
+                continue;
+            }
+
+            if (restoreDeletedEntries && entries[at].DeletedAt is not null)
+            {
+                entries[at] = entry with { DeletedAt = null };
+                imported++;
+            }
+            else
+            {
+                // Merge keeps the user's current live entry, even if the backup body differs.
+                skipped++;
+            }
+        }
+
+        return (entries, imported, skipped);
+    }
+
     public async Task SetPasswordProtectedAsync(string id, bool isProtected, long? protectionChangedTicks = null, CancellationToken ct = default) =>
         await CommitAsync(id, new(Protected: isProtected, ProtectionTicks: protectionChangedTicks), ct);
     public async Task ReorderNotesAsync(IReadOnlyList<string> orderedIds, CancellationToken ct = default)

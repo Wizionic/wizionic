@@ -11270,3 +11270,179 @@ html[data-theme="nord"] .cal-week-dayhead.today .cal-week-date {
     }
 }
 
+
+/* -- Backup page ------------------------------------------------------- */
+.backup-lead {
+    color: var(--color-text-muted);
+    font-size: 0.92em;
+    margin: -0.25rem 0 1rem;
+}
+
+.backup-folder-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.backup-folder-row .form-control {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+.backup-hint {
+    color: var(--color-text-muted);
+    font-size: 0.8em;
+    margin: 0.35rem 0 0;
+}
+
+.backup-check {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin: 0.45rem 0;
+    font-size: 0.88rem;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.backup-check input {
+    margin-top: 0.2rem;
+}
+
+.backup-check-warning {
+    color: var(--cf-text-muted, var(--color-text-muted));
+}
+
+.backup-schedule-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    align-items: flex-end;
+}
+
+.backup-schedule-row label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 130px;
+}
+
+.backup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.75rem;
+}
+
+.backup-progress,
+.backup-status {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-top: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg-surface);
+    font-size: 0.86rem;
+}
+
+.backup-progress {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.backup-warning {
+    border-left: 4px solid #f59e0b;
+    background: color-mix(in srgb, #f59e0b 12%, transparent);
+    padding: 0.55rem 0.75rem;
+    border-radius: 6px;
+    margin: 0.55rem 0;
+    font-size: 0.86rem;
+}
+
+.backup-run-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: min(45vh, 30rem);
+    overflow: auto;
+}
+
+.backup-run-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg-surface);
+}
+
+.backup-run-row .btn {
+    flex: 0 0 auto;
+}
+
+.backup-run-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+}
+
+.backup-delete-btn {
+    line-height: 1;
+    padding: 0.32rem 0.5rem;
+}
+
+.backup-verify-btn {
+    line-height: 1;
+    padding: 0.32rem 0.5rem;
+}
+
+.backup-section-choice {
+    margin: 0.45rem 0;
+}
+
+.backup-item-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin: 0.15rem 0 0.35rem 1.65rem;
+}
+
+.backup-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.5rem;
+}
+
+.backup-item-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    max-height: min(45vh, 26rem);
+    overflow: auto;
+    padding-right: 0.25rem;
+}
+
+.backup-archive-btn {
+    line-height: 1;
+    padding: 0.32rem 0.5rem;
+}
+
+.backup-run-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.backup-run-row > div:first-child {
+    min-width: 0;
+}

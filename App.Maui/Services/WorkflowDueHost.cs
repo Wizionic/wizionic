@@ -1,6 +1,7 @@
 using App.Core.Diagnostics;
 using App.Core.Storage;
 using App.Core.Workflows;
+using App.Shared.Services.Backup;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace App.Maui.Services;
@@ -19,17 +20,23 @@ public sealed class WorkflowDueHost : IDisposable
     private readonly IWorkflowOrchestrator _orchestrator;
     private readonly IKeyStore _keys;
     private readonly IServiceScopeFactory _scopes;
+    private readonly BackupScheduler _backup;
     private readonly SemaphoreSlim _tick = new(1, 1);
     private readonly object _gate = new();
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private int _workflowTick = 3;
 
-    public WorkflowDueHost(IWorkflowOrchestrator orchestrator, IKeyStore keys, IServiceScopeFactory scopes)
+    public WorkflowDueHost(
+        IWorkflowOrchestrator orchestrator,
+        IKeyStore keys,
+        IServiceScopeFactory scopes,
+        BackupScheduler backup)
     {
         _orchestrator = orchestrator;
         _keys = keys;
         _scopes = scopes;
+        _backup = backup;
     }
 
     public void Start()
@@ -125,6 +132,15 @@ public sealed class WorkflowDueHost : IDisposable
             catch (Exception ex)
             {
                 Console.WriteLine($"[CalendarDue] tick failed: {ex.Message}");
+            }
+
+            try
+            {
+                await _backup.TickAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[BackupDue] tick failed: {ex.Message}");
             }
         }
         finally

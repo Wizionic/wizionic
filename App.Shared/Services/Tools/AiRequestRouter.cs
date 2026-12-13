@@ -240,6 +240,8 @@ public sealed class AiRequestRouter
             sb.Append("Calendar: schedule/add/list/update/delete calendar events and appointments. ");
         if (Has("Notes"))
             sb.Append("Notes: create notebooks, add/append note entries, attach chat images to notes. ");
+        if (Has("Backup"))
+            sb.Append("Backup: create a backup of local notes/calendar in the user's configured folder, or list existing backups. Never restore data; restore is a user-confirmed UI action. ");
         if (Has("Pdf"))
             sb.Append("Pdf: create/generate PDF documents from markdown, save PDFs to the device Documents library, list saved documents. ");
         if (Has("Native"))

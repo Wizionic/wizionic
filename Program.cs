@@ -288,6 +288,8 @@ builder.Services.AddScoped<INotesSyncBridge>(sp => sp.GetRequiredService<NullSyn
 builder.Services.AddScoped<IGallerySyncBridge>(sp => sp.GetRequiredService<NullSyncService>());
 builder.Services.AddScoped<ICalendarSyncBridge>(sp => sp.GetRequiredService<NullSyncService>());
 builder.Services.AddScoped<ICalendarStore>(_ => App.Shared.Services.NullCalendarStore.Instance);
+builder.Services.AddSingleton<App.Core.Backup.IBackupFileSystem>(_ => App.Core.Backup.UnsupportedBackupFileSystem.Instance);
+builder.Services.AddSingleton<App.Core.Backup.IBackupService>(_ => App.Core.Backup.UnsupportedBackupService.Instance);
 builder.Services.AddScoped<ICalendarBackgroundService>(_ => App.Shared.Services.NullCalendarBackgroundService.Instance);
 builder.Services.AddSingleton<IStorageQuotaService>(_ => NullStorageQuotaService.Instance);
 builder.Services.AddSingleton<App.Core.Storage.ISettingsSyncStore>(

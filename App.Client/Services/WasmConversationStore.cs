@@ -305,6 +305,49 @@ public class WasmConversationStore : IConversationStore
         await WriteContentAsync(fullKey, json);
     }
 
+    public async Task<ConversationRestoreResult> RestoreConversationAsync(
+        ConversationRestore restore,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(restore.Id))
+            throw new ArgumentException("A conversation id is required.", nameof(restore));
+
+        var id = restore.Id.Trim();
+        var ns = GetPrefix();
+        var metaKey = ns + ConvoPrefix + id;
+        var existing = await GetMetaByIdAsync(id);
+        var key = existing?.key ?? metaKey;
+        var title = NormalizeCustomTitle(restore.Title ?? "");
+        var messages = restore.Messages?.ToList() ?? [];
+        var now = DateTime.UtcNow.ToString("o");
+        var syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
+        var fingerprint = SyncFingerprint.ForConversation(
+            id, title, messages, restore.IsPasswordProtected, restore.ProtectionChangedTicks,
+            restore.IsPinned, restore.PinnedChangedTicks);
+
+        await WriteContentAsync(key, JsonSerializer.Serialize(messages));
+
+        await _js.InvokeVoidAsync("idbPutMeta", new
+        {
+            key,
+            id,
+            @namespace = ns,
+            title,
+            lastUpdated = now,
+            syncEnabled,
+            contentFingerprint = fingerprint,
+            deletedAt = "",
+            titleIsCustom = true,
+            sortOrder = existing?.sortOrder ?? restore.SortOrder,
+            isPasswordProtected = restore.IsPasswordProtected,
+            protectionChangedTicks = restore.ProtectionChangedTicks,
+            isPinned = restore.IsPinned,
+            pinnedChangedTicks = restore.PinnedChangedTicks
+        });
+
+        return new ConversationRestoreResult(true, id);
+    }
+
     public Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default) =>
         TombstoneDeleteConversationAsync(id);
 
