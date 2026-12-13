@@ -330,7 +330,7 @@
             }
             else
             {
-                <label class="cf-conn-label">Raw SKILL.md (official Agent Skills format)</label>
+                <label class="cf-conn-label">SKILL.md (raw file)</label>
                 <textarea class="cf-dialog-input cf-skill-raw" rows="18" @bind="rawMarkdown" spellcheck="false"></textarea>
             }
 
@@ -415,7 +415,7 @@
             <div class="cf-skill-live-log" @ref="runLogEl">
                 @if (runSteps.Count == 0 && runLogLines.Count == 0 && !busy)
                 {
-                    <div class="text-muted" style="font-size:0.85rem;">Start the skill to see steps, tools, and model activity.</div>
+                    <div class="text-muted" style="font-size:0.85rem;">Start it to see what happens.</div>
                 }
                 @if (runSteps.Count > 0)
                 {
@@ -612,7 +612,7 @@
                     <div>@draftReview.Evidence</div>
                 </details>
             }
-            <label class="cf-conn-label">SKILL.md (editable before creating)</label>
+            <label class="cf-conn-label">SKILL.md (edit before creating)</label>
             <textarea class="cf-dialog-input cf-skill-raw" rows="18" @bind="draftMarkdown" spellcheck="false"></textarea>
             <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:1rem;">
                 <button type="button" class="btn btn-outline-secondary" @onclick="CloseDraftReview" disabled="@draftBusy">Cancel</button>

@@ -5527,9 +5527,14 @@ body .message-bot,
     text-align: center;
 }
 
-.chat-empty-hero img {
+.chat-page .chat-empty-hero img {
+    flex: 0 0 auto;
     width: 88px;
     height: 88px;
+    /* The width/height attributes on the tag are the fallback for a slow or
+       stale stylesheet; these caps keep the mascot sane at any viewport. */
+    max-width: min(88px, 30vw);
+    max-height: min(88px, 30vw);
     object-fit: contain;
     opacity: 0.95;
 }
@@ -5551,9 +5556,11 @@ body .message-bot,
         --chat-bubble-max: 86%;
     }
 
-    .chat-empty-hero img {
+    .chat-page .chat-empty-hero img {
         width: 64px;
         height: 64px;
+        max-width: min(64px, 26vw);
+        max-height: min(64px, 26vw);
     }
 }
 

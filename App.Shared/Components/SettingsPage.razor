@@ -58,8 +58,8 @@
         <div class="settings-card" style="margin-top: 1rem;">
             <h3 class="help-heading" style="margin: 0 0 0.25rem;">Login server <HelpGlyph Topic="settings-login-server" /></h3>
             <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
-                Where this app authenticates and syncs device presence. A Home Server on this PC uses
-                <code>http://localhost:5150</code>. Other devices use the network URL shown under Home Server. </p>
+                Where this app signs in. On this PC use <code>http://localhost:5150</code>;
+                other devices use the network address under Home Server. </p>
             <LoginServerPicker />
             @if (Homeserver.IsSupported)
             {
@@ -68,7 +68,7 @@
                         Run setup wizard
                     </button>
                     <span style="font-size: 0.85em; color: var(--color-text-muted); margin-left: 0.5rem;">
-                        To install the Home Login Server, Lemonade AI server, and Ollama AI server
+                        To install the Home Server, Lemonade, and Ollama
                     </span>
                 </div>
             }
@@ -101,7 +101,7 @@
             <div class="theme-setting-info">
                 <p class="theme-setting-label">Theme</p>
                 <p class="theme-setting-desc">
-                    Pick a color palette. "System default" follows your OS light/dark preference.
+                    Pick a color palette. System default follows your device.
                 </p>
             </div>
             <select class="form-select form-select-sm theme-setting-select"
@@ -119,7 +119,7 @@
             <div class="theme-setting-info">
                 <p class="theme-setting-label">Markdown theme</p>
                 <p class="theme-setting-desc">
-                    Colors for headings, bold text, code, and links in chat replies. Message backgrounds follow the app theme; light and dark choices are saved separately.
+                    Colors for headings, bold, code, and links in replies.
                 </p>
             </div>
             <select class="form-select form-select-sm theme-setting-select"
@@ -148,7 +148,7 @@
                 <div class="theme-setting-info">
                     <p class="theme-setting-label">Navigation bar position</p>
                     <p class="theme-setting-desc">
-                        Show the main navigation across the top, or as a vertical icon rail on the left.
+                        Nav across the top, or an icon rail on the left.
                     </p>
                 </div>
                 <select class="form-select form-select-sm theme-setting-select"
@@ -164,7 +164,7 @@
             <div class="theme-setting-info">
                 <p class="theme-setting-label">Auto-hide navigation</p>
                 <p class="theme-setting-desc">
-                    Hide the nav bar until you hover or tap the screen edge. Also on the nav bar's right-click menu.
+                    Hide the nav bar until you hover or tap the edge.
                 </p>
             </div>
             <label class="ollama-toggle">
@@ -180,8 +180,7 @@
     <div class="settings-card">
         <h3 class="help-heading" style="margin: 0 0 0.25rem;">Voice <HelpGlyph Topic="settings-voice" /></h3>
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
-            Assistant name is the wake word for Voice mode in Chat.
-            Two or more syllables works better for example — e.g. <code>Hey Bro</code> or <code>Wizionic</code>.
+            Say this name to wake Voice mode in Chat. Two syllables or more works best.
         </p>
         <label>Assistant name (wake word)</label>
         <input type="text"
@@ -203,13 +202,13 @@
         </div>
         <label style="margin-top: 0.85rem;" class="help-heading">Notes speech-to-text <HelpGlyph Topic="notes" /></label>
         <select class="form-select form-select-sm" @bind="notesSttDraft">
-            <option value="">Auto — Lemonade or cloud default</option>
+            <option value="">Auto — best available</option>
             @foreach (var m in profileSttOptions)
             {
                 <option value="@m.Id">@m.Label</option>
             }
         </select>
-        <div class="ollama-field-hint" style="margin-top: 0.25rem;">Used by the mic on a note while editing. Independent of the Chat profile.</div>
+        <div class="ollama-field-hint" style="margin-top: 0.25rem;">Used by the note mic. Separate from Chat.</div>
         <div style="margin-top: 0.75rem;">
             <button type="button" @onclick="SaveProfile" class="btn btn-outline-secondary btn-sm">Save voice settings</button>
         </div>
@@ -222,7 +221,7 @@
         <div class="settings-card">
             <h3 class="help-heading" style="margin: 0 0 0.25rem;">Desktop <HelpGlyph Topic="settings-desktop" /></h3>
             <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
-                Sync and scheduled workflows keep running until you Quit. The Home Server service is separate.
+                Sync and workflows keep running until you quit.
             </p>
 
             <div class="ollama-toggle-row" style="border-top: none; margin-top: 0; padding-top: 0;">
@@ -235,7 +234,7 @@
                         }
                         else
                         {
-                            <text>The close button hides Wizionic. Use Quit to stop sync and workflows.</text>
+                            <text>Close hides the window. Quit stops sync and workflows.</text>
                         }
                     </p>
                 </div>
@@ -252,7 +251,7 @@
                 <div>
                     <label class="ollama-toggle-label">@(OperatingSystem.IsLinux() ? "Start with session" : "Start with Windows")</label>
                     <p class="theme-setting-desc" style="margin: 0.15rem 0 0;">
-                        Launch at login so this PC can stay online for other devices.
+                        Launch at login so this PC stays online for your devices.
                     </p>
                 </div>
                 <label class="ollama-toggle">
@@ -267,11 +266,11 @@
                     <p class="theme-setting-desc" style="margin: 0.15rem 0 0;">
                         @if (OperatingSystem.IsLinux())
                         {
-                            <text>Only used with Start with session. The app launcher always shows the window.</text>
+                            <text>Needs Start with session.</text>
                         }
                         else
                         {
-                            <text>Only used with Start with Windows. The Start menu icon always shows the window.</text>
+                            <text>Needs Start with Windows.</text>
                         }
                     </p>
                 </div>
@@ -306,7 +305,7 @@
 
         <div class="ollama-toggle-row" style="border-top: none; margin-top: 0; padding-top: 0;">
             <div>
-                <label class="ollama-toggle-label">Enable Wizionic Customization about you</label>
+                <label class="ollama-toggle-label">Remember details about me</label>
             </div>
             <label class="ollama-toggle">
                 <input type="checkbox" @bind="profileDraft.CustomizationEnabled" />
@@ -340,7 +339,7 @@
     <div class="settings-card">
         <h3 class="help-heading" style="margin: 0 0 0.25rem;">Memories <HelpGlyph Topic="settings-memories" /></h3>
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 1rem;">
-            Facts Wizionic should remember across conversations. Each memory is sent with every chat.
+            Facts Wizionic remembers in every chat.
         </p>
 
         <div class="memory-search-wrap">
@@ -481,7 +480,7 @@
                 @if (ProfileChatIsOmni)
                 {
                     <div class="ollama-field-hint">
-                        Lemonade Omni uses its own server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled for this profile.
+                        This model runs its own tools, so Wizionic tools are off for this profile.
                     </div>
                 }
             </div>
@@ -667,9 +666,12 @@
         <label>Mode</label>
         <select class="form-select form-select-sm" style="max-width: 20rem;" @bind="routingModeDraft">
             <option value="Rules">Rules only (default)</option>
-            <option value="Hybrid">Hybrid (rules + AI when weak)</option>
-            <option value="Ai">AI router</option>
+            <option value="Hybrid">Hybrid</option>
+            <option value="Ai">AI</option>
         </select>
+        <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
+            Rules matches keywords. AI asks a model. Hybrid asks a model only when the rules are unsure.
+        </p>
 
         <label style="margin-top: 0.75rem;">Routing model</label>
         <select class="form-select form-select-sm" style="max-width: 28rem;" @bind="routingModelDraft">
@@ -680,9 +682,7 @@
             }
         </select>
         <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
-            If blank, the hosted <code>wizionic/router</code> is used when AI or Hybrid mode needs a router.
-            Prefer a small local model (Lemonade / Ollama) when available. Not used when mode is Rules,
-            or when Hybrid sees only predictable tools (Time, Calculator, Notes, Calendar, Gallery, PDF).
+            Leave blank to use the built-in router. A small local model is cheaper.
         </p>
 
         <div style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
@@ -719,8 +719,7 @@
     <div class="settings-card" style="margin-top: 1rem;">
         <h3 class="help-heading" style="margin: 0 0 0.25rem;">Chat HTTP inspector</h3>
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
-            This session only. Shows router, model load, and chat request/response bodies (what DevTools cannot see on desktop).
-            Off by default. Nothing is written to disk or to encrypted chat history. Copy if you want a dump.
+            Shows model requests for this session. Off by default. Nothing is saved.
         </p>
         <div class="ollama-toggle-row" style="border-top: none; margin-top: 0; padding-top: 0;">
             <div>
@@ -737,7 +736,7 @@
                 @(_httpInspectorCopied ? "Copied" : "Copy")
             </button>
         </div>
-        <pre class="sync-debug-log" style="margin-top: 0.5rem;">@(_httpInspectorText.Length == 0 ? "(empty — turn the log on, then send a chat)" : _httpInspectorText)</pre>
+        <pre class="sync-debug-log" style="margin-top: 0.5rem;">@(_httpInspectorText.Length == 0 ? "(Nothing logged yet.)" : _httpInspectorText)</pre>
     </div>
     </section>
 
@@ -763,14 +762,14 @@
             </button>
         </div>
         <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
-            Automatic uses Custom when a URL is set, then Wizionic Search, then DuckDuckGo.
-            Choose Custom to edit its URL and key. Page reading always uses Jina Reader.
+            Automatic uses Custom if set, then Wizionic Search, then DuckDuckGo.
+            Choose Custom to edit its URL and key.
         </p>
 
         @if (webSearchProviderDraft == WebSearchProviderKind.WizionicSearch)
         {
             <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0.35rem 0 0;">
-                Uses the SearXNG instance configured on the Wizionic server. No key is needed here.
+                Uses the search server set up for Wizionic. No key needed.
             </p>
         }
         else if (webSearchProviderDraft == WebSearchProviderKind.DuckDuckGo)
@@ -805,8 +804,8 @@
                 </button>
             </div>
             <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
-                HTTPS only. Use <code>{query}</code> where the search text goes; if omitted, <code>?q=</code> is appended.
-                The response should contain a <code>results</code> array with title, url, and content/snippet/description.
+                Must be HTTPS. Use <code>{query}</code> where the search words go.
+                The reply needs a <code>results</code> list with title, url, and a snippet.
             </p>
         }
 
@@ -832,14 +831,14 @@
         </select>
         <label style="margin-top: 0.75rem;">Embeddings model (optional)</label>
         <select class="form-select form-select-sm" style="max-width: 28rem;" @bind="helpEmbedDraft">
-            <option value="">None — keyword retrieval</option>
+            <option value="">None — keyword search</option>
             @foreach (var m in helpEmbedOptions)
             {
                 <option value="@m.Id">@m.Label</option>
             }
         </select>
         <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.35rem 0 0;">
-            Local Ollama or Lemonade embeddings only. Changing this rebuilds the help index on this device.
+            Local models only. Changing this rebuilds the index.
         </p>
         <p class="help-index-status">@helpIndexStatusText</p>
         <div style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
@@ -866,8 +865,7 @@
 
     <h3 class="help-heading" style="margin: 0.5rem 0 0.5rem;">Custom instructions <HelpGlyph Topic="settings-system-prompt" /></h3>
     <p style="color: var(--color-text-muted); font-size: 0.85em; margin-bottom: 0.5rem;">
-        Extra preferences sent with every chat. They cannot change Wizionic’s operating rules or tool list.
-        Assistant name is under Voice; facts about you are under About you and Memories.
+        Extra instructions for every chat. Your name is under Voice; facts about you are under About you and Memories.
     </p>
 
     <textarea @bind="systemPromptDraft"
@@ -905,7 +903,7 @@
         <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--color-border);">
             <h3 class="help-heading" style="margin: 0 0 0.25rem;">Home Server <HelpGlyph Topic="settings-home-server" /></h3>
             <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.5rem;">
-                Optional local login server and website app.
+                Optional local server for sign-in and the web app.
             </p>
             <div style="margin: 0.5rem 0; color: var(--color-text-muted); font-size: 0.95em;">
                 Status: <strong>@(homeserverStatusText ?? "…")</strong>

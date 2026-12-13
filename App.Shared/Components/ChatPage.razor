@@ -419,7 +419,7 @@
             @if (IsChatEmpty)
             {
                 <div class="chat-empty-hero">
-                    <img src="/images/icon512.png" alt="Wizionic" />
+                    <img src="/images/icon512.png" alt="Wizionic" width="88" height="88" />
                     <h2>Hello</h2>
                 </div>
             }
@@ -613,16 +613,16 @@
                         }
                         else if (CurrentModelInfo?.IsOmniCollection == true)
                         {
-                            <i class="bi bi-stars capability-icon" title="Lemonade Omni collection: runs its own server-side image and speech tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled for this model."></i>
+                            <i class="bi bi-stars capability-icon" title="Lemonade Omni collection: runs its own server-side image and speech tools. Wizionic tools client tools are disabled for this model."></i>
                         }
                         else if (CurrentModelSupportsTools)
                         {
-                            <i class="bi bi-tools capability-icon" title="This model supports tool calling (e.g. web search, page summarization). The model can use available tools when it needs fresh or external information."></i>
+                            <i class="bi bi-tools capability-icon" title="Tool calling available"></i>
                         }
                         @if (!IsImageGenerationModel && CurrentModelSupportsVision)
                         {
                             var visionTitle = CurrentModelInfo is { SupportsVision: true }
-                                ? "This model supports vision (images and PDFs). Upload files using the + menu to have the model analyze them."
+                                ? "This model supports vision (images and PDFs)"
                                 : $"This model uses the vision proxy ({CurrentVisionProxyModelName}) to describe images before answering.";
                             <i class="bi bi-image capability-icon" title="@visionTitle"></i>
                         }
@@ -677,7 +677,7 @@
                         {
                             <button type="button"
                                     class="action-btn"
-                                    title="@(autoSpeakReplies ? "Auto-speak replies: on (click to turn off)" : "Auto-speak replies: off (click to turn on)")"
+                                    title="@(autoSpeakReplies ? "Auto-speak replies: on" : "Auto-speak replies: off")"
                                     @onclick="() => autoSpeakReplies = !autoSpeakReplies"
                                     style="@(autoSpeakReplies ? "color:var(--color-accent, #2563eb);" : null)">
                                 <i class="bi @(autoSpeakReplies ? "bi-volume-up-fill" : "bi-volume-mute")"></i>

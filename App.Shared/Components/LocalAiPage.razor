@@ -15,8 +15,8 @@
     <p style="color: var(--color-text-muted); font-size: 0.9em;">
         Run open models privately with
         <a href="https://www.ollama.com/" target="_blank" rel="noopener">Ollama</a>.
-        Settings stay on this device only.
-        For Lemonade (AMD-friendly local server), use the <a href="/lemonade">Lemonade</a> page.
+        Settings stay on this device.
+        For AMD, use the <a href="/lemonade">Lemonade</a> page.
     </p>
 
     <div style="max-width: 640px;">
@@ -26,20 +26,25 @@
                 <a href="https://www.ollama.com/" target="_blank" rel="noopener">ollama.com</a>,
             </p>
 
-            <div class="cf-info-box" style="margin: 1rem 0; border-color: var(--color-accent);">
-                <strong>On https://wizionic.com:</strong> Browser security blocks direct http:// calls to local Ollama (mixed content).
-                Set <code>OLLAMA_ORIGINS</code> to allow this site:
-                <div class="model-command" style="margin-top: 0.5rem;">
-                    <span class="model-desc">Windows PowerShell</span>
-                    <pre><code>[System.Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","https://wizionic.com","User")</code></pre>
-                </div>
+            <div class="cf-info-box" style="margin: 1rem 0;">
+                <details>
+                    <summary style="cursor: pointer; font-weight: 600;">Connecting from https://wizionic.com?</summary>
+                    <div style="margin-top: 0.5rem; font-size: 0.9em;">
+                        Browsers block a web page from calling a local server unless you allow it.
+                        Run this once, then restart Ollama:
+                    </div>
+                    <div class="model-command" style="margin-top: 0.5rem;">
+                        <span class="model-desc">Windows PowerShell</span>
+                        <pre><code>[System.Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","https://wizionic.com","User")</code></pre>
+                    </div>
+                </details>
             </div>
         </div>
 
         <label>Base URL</label>
         <input type="text" @bind="ollamaBaseUrl" placeholder="http://localhost:11434" class="form-control" />
         <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
-            Default: http://localhost:11434. Remote/LAN Ollama needs CORS + non-mixed-content access.
+            Default: http://localhost:11434. A server on another device needs extra setup.
         </div>
 
         <button type="button" @onclick="RefreshOllamaModels" class="btn btn-outline-primary" style="margin-top: 0.25rem;" disabled="@busy">
@@ -141,7 +146,7 @@
                     }
                     else
                     {
-                        <div style="font-size: 0.8em; color: var(--cf-text-muted);">No models loaded. Refresh, pull from the catalog, or add a name below.</div>
+                        <div style="font-size: 0.8em; color: var(--cf-text-muted);">No models yet. Refresh, pull one, or add a name below.</div>
                     }
                 </div>
             </div>
@@ -171,7 +176,6 @@
                 <div class="ollama-toggle-row">
                     <div>
                         <label class="ollama-toggle-label">Chat</label>
-                        <div class="ollama-field-hint">Ollama models are chat models.</div>
                     </div>
                     <label class="ollama-toggle">
                         <input type="checkbox" checked disabled />
@@ -181,8 +185,8 @@
 
                 <div class="ollama-toggle-row">
                     <div>
-                        <label class="ollama-toggle-label">Vision Support</label>
-                        <div class="ollama-field-hint">Allow image attachments in chat for this model.</div>
+                        <label class="ollama-toggle-label">Vision</label>
+                        <div class="ollama-field-hint">Accepts images in chat.</div>
                     </div>
                     <label class="ollama-toggle">
                         <input type="checkbox" @bind="ollamaEditDraft.SupportsVision" />
@@ -192,8 +196,8 @@
 
                 <div class="ollama-toggle-row">
                     <div>
-                        <label class="ollama-toggle-label">Tool Support</label>
-                        <div class="ollama-field-hint">Enable agentic tools (web search, MCP, etc.).</div>
+                        <label class="ollama-toggle-label">Tools</label>
+                        <div class="ollama-field-hint">Let this model use tools.</div>
                     </div>
                     <label class="ollama-toggle">
                         <input type="checkbox" @bind="ollamaEditDraft.SupportsTools" />

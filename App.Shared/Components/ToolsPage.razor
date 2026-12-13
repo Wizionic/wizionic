@@ -62,7 +62,7 @@
         <section class="cf-conn-section">
             <h2 class="cf-conn-section-title help-heading">Skills <HelpGlyph Topic="skills" /></h2>
             <p class="text-muted" style="font-size:0.88rem;margin:-0.35rem 0 0.85rem;">
-                Run skillsfrom here or type <code>/skill-name</code> in chat.
+                Run skills here, or type <code>/skill-name</code> in chat.
             </p>
             <SkillsPanel />
         </section>
@@ -72,7 +72,7 @@
         <section class="cf-conn-section">
             <h2 class="cf-conn-section-title">Workflows</h2>
             <p class="text-muted" style="font-size:0.88rem;margin:-0.35rem 0 0.85rem;">
-                Schedule skills with model routing. Runs show on the Workflows calendar and in the list below.
+                Run a skill on a schedule. Runs appear on the calendar and below.
             </p>
             <WorkflowsPanel PresetSkillId="@presetSkillId" />
         </section>
@@ -82,7 +82,7 @@
         <section class="cf-conn-section">
             <h2 class="cf-conn-section-title help-heading">Agents <HelpGlyph Topic="agents" /></h2>
             <p class="text-muted" style="font-size:0.88rem;margin:-0.35rem 0 0.85rem;">
-                One signed-in device runs a skill on another. The worker keeps the log and sends each step back.
+                Run a skill on another of your devices and watch each step here.
             </p>
             <FleetPanel />
         </section>
@@ -150,7 +150,7 @@
         </div>
         @if (!FilteredInstalled.Any())
         {
-            <p class="cf-conn-empty">No tools installed yet. Browse Discover below or search the registry.</p>
+            <p class="cf-conn-empty">No tools yet. Pick one from Discover below.</p>
         }
         else
         {
@@ -262,7 +262,7 @@
                 }
                 else
                 {
-                    <text>No tools to discover right now. Add OAuth connectors in the server database, or search the MCP registry.</text>
+                    <text>Nothing to show right now. Try a search.</text>
                 }
             </p>
         }
@@ -446,7 +446,7 @@
                 }
                 @if (detailsMcp.RequiresAuth)
                 {
-                    <div><dt>Auth</dt><dd>Bearer token required after install</dd></div>
+                    <div><dt>Auth</dt><dd>Needs a token after install</dd></div>
                 }
             </dl>
             <div style="display:flex; justify-content:space-between; gap:0.5rem; margin-top:1.1rem; flex-wrap:wrap;">

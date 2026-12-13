@@ -10,7 +10,7 @@
             <button @onclick="CopyImage" title="Copy image" aria-label="Copy image"><i class="bi bi-clipboard"></i></button>
             @if (CanMake3D && OnMake3D.HasDelegate)
             {
-                <button @onclick="Make3D" title="Reconstruct a 3D model from this image with Lemonade" aria-label="Make 3D"><i class="bi bi-box"></i> Make 3D</button>
+                <button @onclick="Make3D" title="Make a 3D model from this image" aria-label="Make 3D"><i class="bi bi-box"></i> Make 3D</button>
             }
         }
         @if (OpenHref != null) { <a href="@OpenHref" title="Open in Notes" aria-label="Open in Notes"><i class="bi bi-box-arrow-up-right"></i></a> }
