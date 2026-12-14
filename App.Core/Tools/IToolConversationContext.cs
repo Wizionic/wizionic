@@ -19,4 +19,14 @@ public interface IToolConversationContext
 
     /// <summary>Skill run log id when the completion is a skill run.</summary>
     string? RunLogId { get; set; }
+
+    /// <summary>
+    /// Character budget for tool results this turn. Tool results accumulate across the
+    /// function-invocation loop, and without a budget a few large results (notebook lists,
+    /// page fetches) can exceed the whole context window before the model replies.
+    /// </summary>
+    int ToolResultCharBudget { get; set; }
+
+    /// <summary>Characters consumed so far this turn.</summary>
+    int ToolResultCharsUsed { get; set; }
 }

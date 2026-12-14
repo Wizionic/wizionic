@@ -149,6 +149,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             _toolConvo.Source = App.Shared.Services.Skills.SkillExecutionContext.Current?.Source
                 ?? App.Core.Skills.SkillRunSource.Chat;
             _toolConvo.RunLogId = App.Shared.Services.Skills.SkillExecutionContext.Current?.RunLogId;
+            _toolConvo.ToolResultCharBudget = Math.Clamp(contextLimit, 4000, 60_000);
+            _toolConvo.ToolResultCharsUsed = 0;
 
             var (effectiveMessages, visionProxyTrace) = await ApplyVisionProxyAsync(
                 modelId, messages, currentUser, supportsVision, ct);
@@ -1902,6 +1904,33 @@ public sealed class ChatCompletionService : IChatCompletionService
         {
             var result = await ctx.Function.InvokeAsync(ctx.Arguments, ct);
             var text = ToolResultText(result);
+
+            // Tool results accumulate across the function-invocation loop, and a few large
+            // ones (notebook dumps, page fetches) can exceed the whole context window before
+            // the model replies. Budget them per turn, like load_tools' function cap.
+            var budget = Math.Max(_toolConvo.ToolResultCharBudget, 0);
+            var remaining = budget - _toolConvo.ToolResultCharsUsed;
+            if (text.Length > remaining)
+            {
+                if (remaining > 0)
+                {
+                    text = text[..remaining] +
+                           "\n… (truncated: this turn's tool-result budget is used up — answer with what you have)";
+                }
+                else
+                {
+                    text = "(tool-result budget for this turn reached — answer with what you have, or start a new turn)";
+                }
+
+                _trace.Record(
+                    $"✂️ Tool results hit this turn's budget ({_toolConvo.ToolResultCharsUsed}/{budget} chars) — " +
+                    "further results are trimmed so the context window is not exceeded.");
+            }
+
+            _toolConvo.ToolResultCharsUsed = Math.Min(
+                _toolConvo.ToolResultCharsUsed + text.Length, budget);
+
+            result = text;
             var failed = ToolResultLooksFailed(text);
             var shown = string.IsNullOrEmpty(text) ? "(empty)" : text;
             if (shown.Length > 500)

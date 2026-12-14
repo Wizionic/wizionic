@@ -373,6 +373,7 @@ Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Lemonade3D
 | Mechanism | Behavior |
 |-----------|----------|
 | **Auto-trim** | Before each completion, drop oldest non-system turns so estimated tokens fit under `contextLimit − reserveOutput` |
+| **Tool-result budget** | Tool results accumulate *during* the function-invocation loop, after auto-trim. Each turn gets a character budget (`Clamp(contextLimit, 4k, 60k)`); results are truncated against the remaining budget, and once it is spent further tool calls return "budget reached — answer with what you have". Traced as `✂️ Tool results hit this turn's budget …`. |
 | **Context button** | Toolbar pill `used/limit` (e.g. `1.2k/32.8k`); **orange ≥80%**, **red ≥90%**; click runs **compact** |
 | **Compact** | Isolated summarize call over older turns → one summary assistant message; keeps last ~6 messages; frees window without full clear |
 
