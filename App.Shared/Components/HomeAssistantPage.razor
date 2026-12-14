@@ -237,10 +237,36 @@
         deviceSummaryUpdatedAt = KeyStore.HomeAssistantDeviceSummaryUpdatedAt;
         SyncEmbedUrl();
         if (SmartHome.IsConfigured)
+        {
             await LoadLiveAsync(refreshCatalog: false);
+
+            // Bring up the state websocket so the first chat turn can use the state cache
+            // instead of re-downloading every entity. Only when the user keeps Home
+            // Assistant enabled for chat; opt-out is respected.
+            var haToolsEnabled = KeyStore.DisabledBuiltinToolIds
+                .All(id => !string.Equals(id, App.Core.Tools.BuiltinToolCatalog.HomeAssistant, StringComparison.OrdinalIgnoreCase));
+            if (haToolsEnabled)
+                _ = WarmStateSocketAsync();
+        }
 
         _pollCts = new CancellationTokenSource();
         _ = PollDevicesAsync(_pollCts.Token);
+    }
+
+    /// <summary>
+    /// Opens the Home Assistant websocket by asking for the cached states once. Errors are
+    /// swallowed: the chat falls back to REST if the socket never comes up.
+    /// </summary>
+    private async Task WarmStateSocketAsync()
+    {
+        try
+        {
+            await SmartHome.ListEntitiesAsync(domain: "light");
+        }
+        catch
+        {
+            // best effort
+        }
     }
 
     private void OnHaBaseUrlChanged(ChangeEventArgs e)

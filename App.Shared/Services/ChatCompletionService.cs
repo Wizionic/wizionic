@@ -178,6 +178,9 @@ public sealed class ChatCompletionService : IChatCompletionService
             chatHistory = ShrinkOversizedLastUserTurn(chatHistory, contextLimit, reserveOutput);
 
             _trace.Clear();
+            _trace.Record(
+                $"🤖 Model: {(string.IsNullOrWhiteSpace(modelInfo?.Label) ? modelId : modelInfo.Label)} " +
+                $"({modelId}) · {modelInfo?.ProviderName ?? "unknown provider"}");
             BufferIncomingImages(conversationId, messages);
             RecordTextAttachmentTrace(effectiveMessages, maxInlineChars);
             if (messagesTrimmed > 0)
@@ -273,7 +276,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                     _trace.Record(
                         $"🧭 Context: {ToolExposureTierPolicy.Label(exposureTier)} " +
                         $"({ToolExposureTierPolicy.FormatContext(contextLimit)}) · " +
-                        $"router {(route.Source == "Roomy→Rules" ? "skipped" : $"{_keyStore.ToolRoutingMode} {routeMs:0}ms")} · " +
+                        $"router {(route.Source?.StartsWith("Roomy", StringComparison.Ordinal) == true ? "skipped" : $"{_keyStore.ToolRoutingMode} {routeMs:0}ms")} · " +
                         $"pins {pinned.Count} · recent turns {recentTurns.Count}");
                     if (route.HasTools)
                     {

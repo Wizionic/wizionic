@@ -89,6 +89,7 @@ builder.Services.AddSingleton<App.Core.Skills.ISkillEditPolicyStore, App.Shared.
 builder.Services.AddSingleton<App.Core.Skills.ISkillDraftStore, App.Shared.Services.Skills.PreferencesSkillDraftStore>();
 builder.Services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
 builder.Services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillSaveFromChatService>();
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunLogStore, App.Shared.Services.Skills.SkillRunLogStore>();
 builder.Services.AddScoped<App.Core.Skills.ISkillRunner, App.Shared.Services.Skills.SkillRunner>();
 builder.Services.AddSingleton<App.Shared.Services.Agents.AgentFleetService>();

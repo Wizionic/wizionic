@@ -49,6 +49,7 @@
 @inject ISidebarState SidebarState
 @inject IBrowserPanelState BrowserPanel
 @inject ISkillStore SkillStore
+@inject App.Shared.Services.Skills.SkillSaveFromChatService SkillSaver
 @inject IChatPanelState ChatPanel
 
 @if (ProjectId == null)
@@ -226,7 +227,11 @@
                                 @if (!string.IsNullOrWhiteSpace(msg.ToolTrace) || !string.IsNullOrWhiteSpace(msg.StatsLine) || !string.IsNullOrWhiteSpace(httpDump))
                                 {
                                     <details style="margin-bottom: 2px; font-size: 0.7em;">
-                                        <summary style="cursor:pointer; color:var(--cf-text-muted);">Model reasoning / tool calls / stats</summary>
+                                        <summary style="cursor:pointer; color:var(--cf-text-muted); font-size:0.85em; padding:2px 6px; border-radius:3px;"
+                                                 title="Model reasoning, tool calls, and stats"
+                                                 aria-label="Model reasoning, tool calls, and stats">
+                                            <i class="bi bi-activity" aria-hidden="true"></i>
+                                        </summary>
                                         @if (!string.IsNullOrWhiteSpace(msg.StatsLine))
                                         {
                                             <div style="font-size:0.85em; background:var(--cf-bg-subtle); padding:4px 6px; border-radius:3px; margin:2px 0; color:var(--cf-text-muted);"
@@ -379,18 +384,44 @@
                                                 class="btn btn-link-style"
                                                 style="font-size:0.75em; padding:2px 6px; opacity:0.85;"
                                                 title="Read aloud"
+                                                aria-label="Read aloud"
                                                 disabled="@(ttsBusyIndex == capturedIndex)"
                                                 @onclick="() => SpeakMessageAsync(capturedIndex)"
                                                 @onclick:stopPropagation>
                                             @if (ttsBusyIndex == capturedIndex)
                                             {
-                                                <i class="bi bi-hourglass-split"></i>
+                                                <i class="bi bi-hourglass-split" aria-hidden="true"></i>
                                             }
                                             else
                                             {
-                                                <i class="bi bi-volume-up"></i>
+                                                <i class="bi bi-volume-up" aria-hidden="true"></i>
                                             }
-                                            <span style="margin-left:2px;">@(ttsBusyIndex == capturedIndex ? "Speaking…" : "Speak")</span>
+                                        </button>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(msg.ToolTrace))
+                                    {
+                                        <button type="button"
+                                                class="btn btn-link-style"
+                                                style="font-size:0.75em; padding:2px 6px; opacity:0.85;"
+                                                title="Save as skill — turn this turn's tool calls into a skill draft for review"
+                                                aria-label="Save as skill"
+                                                disabled="@(skillSaveBusyIndex == capturedIndex)"
+                                                @onclick="() => SaveMessageAsSkillAsync(capturedIndex)"
+                                                @onclick:stopPropagation>
+                                            @if (skillSaveBusyIndex == capturedIndex)
+                                            {
+                                                <i class="bi bi-hourglass-split" aria-hidden="true"></i>
+                                                <span style="margin-left:2px; font-weight:600;" role="status" aria-live="polite">Drafting skill…</span>
+                                            }
+                                            else if (skillSavedIndex == capturedIndex)
+                                            {
+                                                <i class="bi bi-check2" aria-hidden="true"></i>
+                                                <span style="margin-left:2px; font-weight:600;" role="status" aria-live="polite">Skill draft saved</span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-magic" aria-hidden="true"></i>
+                                            }
                                         </button>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(msg.ModelUsed))
@@ -3409,6 +3440,51 @@
         attachStatusMessage = message;
         attachStatusIsError = isError;
         StateHasChanged();
+    }
+
+    int? skillSaveBusyIndex;
+    int? skillSavedIndex;
+
+    /// <summary>
+    /// Turns the finished turn (user request, answer, tool trace) into a skill draft.
+    /// The draft is reviewed in Tools → Skills → Drafts; nothing is enabled here.
+    /// </summary>
+    async Task SaveMessageAsSkillAsync(int index)
+    {
+        if (index < 0 || index >= messages.Count || skillSaveBusyIndex is not null)
+            return;
+
+        var message = messages[index];
+        var request = messages.Take(index)
+            .LastOrDefault(m => m.Role == "user")?.Content ?? "";
+
+        skillSaveBusyIndex = index;
+        skillSavedIndex = null;
+        attachStatusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var result = await SkillSaver.SaveAsync(
+                EffectiveChatModelId,
+                request,
+                message.Content ?? "",
+                message.ToolTrace ?? "",
+                activeConvoId);
+
+            if (result.Ok)
+                skillSavedIndex = index;
+            SetAttachStatus(result.Message, isError: !result.Ok);
+        }
+        catch (Exception ex)
+        {
+            SetAttachStatus("Could not save the skill: " + ex.Message, isError: true);
+        }
+        finally
+        {
+            skillSaveBusyIndex = null;
+            StateHasChanged();
+        }
     }
 
     void OpenTextPreview(Attachment att)
