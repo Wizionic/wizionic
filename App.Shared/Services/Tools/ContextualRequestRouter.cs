@@ -177,7 +177,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             }
 
             // Device-control language (play music on AVR, kitchen light, …) without repeating the wake word.
-            if (MessageSuggestsHomeAssistant(message))
+            if (MessageSuggestsHomeAssistant(message, _keyStore.HomeAssistantDeviceSummary))
             {
                 var modules = new List<string> { "HomeAssistant" };
                 if (MessageSuggestsNativeUtility(message, HasNative))
@@ -197,7 +197,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             // question is not stolen after a light command.
             if (session.IsActive("HomeAssistant", SessionTtl)
                 && !string.IsNullOrWhiteSpace(session.LastEntityActedOn)
-                && !MessageSuggestsHomeAssistant(message)
+                && !MessageSuggestsHomeAssistant(message, _keyStore.HomeAssistantDeviceSummary)
                 && MessageLooksLikeSmartHomeFollowUp(message))
             {
                 var modules = new List<string> { "HomeAssistant" };
@@ -953,7 +953,15 @@ public sealed class ContextualRequestRouter : IRequestRouter
     /// ("mute", "volume", "cover", "switch", "speaker"): those appear constantly in
     /// video/audio editing, so they only count with house or device context.
     /// </summary>
-    public static bool MessageSuggestsHomeAssistant(string message)
+    public static bool MessageSuggestsHomeAssistant(string message) =>
+        MessageSuggestsHomeAssistant(message, deviceCatalog: null);
+
+    /// <summary>
+    /// Catalog-aware overload: matches the household's own device and area names from the
+    /// cached Home Assistant summary, so "turn on the espresso machine" works without
+    /// "espresso" being hardcoded.
+    /// </summary>
+    public static bool MessageSuggestsHomeAssistant(string message, string? deviceCatalog)
     {
         if (string.IsNullOrWhiteSpace(message))
             return false;
@@ -978,6 +986,10 @@ public sealed class ContextualRequestRouter : IRequestRouter
         // "turn it off" still reaches the follow-up path (session state) instead.
         if (MessageLooksLikeMediaEditing(m))
             return false;
+
+        // The household's own devices and areas (from the cached catalog).
+        if (MessageMatchesCatalogDevice(m, deviceCatalog))
+            return true;
 
         // Ambiguous words: require house/device context or an explicit media action.
         var ambiguous = m.Contains("switch") || m.Contains("cover")
@@ -1016,6 +1028,91 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         return false;
     }
+
+    /// <summary>
+    /// True when the message names one of the household's own devices or areas and contains
+    /// a control verb. Data-driven, so it works for devices this app has never seen.
+    /// </summary>
+    private static bool MessageMatchesCatalogDevice(string m, string? deviceCatalog)
+    {
+        if (string.IsNullOrWhiteSpace(deviceCatalog) || !HasControlVerb(m))
+            return false;
+
+        var seen = 0;
+        foreach (var raw in deviceCatalog.Split('\n'))
+        {
+            if (++seen > 400)
+                break;
+
+            var arrow = raw.IndexOf('→');
+            if (arrow <= 0)
+                continue;
+
+            var label = raw[..arrow].Replace("•", " ").Trim();
+
+            var area = "";
+            var bracket = label.IndexOf('[');
+            if (bracket > 0)
+            {
+                area = label[(bracket + 1)..].TrimEnd(']', ' ').Trim();
+                label = label[..bracket].Trim();
+            }
+
+            var lowerLabel = label.ToLowerInvariant();
+            if (lowerLabel.Length >= 4 && m.Contains(lowerLabel))
+                return true;
+
+            foreach (var token in lowerLabel.Split([' ', '-', '_', '/', ','], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token.Length < 4 || GenericDeviceTokens.Contains(token))
+                    continue;
+                if (ContainsWord(m, token))
+                    return true;
+            }
+
+            // Entity id object tokens catch devices whose friendly name is unrelated
+            // ("Shopping List" is todo.shopping_list; "hall_hall" carries the room).
+            var right = raw[(arrow + 1)..].Trim();
+            var paren = right.IndexOf('(');
+            if (paren > 0)
+                right = right[..paren].Trim();
+            var dot = right.IndexOf('.');
+            var objectId = dot >= 0 ? right[(dot + 1)..] : right;
+            foreach (var token in objectId.Split(['_', '-', '?'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token.Length < 4 || GenericDeviceTokens.Contains(token))
+                    continue;
+                if (ContainsWord(m, token))
+                    return true;
+            }
+
+            if (area.Length >= 4 && ContainsWord(m, area.ToLowerInvariant()))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly string[] ControlVerbs =
+    [
+        "turn", "set", "dim", "brighten", "open", "close", "lock", "unlock", "toggle",
+        "start", "stop", "play", "pause", "mute", "unmute", "activate", "run", "press",
+        "raise", "lower", "increase", "decrease", "switch",
+        "add", "remove", "append", "complete", "clear",
+        "flash", "blink", "identify", "ring", "locate"
+    ];
+
+    /// <summary>Name words that are too generic to identify a device on their own.</summary>
+    private static readonly HashSet<string> GenericDeviceTokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "light", "lights", "lamp", "color", "colour", "theme", "device", "media", "player",
+        "switch", "sensor", "button", "scene", "script", "identify", "restart", "remote",
+        "cover", "vacuum", "number", "select", "todo", "group", "zone", "power", "state",
+        "list", "item", "items"
+    };
+
+    private static bool HasControlVerb(string m) =>
+        ControlVerbs.Any(v => ContainsWord(m, v));
 
     /// <summary>
     /// Room / house / device words that make an ambiguous verb a smart-home command.

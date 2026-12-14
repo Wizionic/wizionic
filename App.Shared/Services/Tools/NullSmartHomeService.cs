@@ -18,7 +18,11 @@ public sealed class NullSmartHomeService : ISmartHomeService
     public Task<string> GetEntityStateAsync(string entityId, CancellationToken ct = default) =>
         Task.FromResult("Smart home integration is not available on this platform.");
 
-    public Task<string> ListEntitiesAsync(string? domain = null, string? search = null, CancellationToken ct = default) =>
+    public Task<string> ListEntitiesAsync(
+        string? domain = null,
+        string? search = null,
+        bool includeUnavailable = false,
+        CancellationToken ct = default) =>
         Task.FromResult("Smart home integration is not available on this platform.");
 
     public Task<string> BuildDeviceCatalogAsync(CancellationToken ct = default) =>

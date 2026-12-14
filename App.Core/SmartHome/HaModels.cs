@@ -5,7 +5,9 @@ public sealed record HaInstanceInfo(
     string? LocationName,
     string? Version,
     string? TimeZone,
-    string? Error);
+    string? Error,
+    string? UnitSystem = null,
+    string? Language = null);
 
 public sealed record HaAreaInfo(string Id, string Name, IReadOnlyList<string> EntityIds);
 

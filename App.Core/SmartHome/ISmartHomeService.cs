@@ -18,13 +18,31 @@ public interface ISmartHomeService
         object serviceData,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Calls a service that supports <c>return_response</c> (todo.get_items,
+    /// weather.get_forecasts, calendar.get_events, …) and returns its payload.
+    /// </summary>
+    Task<string> CallServiceAsync(
+        string domain,
+        string service,
+        object serviceData,
+        bool returnResponse,
+        CancellationToken ct = default) =>
+        CallServiceAsync(domain, service, serviceData, ct);
+
     Task<string> GetEntityStateAsync(string entityId, CancellationToken ct = default);
 
     /// <summary>
     /// List entities from GET /api/states, optionally filtered by domain and/or search text
-    /// (matches entity_id or friendly_name). When domain is null, returns controllable domains only.
+    /// (matches entity_id, friendly_name, device name, or area). When domain is null, returns
+    /// controllable domains only (derived from GET /api/services). Unavailable entities are
+    /// hidden unless <paramref name="includeUnavailable"/> is set.
     /// </summary>
-    Task<string> ListEntitiesAsync(string? domain = null, string? search = null, CancellationToken ct = default);
+    Task<string> ListEntitiesAsync(
+        string? domain = null,
+        string? search = null,
+        bool includeUnavailable = false,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Compact multi-domain catalog for settings cache / system prompt (grouped by domain).

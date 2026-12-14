@@ -217,7 +217,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             // Tools actually sent this turn (route + Tier 0 pins + Tier 1 escalation stub).
             var turnTools = new List<AITool>();
             var escalatedFunctions = 0;
-            Func<string, string>? escalation = null;
+            var haPromptInjected = false;
+            Func<string, IList<AiChatMessage>?, string>? escalation = null;
             AITool? escalationTool = null;
 
             if (supportsTools)
@@ -471,7 +472,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                     var loadable = LoadableToolGroups(route, attachedNames);
                     if (loadable.Count > 0)
                     {
-                        escalation = asked =>
+                        escalation = (asked, messages) =>
                         {
                             var askedName = asked?.Trim() ?? "";
                             var group = loadable.FirstOrDefault(g =>
@@ -522,21 +523,42 @@ public sealed class ChatCompletionService : IChatCompletionService
                             if (added.Count > 0)
                                 _sessions.RecordModules(conversationId, [group.Key]);
 
+                            // An escalated Home Assistant turn must carry the same device catalog
+                            // and safety rules as a routed one; otherwise the model has tools but
+                            // no idea which devices exist.
+                            if (added.Count > 0
+                                && !haPromptInjected
+                                && group.Key.Equals("HomeAssistant", StringComparison.OrdinalIgnoreCase)
+                                && messages is not null)
+                            {
+                                haPromptInjected = true;
+                                var prompt = BuildHomeAssistantPrompt(_sessions.Get(conversationId));
+                                var insertAt = messages.Count > 0 && messages[0].Role == ChatRole.System ? 1 : 0;
+                                messages.Insert(insertAt, new AiChatMessage(ChatRole.System, prompt));
+                                _trace.Record("🏠 Escalated Home Assistant: device catalog and safety rules added");
+                            }
+
                             _trace.Record(added.Count > 0
                                 ? $"🧭 load_tools({group.Key}) → {added.Count} tool(s): {string.Join(", ", added)}"
                                 : $"🧭 load_tools({group.Key}) → nothing new");
 
-                            return added.Count > 0
+                            var manifest = added.Count > 0
                                 ? $"Loaded {group.Key}. Now available: {string.Join(", ", added)}."
                                 : $"{group.Key} is already loaded or unavailable on this device.";
+                            if (group.Key.Equals("HomeAssistant", StringComparison.OrdinalIgnoreCase))
+                            {
+                                manifest += " Ask before locks, garage doors, alarms, unnamed scripts, or extreme " +
+                                            "climate, and reuse entity ids from ListEntities; never invent them.";
+                            }
+                            return manifest;
                         };
 
-                        escalationTool = ToolEscalationModule.Create(loadable, escalation);
+                        escalationTool = ToolEscalationModule.Create(loadable, module => escalation(module, null));
 
                         AppendSystemInstruction(
                             chatHistory,
                             "More tool groups exist than are listed right now (notes, calendar, gallery, PDF, " +
-                            "local/cloud image, 3D, audio, video, connectors). If the user asks for one of those " +
+                            "smart home, local/cloud image, 3D, audio, video, connectors). If the user asks for one of those " +
                             $"and its tool is not in your list, call `{ToolEscalationModule.ToolName}` with the group " +
                             "name. Do not say a capability is unavailable before trying it.");
 
@@ -571,7 +593,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                                     var asked = invocation.Arguments?.TryGetValue("module", out var raw) == true
                                         ? raw?.ToString() ?? ""
                                         : "";
-                                    var manifest = escalation(asked);
+                                    var manifest = escalation(asked, invocation.Messages);
                                     // The next iteration must see the group's real schemas.
                                     invocation.Options.Tools = turnTools.ToList();
                                     return manifest;
@@ -1289,9 +1311,9 @@ public sealed class ChatCompletionService : IChatCompletionService
     }
 
     /// <summary>
-    /// Groups the model may pull in with <c>load_tools</c>. Actuating modules
-    /// (Home Assistant, browser) stay rule/router-gated because they depend on the
-    /// route-level safety prompts, and modules already attached are not listed.
+    /// Groups the model may pull in with <c>load_tools</c>. Home Assistant is loadable with a
+    /// safety reminder in the manifest; the browser stays rule-gated because it depends on
+    /// panel state. Modules already attached are not listed.
     /// </summary>
     private static readonly Dictionary<string, string> ToolGroupBlurbs =
         new(StringComparer.OrdinalIgnoreCase)
@@ -1305,7 +1327,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             ["LemonadeAudio"] = "generate music or a sound effect",
             ["LemonadeVideo"] = "generate a short video or animate an image",
             ["Cloud"] = "cloud image generate/edit",
-            ["Skills"] = "create and edit skills"
+            ["Skills"] = "create and edit skills",
+            ["HomeAssistant"] = "control lights, media, climate, covers, scenes, and other smart-home devices"
         };
 
     private IReadOnlyList<KeyValuePair<string, string>> LoadableToolGroups(
@@ -1962,8 +1985,11 @@ public sealed class ChatCompletionService : IChatCompletionService
         sb.AppendLine($"When the user addresses \"{assistantName}\" directly, or continues an active smart-home session, control Home Assistant devices using the tools below.");
         sb.AppendLine("Do not refuse because you lack capability if these tools are listed. Ordinary home control (lights, media, named climate) is allowed. Do refuse when the request is to harm a person, or when the action is high-risk or ambiguous: locks, garage doors, alarms, life-safety equipment (smoke/CO/leak/medical), unnamed scripts, or extreme climate. Operating rules still apply.");
         sb.AppendLine();
-        sb.AppendLine("If entity_id is unknown, ListEntities(domain, search) first. Lights: ControlLight. Media: ControlMediaPlayer (volume 0-100). Climate: ControlClimate. Covers: ControlCover. Else CallService with entity_id in JSON. ProcessConversation is optional for area phrases. Never invent entity_ids. Never claim a change without a tool result.");
-        sb.AppendLine("For light color, use ControlLight with a color name or #RRGGBB; Wizionic sends rgb_color. Examples: purple/violet = #8000FF, magenta = #FF00FF, white = #FFFFFF. If you use CallService directly, use rgb_color as 0-255 integers, not color_name or hex.");
+        sb.AppendLine("If entity_id is unknown, ListEntities(domain, search) first. It hides offline devices; pass includeUnavailable when the user says a device is missing. Lights: ControlLight. Media: ControlMediaPlayer. Climate: ControlClimate. Covers: ControlCover. For any other domain (fan, vacuum, lock, select, number, todo, button, remote, timer, automation), call ListServices(domain) to read the real service names, then CallService with entity_id in the JSON. ProcessConversation is optional for area phrases. Never invent entity_ids. Never claim a change without a tool result.");
+        sb.AppendLine("Light brightness uses brightness_pct 0-100, not 0-255. Vivid colors go as a color name or #RRGGBB. For white, warm white, cool white, or daylight use colorTempKelvin (2700 warm, 4000 neutral, 5500 daylight) instead of an RGB white, because RGB white renders as a warm white on many bulbs.");
+        sb.AppendLine("Set returnResponse=true for services that return data, such as todo.get_items, weather.get_forecasts, or calendar.get_events. Device names and areas from the catalog are enough to identify a device; use them in search.");
+        sb.AppendLine("To act on every device in a room, pass \"area_id\" (listed in the catalog) instead of \"entity_id\" in the CallService payload; floor_id and device_id work the same way.");
+        sb.AppendLine("Maintenance services (homeassistant.*, shell_command, backups, recorder) are blocked for safety. Do not offer them as a workaround.");
         sb.AppendLine("Report only values confirmed by the tool result: state, brightness, color, color temperature, volume, or temperature. If a requested value is not in the result, say it was not confirmed; do not invent it.");
         sb.AppendLine("Do not add optional parameters the user did not request (brightness, color, volume, or temperature). If confirmation is missing, say the command was accepted but the new state was not returned.");
 

@@ -16,15 +16,23 @@ namespace App.Maui.Services;
 public sealed class HomeAssistantService : ISmartHomeService
 {
     /// <summary>
-    /// Domains the assistant can typically control. Explicit domain filters can still list others (e.g. sensor).
+    /// Domains the assistant can control when GET /api/services is unavailable.
+    /// The live set is derived from the household's own services, so new integrations
+    /// (automation, counter, timer, select, todo, …) appear without a code change.
     /// </summary>
-    private static readonly HashSet<string> ControllableDomains = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> FallbackControllableDomains = new(StringComparer.OrdinalIgnoreCase)
     {
         "light", "switch", "media_player", "climate", "cover", "fan", "lock",
         "scene", "script", "input_boolean", "input_button", "input_select", "input_number",
         "button", "remote", "vacuum", "humidifier", "water_heater",
-        "alarm_control_panel", "siren", "valve", "lawn_mower", "number", "select", "todo"
+        "alarm_control_panel", "siren", "valve", "lawn_mower", "number", "select", "todo",
+        "automation", "counter", "timer", "input_datetime", "input_text", "schedule"
     };
+
+    private static readonly TimeSpan ServiceDomainsTtl = TimeSpan.FromMinutes(10);
+    private readonly object _serviceDomainsGate = new();
+    private HashSet<string>? _serviceDomains;
+    private DateTime _serviceDomainsAt;
 
     private const int MaxCatalogChars = 10_000;
     private const int MaxListLines = 200;
@@ -81,10 +89,18 @@ public sealed class HomeAssistantService : ISmartHomeService
         return stateResult;
     }
 
+    public Task<string> CallServiceAsync(
+        string domain,
+        string service,
+        object serviceData,
+        CancellationToken ct = default) =>
+        CallServiceAsync(domain, service, serviceData, returnResponse: false, ct);
+
     public async Task<string> CallServiceAsync(
         string domain,
         string service,
         object serviceData,
+        bool returnResponse,
         CancellationToken ct = default)
     {
         if (!HomeAssistantCredentials.TryNormalize(_keyStore.HomeAssistantBaseUrl, _keyStore.HomeAssistantToken, out var url, out var token))
@@ -97,6 +113,8 @@ public sealed class HomeAssistantService : ISmartHomeService
         service = service.Trim();
 
         var endpoint = $"{url}/api/services/{Uri.EscapeDataString(domain)}/{Uri.EscapeDataString(service)}";
+        if (returnResponse)
+            endpoint += "?return_response";
         var raw = await SendAsync(HttpMethod.Post, endpoint, token, JsonContent.Create(serviceData), ct, $"CallService/{domain}.{service}");
         if (!string.IsNullOrWhiteSpace(raw) && IsHaFailure(raw))
             return raw;
@@ -113,7 +131,15 @@ public sealed class HomeAssistantService : ISmartHomeService
             {
                 var state = await GetEntityStateAsync(entityId, ct);
                 if (!IsHaFailure(state))
+                {
                     summary += "\nConfirmed state:\n" + state;
+                    if (state.Contains("is unavailable", StringComparison.OrdinalIgnoreCase))
+                    {
+                        summary += "\nNote: this entity is unavailable in Home Assistant, so the command may not " +
+                                   "have reached the device. Call ListEntities with includeUnavailable to see " +
+                                   "other candidates.";
+                    }
+                }
             }
         }
 
@@ -122,7 +148,9 @@ public sealed class HomeAssistantService : ISmartHomeService
 
     private static readonly HashSet<string> StateDomains = new(StringComparer.OrdinalIgnoreCase)
     {
-        "light", "switch", "media_player", "climate", "cover", "fan", "vacuum", "input_boolean"
+        "light", "switch", "media_player", "climate", "cover", "fan", "vacuum", "input_boolean",
+        "lock", "humidifier", "valve", "water_heater", "siren", "alarm_control_panel",
+        "select", "input_select", "number", "input_number", "todo", "scene", "script", "automation"
     };
 
     private static string? TryGetEntityId(object? serviceData)
@@ -172,10 +200,14 @@ public sealed class HomeAssistantService : ISmartHomeService
     }
 
     public Task<string> ListLightEntitiesAsync(CancellationToken ct = default) =>
-        ListEntitiesAsync(domain: "light", search: null, ct);
+        ListEntitiesAsync(domain: "light", search: null, ct: ct);
 
-    public Task<string> ListEntitiesAsync(string? domain = null, string? search = null, CancellationToken ct = default) =>
-        ListEntitiesCoreAsync(domain, search, ct);
+    public Task<string> ListEntitiesAsync(
+        string? domain = null,
+        string? search = null,
+        bool includeUnavailable = false,
+        CancellationToken ct = default) =>
+        ListEntitiesCoreAsync(domain, search, includeUnavailable, ct);
 
     public async Task<HaInstanceInfo> GetInstanceInfoAsync(CancellationToken ct = default)
     {
@@ -193,12 +225,89 @@ public sealed class HomeAssistantService : ISmartHomeService
             var location = root.TryGetProperty("location_name", out var loc) ? loc.GetString() : null;
             var version = root.TryGetProperty("version", out var ver) ? ver.GetString() : null;
             var tz = root.TryGetProperty("time_zone", out var tzEl) ? tzEl.GetString() : null;
-            return new HaInstanceInfo(true, location, version, tz, null);
+
+            var unit = "";
+            if (root.TryGetProperty("unit_system", out var us))
+            {
+                if (us.ValueKind == JsonValueKind.Object &&
+                    us.TryGetProperty("temperature", out var tempUnit) &&
+                    tempUnit.ValueKind == JsonValueKind.String)
+                {
+                    unit = tempUnit.GetString() ?? "";
+                }
+                else if (us.ValueKind == JsonValueKind.String)
+                {
+                    unit = us.GetString() ?? "";
+                }
+            }
+
+            var language = root.TryGetProperty("language", out var langEl) &&
+                           langEl.ValueKind == JsonValueKind.String
+                ? langEl.GetString()
+                : null;
+
+            return new HaInstanceInfo(true, location, version, tz, null, unit, language);
         }
         catch (Exception ex)
         {
             return new HaInstanceInfo(false, null, null, null, $"Could not parse Home Assistant config: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Controllable domains for this household: domains that expose at least one service,
+    /// unioned with the known fallback set. Cached for ten minutes.
+    /// </summary>
+    private async Task<HashSet<string>> GetControllableDomainsAsync(
+        string url, string token, CancellationToken ct, bool refresh = false)
+    {
+        lock (_serviceDomainsGate)
+        {
+            if (!refresh && _serviceDomains is not null
+                && DateTime.UtcNow - _serviceDomainsAt <= ServiceDomainsTtl)
+                return _serviceDomains;
+        }
+
+        var domains = new HashSet<string>(FallbackControllableDomains, StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var json = await SendAsync(
+                HttpMethod.Get, $"{url}/api/services", token, content: null, ct, "ControllableDomains");
+            if (!IsHaFailure(json) && !string.IsNullOrWhiteSpace(json))
+            {
+                using var doc = JsonDocument.Parse(json);
+                foreach (var entry in doc.RootElement.EnumerateArray())
+                {
+                    if (!entry.TryGetProperty("domain", out var domainEl) ||
+                        domainEl.ValueKind != JsonValueKind.String)
+                        continue;
+
+                    var domain = domainEl.GetString();
+                    if (string.IsNullOrWhiteSpace(domain))
+                        continue;
+
+                    // A domain with no services cannot be controlled.
+                    if (!entry.TryGetProperty("services", out var servicesEl) ||
+                        servicesEl.ValueKind != JsonValueKind.Object ||
+                        !servicesEl.EnumerateObject().Any())
+                        continue;
+
+                    domains.Add(domain);
+                }
+            }
+        }
+        catch
+        {
+            // Keep the fallback set.
+        }
+
+        lock (_serviceDomainsGate)
+        {
+            _serviceDomains = domains;
+            _serviceDomainsAt = DateTime.UtcNow;
+        }
+
+        return domains;
     }
 
     public async Task<IReadOnlyList<HaDeviceRow>> GetDeviceRowsAsync(CancellationToken ct = default)
@@ -212,10 +321,12 @@ public sealed class HomeAssistantService : ISmartHomeService
 
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
+        var domains = await GetControllableDomainsAsync(url, token, ct);
 
         return entities
-            .Where(e => ControllableDomains.Contains(DomainOf(e.EntityId)))
-            .OrderBy(e => e.AreaName ?? "zzz", StringComparer.OrdinalIgnoreCase)
+            .Where(e => domains.Contains(DomainOf(e.EntityId)))
+            .OrderBy(e => IsUnavailableState(e.State) ? 1 : 0)
+            .ThenBy(e => e.AreaName ?? "zzz", StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => DomainOf(e.EntityId), StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .Select(e => new HaDeviceRow(
@@ -240,7 +351,11 @@ public sealed class HomeAssistantService : ISmartHomeService
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
 
-        var controllable = entities.Where(e => ControllableDomains.Contains(DomainOf(e.EntityId))).ToList();
+        var domains = await GetControllableDomainsAsync(url, token, ct);
+        var controllable = entities
+            .Where(e => domains.Contains(DomainOf(e.EntityId)))
+            .Where(e => !IsUnavailableState(e.State))
+            .ToList();
         if (controllable.Count == 0)
             return "No controllable entities found in Home Assistant.";
 
@@ -250,8 +365,13 @@ public sealed class HomeAssistantService : ISmartHomeService
             .ToList();
 
         var sb = new StringBuilder();
-        sb.AppendLine($"Home Assistant controllable devices ({controllable.Count} entities, {byDomain.Count} domains):");
-        sb.AppendLine("Use ListEntities(domain, search) for full/filtered lists. Search matches friendly name, entity_id, and area.");
+        var info = await GetInstanceInfoAsync(ct);
+        var location = string.IsNullOrWhiteSpace(info.LocationName) ? "" : $" · {info.LocationName}";
+        var units = string.IsNullOrWhiteSpace(info.UnitSystem) ? "" : $" · temperatures in {info.UnitSystem}";
+        var language = string.IsNullOrWhiteSpace(info.Language) ? "" : $" · language {info.Language}";
+        sb.AppendLine($"Home Assistant{location}{units}{language}");
+        sb.AppendLine($"Controllable devices ({controllable.Count} entities, {byDomain.Count} domains). Use ListEntities(domain, search) for full/filtered lists; search matches friendly name, entity_id, and area.");
+        sb.AppendLine("To act on a whole room, pass \"area_id\" (listed below) instead of \"entity_id\" in a CallService payload.");
 
         if (areas.Count > 0)
         {
@@ -265,9 +385,10 @@ public sealed class HomeAssistantService : ISmartHomeService
                     .Take(8)
                     .Select(e => e!.FriendlyName);
                 var listed = string.Join(", ", names);
+                var areaId = string.IsNullOrWhiteSpace(area.Id) ? "" : $" (area_id={area.Id})";
                 sb.AppendLine(string.IsNullOrWhiteSpace(listed)
-                    ? $"  • {area.Name}"
-                    : $"  • {area.Name} → {listed}");
+                    ? $"  • {area.Name}{areaId}"
+                    : $"  • {area.Name}{areaId} → {listed}");
             }
         }
 
@@ -293,10 +414,15 @@ public sealed class HomeAssistantService : ISmartHomeService
             return catalog;
 
         var compact = new StringBuilder();
-        compact.AppendLine($"Home Assistant controllable devices ({controllable.Count} entities, {byDomain.Count} domains) — catalog truncated for size.");
+        compact.AppendLine($"Home Assistant{location}{units}{language}");
+        compact.AppendLine($"Controllable devices ({controllable.Count} entities, {byDomain.Count} domains) — catalog truncated for size.");
         compact.AppendLine("Call ListEntities with domain and/or search (including area names) to resolve devices.");
         if (areas.Count > 0)
-            compact.AppendLine($"Areas: {string.Join(", ", areas.Select(a => a.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Take(24))}");
+        {
+            compact.AppendLine("Areas (use area_id in a CallService payload): " + string.Join(", ",
+                areas.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Take(24)
+                    .Select(a => $"{a.Name} ({a.Id})")));
+        }
         foreach (var group in byDomain)
             compact.AppendLine($"  • {group.Key}: {group.Count()} entity(ies)");
         return compact.ToString().TrimEnd();
@@ -350,8 +476,21 @@ public sealed class HomeAssistantService : ISmartHomeService
                 if (serviceNames.Count == 0)
                     continue;
 
+                if (string.IsNullOrWhiteSpace(domainFilter) && matchCount >= 40)
+                {
+                    sb.AppendLine($"{domainName}: … omitted; call ListServices with a domain to see it.");
+                    continue;
+                }
+
                 matchCount++;
-                sb.AppendLine($"{domainName}: {string.Join(", ", serviceNames)}");
+                if (string.IsNullOrWhiteSpace(domainFilter) && serviceNames.Count > 8)
+                {
+                    sb.AppendLine($"{domainName}: {string.Join(", ", serviceNames.Take(8))}, … ({serviceNames.Count} total)");
+                }
+                else
+                {
+                    sb.AppendLine($"{domainName}: {string.Join(", ", serviceNames)}");
+                }
             }
 
             if (matchCount == 0)
@@ -384,7 +523,7 @@ public sealed class HomeAssistantService : ISmartHomeService
         var payload = new Dictionary<string, object?>
         {
             ["text"] = text.Trim(),
-            ["language"] = "en"
+            ["language"] = await ResolveAssistLanguageAsync(ct)
         };
         if (!string.IsNullOrWhiteSpace(conversationId))
             payload["conversation_id"] = conversationId.Trim();
@@ -401,6 +540,34 @@ public sealed class HomeAssistantService : ISmartHomeService
             return raw;
 
         return FormatConversationResponse(raw);
+    }
+
+    private string? _assistLanguage;
+    private DateTime _assistLanguageAt;
+    private static readonly TimeSpan AssistLanguageTtl = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Assist should be asked in the instance's language, not a hardcoded "en".
+    /// Cached for an hour; falls back to English if /api/config is unreachable.
+    /// </summary>
+    private async Task<string> ResolveAssistLanguageAsync(CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(_assistLanguage) &&
+            DateTime.UtcNow - _assistLanguageAt <= AssistLanguageTtl)
+            return _assistLanguage;
+
+        try
+        {
+            var info = await GetInstanceInfoAsync(ct);
+            _assistLanguage = string.IsNullOrWhiteSpace(info.Language) ? "en" : info.Language.Trim();
+        }
+        catch
+        {
+            _assistLanguage = "en";
+        }
+
+        _assistLanguageAt = DateTime.UtcNow;
+        return _assistLanguage;
     }
 
     // ── Entity fetch / format helpers ──────────────────────────────────────
@@ -497,7 +664,8 @@ public sealed class HomeAssistantService : ISmartHomeService
         }
     }
 
-    private async Task<string> ListEntitiesCoreAsync(string? domain, string? search, CancellationToken ct)
+    private async Task<string> ListEntitiesCoreAsync(
+        string? domain, string? search, bool includeUnavailable, CancellationToken ct)
     {
         if (!HomeAssistantCredentials.TryNormalize(_keyStore.HomeAssistantBaseUrl, _keyStore.HomeAssistantToken, out var url, out var token))
             return NotConfigured;
@@ -509,24 +677,34 @@ public sealed class HomeAssistantService : ISmartHomeService
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
 
-        var filtered = FilterEntities(entities, domain, search, controllableOnly: string.IsNullOrWhiteSpace(domain));
+        var domains = await GetControllableDomainsAsync(url, token, ct);
+        var filtered = FilterEntities(
+            entities, domain, search,
+            controllableOnly: string.IsNullOrWhiteSpace(domain),
+            controllableDomains: domains,
+            includeUnavailable: includeUnavailable);
         if (filtered.Count == 0)
         {
             var scope = string.IsNullOrWhiteSpace(domain) ? "controllable domains" : $"domain '{domain.Trim()}'";
             var searchPart = string.IsNullOrWhiteSpace(search) ? "" : $" matching '{search.Trim()}'";
-            return $"No entities found in {scope}{searchPart}. Try a different domain or search term, or ListEntities without filters.";
+            return includeUnavailable
+                ? $"No entities found in {scope}{searchPart}. Try a different domain or search term, or ListEntities without filters."
+                : $"No available entities found in {scope}{searchPart}. Call ListEntities with includeUnavailable=true to see offline devices.";
         }
 
         return FormatEntityList(filtered, domain, search);
     }
 
-    // Override the public method body to use the correct path — rewrite public method below via replacing whole file cleanly
+    private static bool IsUnavailableState(string? state) =>
+        string.Equals(state, "unavailable", StringComparison.OrdinalIgnoreCase);
 
     private static List<EntitySnapshot> FilterEntities(
         List<EntitySnapshot> entities,
         string? domain,
         string? search,
-        bool controllableOnly)
+        bool controllableOnly,
+        ISet<string> controllableDomains,
+        bool includeUnavailable)
     {
         IEnumerable<EntitySnapshot> q = entities;
 
@@ -537,7 +715,7 @@ public sealed class HomeAssistantService : ISmartHomeService
         }
         else if (controllableOnly)
         {
-            q = q.Where(e => ControllableDomains.Contains(DomainOf(e.EntityId)));
+            q = q.Where(e => controllableDomains.Contains(DomainOf(e.EntityId)));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -550,9 +728,16 @@ public sealed class HomeAssistantService : ISmartHomeService
                 (e.ExtraSearchText is not null && e.ExtraSearchText.Contains(term, StringComparison.OrdinalIgnoreCase))));
         }
 
+        if (!includeUnavailable)
+            q = q.Where(e => !IsUnavailableState(e.State));
+
         var list = q.ToList();
         list.Sort((a, b) =>
         {
+            var byAvailability = (IsUnavailableState(a.State) ? 1 : 0)
+                .CompareTo(IsUnavailableState(b.State) ? 1 : 0);
+            if (byAvailability != 0)
+                return byAvailability;
             var byName = string.Compare(a.FriendlyName, b.FriendlyName, StringComparison.OrdinalIgnoreCase);
             return byName != 0 ? byName : string.Compare(a.EntityId, b.EntityId, StringComparison.OrdinalIgnoreCase);
         });
@@ -580,7 +765,8 @@ public sealed class HomeAssistantService : ISmartHomeService
             foreach (var e in group)
             {
                 var areaBit = string.IsNullOrWhiteSpace(e.AreaName) ? "" : $" [{e.AreaName}]";
-                sb.AppendLine($"  • {e.FriendlyName}{areaBit} → {e.EntityId} (currently {e.State})");
+                var availabilityBit = IsUnavailableState(e.State) ? " — offline (unavailable)" : "";
+                sb.AppendLine($"  • {e.FriendlyName}{areaBit} → {e.EntityId} (currently {e.State}){availabilityBit}");
             }
         }
 
@@ -655,6 +841,14 @@ public sealed class HomeAssistantService : ISmartHomeService
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
+
+            // Return-response services (todo.get_items, weather.get_forecasts, …)
+            // put their payload here; it is usually what the model asked for.
+            if (root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("service_response", out var serviceResponse))
+            {
+                return "Service response:\n" + Truncate(serviceResponse.GetRawText(), 1500);
+            }
 
             // Newer HA with return_response shape, or plain array of states
             JsonElement states = root;
@@ -781,7 +975,7 @@ public sealed class HomeAssistantService : ISmartHomeService
 
             var values = el.EnumerateArray()
                 .Where(x => x.ValueKind is JsonValueKind.Number or JsonValueKind.String)
-                .Take(4)
+                .Take(8)
                 .Select(x => x.ValueKind == JsonValueKind.Number ? x.GetRawText() : x.GetString())
                 .Where(x => !string.IsNullOrWhiteSpace(x));
             var joined = string.Join(",", values);
@@ -812,6 +1006,9 @@ public sealed class HomeAssistantService : ISmartHomeService
                 AddString("media_title", "media_title");
                 AddString("source", "source");
                 AddString("app_name", "app_name");
+                AddString("sound_mode", "sound_mode");
+                AddArray("sources", "source_list");
+                AddArray("sound_modes", "sound_mode_list");
                 break;
 
             case "climate":
@@ -820,6 +1017,25 @@ public sealed class HomeAssistantService : ISmartHomeService
                 AddString("hvac_mode", "hvac_mode");
                 AddString("hvac_action", "hvac_action");
                 AddString("fan_mode", "fan_mode");
+                AddString("preset_mode", "preset_mode");
+                AddArray("hvac_modes", "hvac_modes");
+                AddArray("fan_modes", "fan_modes");
+                AddArray("preset_modes", "preset_modes");
+                AddNumber("min_temp", "min_temp");
+                AddNumber("max_temp", "max_temp");
+                AddNumber("temp_step", "target_temp_step");
+                break;
+
+            case "select":
+            case "input_select":
+                AddArray("options", "options");
+                break;
+
+            case "number":
+            case "input_number":
+                AddNumber("min", "min");
+                AddNumber("max", "max");
+                AddNumber("step", "step");
                 break;
 
             case "cover":
@@ -872,7 +1088,7 @@ public sealed class HomeAssistantService : ISmartHomeService
                     sb.AppendLine($"Assist could not handle this (code: {code}).");
                     if (!string.IsNullOrWhiteSpace(speech))
                         sb.AppendLine(speech);
-                    sb.AppendLine("Fall back to ListEntities + CallService (or ControlLight) for precise control.");
+                    sb.AppendLine("Fall back to ListEntities + the matching control tool, or CallService for precise control.");
                 }
                 else
                 {
