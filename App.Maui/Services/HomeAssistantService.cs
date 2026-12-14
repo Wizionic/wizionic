@@ -13,7 +13,7 @@ namespace App.Maui.Services;
 /// <summary>
 /// Direct LAN client for a local Home Assistant instance.
 /// </summary>
-public sealed class HomeAssistantService : ISmartHomeService
+public sealed class HomeAssistantService : ISmartHomeService, IDisposable
 {
     /// <summary>
     /// Domains the assistant can control when GET /api/services is unavailable.
@@ -52,11 +52,42 @@ public sealed class HomeAssistantService : ISmartHomeService
     private readonly ILogger<HomeAssistantService> _logger;
     private readonly HttpClient _http;
 
+    private readonly object _wsGate = new();
+    private HomeAssistantWebSocket? _ws;
+    private string? _wsKey;
+
     public HomeAssistantService(IKeyStore keyStore, ILogger<HomeAssistantService> logger)
     {
         _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _http = CreateHttpClient();
+    }
+
+    /// <summary>
+    /// One socket per base URL + token, created lazily and recreated if the token changes.
+    /// Returns null when not configured.
+    /// </summary>
+    private HomeAssistantWebSocket? GetSocket()
+    {
+        if (!HomeAssistantCredentials.TryNormalize(_keyStore.HomeAssistantBaseUrl, _keyStore.HomeAssistantToken, out var url, out var token))
+            return null;
+
+        var key = url + "|" + token;
+        lock (_wsGate)
+        {
+            if (_ws is not null && _wsKey == key)
+                return _ws;
+
+            var stale = _ws;
+            _ws = null;
+            _wsKey = null;
+            if (stale is not null)
+                _ = stale.DisposeAsync();
+
+            _ws = new HomeAssistantWebSocket(url, token, msg => Log("[ws] " + msg));
+            _wsKey = key;
+            return _ws;
+        }
     }
 
     public bool IsConfigured =>
@@ -119,6 +150,9 @@ public sealed class HomeAssistantService : ISmartHomeService
         if (!string.IsNullOrWhiteSpace(raw) && IsHaFailure(raw))
             return raw;
 
+        // The state changed, so the cached list is stale for the next read.
+        GetSocket()?.Invalidate();
+
         var summary = FormatServiceSuccess(domain, service, raw);
 
         // Some HA versions return an empty body/array for a service call. Fetch the
@@ -129,7 +163,12 @@ public sealed class HomeAssistantService : ISmartHomeService
             var entityId = TryGetEntityId(serviceData);
             if (!string.IsNullOrWhiteSpace(entityId) && StateDomains.Contains(domain))
             {
-                var state = await GetEntityStateAsync(entityId, ct);
+                // Prefer the websocket's next state_changed for this entity; fall back to a GET.
+                LastConfirmTransport = "rest";
+                var changed = await WaitForStateAsync(entityId, TimeSpan.FromMilliseconds(800), ct);
+                if (changed is not null)
+                    LastConfirmTransport = "ws-event";
+                var state = changed ?? await GetEntityStateAsync(entityId, ct);
                 if (!IsHaFailure(state))
                 {
                     summary += "\nConfirmed state:\n" + state;
@@ -195,8 +234,22 @@ public sealed class HomeAssistantService : ISmartHomeService
         var raw = await SendAsync(HttpMethod.Get, endpoint, token, content: null, ct, $"GetEntityState/{entityId}");
         if (IsHaFailure(raw))
             return raw;
-
         return DescribeState(raw) ?? Truncate(raw, 400);
+    }
+
+    /// <summary>
+    /// Waits for the next state change of an entity over the websocket. Used to confirm a
+    /// light change without polling. Returns the state as a string, or null on timeout /
+    /// when the socket is not connected (callers then poll as before).
+    /// </summary>
+    public async Task<string?> WaitForStateAsync(string entityId, TimeSpan timeout, CancellationToken ct = default)
+    {
+        var ws = GetSocket();
+        if (ws is null || !ws.IsConnected)
+            return null;
+
+        var state = await ws.WaitForStateChangeAsync(entityId.Trim(), timeout, ct);
+        return state is { } s ? DescribeState(s) : null;
     }
 
     public Task<string> ListLightEntitiesAsync(CancellationToken ct = default) =>
@@ -574,8 +627,61 @@ public sealed class HomeAssistantService : ISmartHomeService
 
     private async Task<string> FetchStatesJsonAsync(string url, string token, CancellationToken ct, string operation)
     {
-        return await SendAsync(HttpMethod.Get, $"{url}/api/states", token, content: null, ct, operation);
+        // Prefer the websocket cache: the socket stays subscribed to state_changed and
+        // refreshes via get_states, so ListEntities / catalog builds stop downloading
+        // every entity on every call. Falls back to REST when the socket is not up yet.
+        var ws = GetSocket();
+        if (ws is not null)
+        {
+            try
+            {
+                var cached = await ws.GetStatesJsonAsync(ct);
+                // Empty means not connected yet and the REST fallback also failed.
+                if (!string.IsNullOrWhiteSpace(cached) && cached.Length > 2)
+                {
+                    Log("[ws] states served from socket cache");
+                    LastTransport = "ws-cache";
+                    return cached;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("[ws] state cache failed, falling back to REST: " + ex.Message);
+            }
+        }
+
+        var rest = await SendAsync(HttpMethod.Get, $"{url}/api/states", token, content: null, ct, operation);
+        if (ws is not null && !IsHaFailure(rest) && !string.IsNullOrWhiteSpace(rest) && rest.Length > 2)
+        {
+            try
+            {
+                ws.LoadStatesFromJson(rest);
+            }
+            catch
+            {
+                // cache seeding is best effort
+            }
+        }
+
+        Log(ws is { IsConnected: false }
+            ? "[ws] state cache seeded from REST (socket not connected yet)"
+            : "[ws] states fetched from REST");
+        LastTransport = ws is { IsConnected: false } ? "rest-seed" : "rest";
+        return rest;
     }
+
+    /// <summary>
+    /// What the last state read used: <c>ws-cache</c>, <c>rest-seed</c> (first call while the
+    /// socket connects), or <c>rest</c>. The Home Assistant tool trace shows this so a
+    /// screenshot tells whether the WebSocket is doing the work.
+    /// </summary>
+    public string LastTransport { get; private set; } = "rest";
+
+    /// <summary>
+    /// How the last service-call confirmation was served: <c>ws-event</c> (the entity's next
+    /// state_changed arrived) or <c>rest</c> (a GET after the call).
+    /// </summary>
+    public string LastConfirmTransport { get; private set; } = "rest";
 
     private async Task<List<HaAreaInfo>> LoadAreasAsync(string url, string token, CancellationToken ct)
     {
@@ -1248,4 +1354,17 @@ public sealed class HomeAssistantService : ISmartHomeService
         string State,
         string? ExtraSearchText,
         string? AreaName = null);
+
+    public void Dispose()
+    {
+        HomeAssistantWebSocket? ws;
+        lock (_wsGate)
+        {
+            ws = _ws;
+            _ws = null;
+        }
+
+        if (ws is not null)
+            _ = ws.DisposeAsync();
+    }
 }

@@ -19,6 +19,9 @@ public sealed class HomeAssistantToolModule : IToolModule
     private readonly IToolConversationContext _convo;
     private readonly IReadOnlyList<AITool> _tools;
 
+    /// <summary>Transport label for the last ListEntities call, or null when unknown.</summary>
+    public string? LastTransport => (_ha as HomeAssistantService)?.LastTransport;
+
     public string ModuleName => "HomeAssistant";
     public bool IsAvailable => _ha.IsConfigured;
 
@@ -59,8 +62,24 @@ public sealed class HomeAssistantToolModule : IToolModule
     {
         _trace.Record($"🏠 list_entities(domain=\"{domain ?? ""}\", search=\"{search ?? ""}\"{(includeUnavailable ? ", includeUnavailable" : "")})");
         var result = await _ha.ListEntitiesAsync(domain, search, includeUnavailable);
+        RecordStateTransport();
         TraceResult(result);
         return result;
+    }
+
+    /// <summary>One line saying how the last state read was served (WebSocket cache or REST).</summary>
+    private void RecordStateTransport()
+    {
+        var transport = LastTransport;
+        if (string.IsNullOrWhiteSpace(transport))
+            return;
+
+        _trace.Record(transport switch
+        {
+            "ws-cache" => "🔌 [ws] states served from socket cache",
+            "rest-seed" => "🔌 [ws] cache seeded from REST (socket still connecting)",
+            _ => "🔌 [ws] states fetched from REST"
+        });
     }
 
     [Description(
@@ -155,9 +174,25 @@ public sealed class HomeAssistantToolModule : IToolModule
             return token;
         }
 
-        serviceData["color_name"] = token;
-        return token;
+        if (HomeAssistantColor.KnownNames.Any(n => n.Equals(lower, StringComparison.OrdinalIgnoreCase)))
+        {
+            serviceData["color_name"] = lower;
+            return token;
+        }
+
+        // Not a known name: if the user typed a word, do not send an arbitrary parameter.
+        return null;
     }
+
+    /// <summary>
+    /// True when the JSON already names the same color the request asked for, so a
+    /// half-applied bulb (brightness updated, color not yet) triggers one confirmation pass.
+    /// </summary>
+    private static bool RgbMatches(IReadOnlyList<int>? requested, string stateText) =>
+        requested is { Count: 3 } &&
+        Regex.IsMatch(stateText,
+            $@"rgb_color=\[{requested[0]},\s*{requested[1]},\s*{requested[2]}\]",
+            RegexOptions.IgnoreCase);
 
     private static string DescribeLightRequest(IReadOnlyDictionary<string, object?> data)
     {
@@ -190,16 +225,56 @@ public sealed class HomeAssistantToolModule : IToolModule
         if (HomeAssistantResult.IsFailure(result))
             return result;
 
+        // Say which transport confirmed the change: the websocket push or a REST read.
+        var confirmTransport = (_ha as HomeAssistantService)?.LastConfirmTransport;
+        if (string.Equals(confirmTransport, "ws-event", StringComparison.OrdinalIgnoreCase))
+            _trace.Record("🔌 [ws] confirmation via state_changed push");
+        else
+            _trace.Record("🔌 [rest] confirmation via GET /api/states");
+
         if (LightStateMatches(result, expectedState, brightnessPct))
             return result;
 
         if (result.Contains("is unavailable", StringComparison.OrdinalIgnoreCase))
             return result + "\n" + UnavailableNote;
 
+        // The websocket path: wait for the next state_changed for this entity instead of
+        // polling. A bulb that reports brightness and color separately may emit two
+        // events, so a match on state+brightness is re-checked for the requested RGB.
+        var requestedRgb = request is not null &&
+                           request.TryGetValue("rgb_color", out var rgbObj) && rgbObj is int[] rgbArr
+            ? rgbArr
+            : null;
+
+        if (requestedRgb is not null)
+        {
+            var changed = await _ha.WaitForStateAsync(entityId, TimeSpan.FromSeconds(2));
+            if (changed is not null && LightStateMatches(changed, expectedState, brightnessPct))
+            {
+                if (RgbMatches(requestedRgb, changed))
+                {
+                    _trace.Record($"🔌 [ws] confirmed by state_changed event: {Truncate(changed.Replace('\n', ' '), 400)}");
+                    return result + "\nConfirmed state:\n" + changed;
+                }
+
+                var colorChanged = await _ha.WaitForStateAsync(entityId, TimeSpan.FromMilliseconds(800));
+                if (colorChanged is not null && LightStateMatches(colorChanged, expectedState, brightnessPct)
+                    && RgbMatches(requestedRgb, colorChanged))
+                {
+                    _trace.Record($"🔌 [ws] confirmed by color state_changed event: {Truncate(colorChanged.Replace('\n', ' '), 400)}");
+                    return result + "\nConfirmed state:\n" + colorChanged;
+                }
+            }
+            else if (changed is null)
+            {
+                _trace.Record("🔌 [ws] no event in 2s (socket down or bulb slow) — polling fallback");
+            }
+        }
+
         var state = await _ha.GetEntityStateAsync(entityId);
         if (LightStateMatches(state, expectedState, brightnessPct))
         {
-            _trace.Record($"   ✅ confirmed: {Truncate(state.Replace('\n', ' '), 400)}");
+            _trace.Record($"🔌 [ws] confirmed by polling: {Truncate(state.Replace('\n', ' '), 400)}");
             return result + "\nConfirmed state:\n" + state;
         }
 
@@ -208,7 +283,7 @@ public sealed class HomeAssistantToolModule : IToolModule
         state = await _ha.GetEntityStateAsync(entityId);
         if (LightStateMatches(state, expectedState, brightnessPct))
         {
-            _trace.Record($"   ✅ confirmed after delay: {Truncate(state.Replace('\n', ' '), 400)}");
+            _trace.Record($"🔌 [ws] confirmed by polling after delay: {Truncate(state.Replace('\n', ' '), 400)}");
             return result + "\nConfirmed state:\n" + state;
         }
 
@@ -223,7 +298,7 @@ public sealed class HomeAssistantToolModule : IToolModule
             var retryState = await _ha.GetEntityStateAsync(entityId);
             if (LightStateMatches(retryState, expectedState, brightnessPct))
             {
-                _trace.Record($"   ✅ confirmed after retry: {Truncate(retryState.Replace('\n', ' '), 400)}");
+                _trace.Record($"🔌 [ws] confirmed by polling after retry: {Truncate(retryState.Replace('\n', ' '), 400)}");
                 return retryResult + "\nConfirmed state:\n" + retryState;
             }
 
@@ -453,11 +528,11 @@ public sealed class HomeAssistantToolModule : IToolModule
         return result;
     }
 
-    [Description("Current state of one entity_id, with key attributes such as brightness, color, volume, or temperature.")]
+    [Description("Current state of one entity_id, with key attributes such as brightness, color, volume, or temperature, select options, or number min/max/step.")]
     private async Task<string> GetEntityState(
         [Description("Entity ID, e.g. 'light.kitchen', 'media_player.living_room', 'sensor.temperature'")] string entityId)
     {
-        _trace.Record($"🏠 get_entity_state(entity=\"{entityId}\")");
+        _trace.Record($"🏠 get_entity_state(entity=\"{entityId}\") — REST GET /api/states");
 
         var state = await _ha.GetEntityStateAsync(entityId);
         TraceResult(state);

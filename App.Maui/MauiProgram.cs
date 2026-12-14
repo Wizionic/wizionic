@@ -329,6 +329,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Core.Skills.ISkillDraftStore, App.Shared.Services.Skills.PreferencesSkillDraftStore>();
 		services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
 		services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
+		services.AddSingleton<App.Shared.Services.Skills.SkillSaveFromChatService>();
 		services.AddSingleton<App.Core.Skills.ISkillRunLogStore, App.Shared.Services.Skills.SkillRunLogStore>();
 		services.AddSingleton<App.Core.Skills.ISkillRunner, App.Shared.Services.Skills.SkillRunner>();
 		services.AddSingleton<App.Shared.Services.Agents.AgentFleetService>();

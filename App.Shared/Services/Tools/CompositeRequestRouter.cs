@@ -69,9 +69,8 @@ public sealed class CompositeRequestRouter : IRequestRouter
                     : mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (device)"
             };
 
-        // Roomy: a large-context model can afford the pinned set, and on-demand loading
-        // recovers anything the rules miss. Paying a router round trip (and its
-        // misclassifications) is not worth it here.
+        // Roomy with any mode except explicit AI: the router is skipped entirely. A large
+        // context window can afford the pinned set and on-demand loading recovers the rest.
         if (rulesOnly)
             return rulesRoute with { Source = "Roomy→Rules" };
 

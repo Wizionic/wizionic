@@ -70,6 +70,13 @@ public interface ISmartHomeService
     Task<HaInstanceInfo> GetInstanceInfoAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Waits for the next state change of an entity (websocket). Returns null on timeout or
+    /// when the transport has no live connection, so callers keep their polling path.
+    /// </summary>
+    Task<string?> WaitForStateAsync(string entityId, TimeSpan timeout, CancellationToken ct = default) =>
+        Task.FromResult<string?>(null);
+
+    /// <summary>
     /// Controllable entities with optional area names (for the Home Assistant page).
     /// </summary>
     Task<IReadOnlyList<HaDeviceRow>> GetDeviceRowsAsync(CancellationToken ct = default);

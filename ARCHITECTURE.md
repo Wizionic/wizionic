@@ -487,6 +487,7 @@ Reusable procedural knowledge for the chat agent, stored **locally** as portable
 | **UI** | Tools page → **Skills** tab (`SkillsPanel.razor`): list, create (form), raw editor, upload `.md`, export, run modal, import examples. The shared `WorkflowRunPanel` shows live step/tool progress and **Cancel**; it collapses when finished and offers **Save result** for project runs. |
 | **Run** | `ISkillRunner` forces modules from `allowed-tools` via `SkillToolResolver`, injects skill body as system instructions, reuses `ChatCompletionService` + function invocation |
 | **Chat** | Type `/skill-name` or `run skill skill-name` — `ContextualRequestRouter` attaches skill tools + body |
+| **Drafts from chat** | Two paths, both landing in Tools → Skills → Drafts for review. (a) The model calls `create_skill` when asked. (b) **Save as skill** on any reply that used tools: `SkillSaveFromChatService` sends the turn's request, answer, and tool trace to the chat model with `SkillSaveFromChatPrompts` (JSON contract: name, description, body, allowed tools, trigger phrases, reason), then `SkillDraftService.ProposeAsync` validates and stores it. Nothing is enabled without an explicit approval, and an existing name is reported rather than overwritten. |
 | **Run log** | `ISkillRunLogStore` — source (`manual` / `chat` / `workflow` / `project` / `a2a`), model id, tool trace, result, `WorkflowRunId` grouping, and the original `UserMessage` for rerun. Recent runs are grouped by run id. |
 | **Sync** | Settings category `skills` (WebRTC) |
 | **Examples** | Image, HA lights, stock, GitHub, calendar planning, research URL |
@@ -732,6 +733,8 @@ The page calls `TestConnectionAsync`, `GetInstanceInfoAsync` (`GET /api/config` 
 | `POST /api/services/{domain}/{service}` | Control any device |
 | `POST /api/template` | Areas via Jinja `areas()` / `area_name()` / `area_entities()` (degrade if templates off) |
 | `POST /api/conversation/process` | Secondary Assist natural-language path |
+
+**Home Assistant transport: REST for writes, WebSocket for state.** `HomeAssistantWebSocket` keeps one `ClientWebSocket` open per base URL + token: `auth_required` → `auth` → `auth_ok`, then `subscribe_events` on `state_changed` and `get_states` to seed a cache. `HomeAssistantService.FetchStatesJsonAsync` reads that cache (`GetStatesJsonAsync`) and falls back to `GET /api/states` whenever the socket is down, seeding the cache from the REST body. A service call invalidates the cache and waits for the entity's next `state_changed` (`WaitForStateAsync`) before falling back to polling. The socket reconnects after 5 s and is recreated if the token or URL changes; `HomeAssistantService` disposes it. No work happened in MAUI code before this — the platform service was already the only place with HTTP.
 
 **Control strategy:** Wizionic’s selected model is the agent. REST tools (`ListEntities` → convenience tools / `CallService`) are the primary path. Area names are folded into entity search text so “kitchen lights” resolves without websocket.
 

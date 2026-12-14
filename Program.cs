@@ -353,6 +353,7 @@ builder.Services.AddSingleton<App.Core.Skills.ISkillDraftStore>(
     _ => App.Shared.Services.Skills.NullSkillDraftStore.Instance);
 builder.Services.AddSingleton<App.Shared.Services.Skills.SkillVersionService>();
 builder.Services.AddSingleton<App.Shared.Services.Skills.SkillDraftService>();
+builder.Services.AddSingleton<App.Shared.Services.Skills.SkillSaveFromChatService>();
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunLogStore>(
     _ => App.Shared.Services.Skills.NullSkillRunLogStore.Instance);
 builder.Services.AddSingleton<App.Core.Skills.ISkillRunner>(
