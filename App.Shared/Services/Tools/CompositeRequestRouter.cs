@@ -64,7 +64,9 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (rulesRoute.TargetModule is "HomeAssistant" or "BrowserAgent")
             return rulesRoute with
             {
-                Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (device)"
+                Source = tier == ToolExposureTier.Roomy
+                    ? "Roomy→Rules (device)"
+                    : mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (device)"
             };
 
         // Roomy: a large-context model can afford the pinned set, and on-demand loading

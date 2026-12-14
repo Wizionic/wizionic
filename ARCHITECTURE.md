@@ -328,10 +328,10 @@ Dumping every tool schema into a small local model inflates prefill and can degr
 | Mode (`ToolRoutingMode` in `IKeyStore`) | Behavior |
 |----------------------------------------|----------|
 | **Rules** (default) | `ContextualRequestRouter` heuristics only — wake word / HA session stickiness / **device-intent keywords** (lights, play music, AVR, Denon, climate, covers, …), browser panel, Notes/Gallery/Calendar/PDF/image/utility. Zero router model cost. |
-| **AI** | `AiRequestRouter` asks a configured **routing model** (`ToolRoutingModelId`) for JSON module names. No tools on the router call. For `lemonade/*` and `ollama/*`, classification uses `HelpEmbeddingClient.CompleteRouterAsync` (`enable_thinking: false`, short `max_tokens`) so Qwen thinking models do not return empty / non-JSON `ChatResponse.Text`. Cloud routing models still use ME.AI (`ChatResponseFormat.Json`). Falls back to the rules route only on timeout, empty reply, or unparseable JSON. A rules-detected wake word, device command, or open browser panel always wins over the router (`{mode}→Rules (device)`) — Home Assistant and the browser are deliberately not loadable through `load_tools`, so the router must never discard those routes. A successful JSON result otherwise stands as-is (no merge with rules); multi-intent cases the small router drops are recovered by `load_tools`, so a hard-constraint merge pass is not needed. A Home Assistant module in that JSON is kept only when the message is a device command or includes the wake word; otherwise it is dropped so ordinary questions (trading, coding, advice) stay PureChat. HA session stickiness is **off** so weather after lights still reclassifies. |
+| **AI** | `AiRequestRouter` asks a configured **routing model** (`ToolRoutingModelId`) for JSON module names. No tools on the router call. For `lemonade/*` and `ollama/*`, classification uses `HelpEmbeddingClient.CompleteRouterAsync` (`enable_thinking: false`, short `max_tokens`) so Qwen thinking models do not return empty / non-JSON `ChatResponse.Text`. Cloud routing models still use ME.AI (`ChatResponseFormat.Json`). Falls back to the rules route only on timeout, empty reply, or unparseable JSON. A rules-detected wake word, device command, or open browser panel always wins over the router (`{mode}→Rules (device)`), because a deterministic route should not be discarded. The browser is not loadable through `load_tools` (it depends on panel state); Home Assistant *is* loadable, with a safety reminder in the manifest, so a missed device phrase can still recover. A successful JSON result otherwise stands as-is (no merge with rules); multi-intent cases the small router drops are recovered by `load_tools`, so a hard-constraint merge pass is not needed. A Home Assistant module in that JSON is kept only when the message is a device command or includes the wake word; otherwise it is dropped so ordinary questions (trading, coding, advice) stay PureChat. HA session stickiness is **off** so weather after lights still reclassifies. |
 | **Hybrid** | Rules first; if the route is “strong” (HA wake word or device intent, browser panel, clear Lemonade image intent) keep it. Otherwise call the AI router. If only deterministic tools are enabled (Time, Calculator, Notes, Calendar, Gallery, PDF), Hybrid stays on rules and skips the router call. Without a routing model configured, Hybrid/AI degrade to Rules. **Router context (P3-lite):** `ChatCompletionService` passes the last two exchanges as compressed `"User: …" / "Assistant: …"` lines (`BuildRecentTurns`, 4 lines max, 160 chars each, 1,200-char cap) via `IRequestRouter.ClassifyRequestAsync(..., recentTurns)`. Rules ignore them. `RoutingSession.LastModules` is recorded per turn and rendered as a one-line hint (`"Recently used modules in this chat: …"`, 15-min TTL) — never unioned into a route, never enforced. |
 
-**Tier 1 escalation (`load_tools`).** `ToolEscalationModule` adds one callable stub whose *description* is the index of enabled-but-unloaded groups (`Notes`, `Calendar`, `Gallery`, `Pdf`, `Lemonade*`, `Cloud`, `MCP`). Calling it appends that group's real `AIFunction`s to `ChatOptions.Tools` for the next iteration (`FunctionInvocationContext.Options` is the same options instance the invoking client reuses) and returns a one-line manifest instead of the schemas. That turns an under-provisioned turn into one extra tool call instead of a capability denial. Home Assistant and the browser are deliberately **not** loadable: they depend on route-level safety prompts. Guards: the stub is only added when tools are already attached and the context window is at least 8k (`EscalationMinContext`), and one turn may load at most 12 functions (`MaxEscalatedFunctions`); `Skills` is not listed while `create_skill` is already attached.
+**Tier 1 escalation (`load_tools`).** `ToolEscalationModule` adds one callable stub whose *description* is the index of enabled-but-unloaded groups (`HomeAssistant`, `Notes`, `Calendar`, `Gallery`, `Pdf`, `Lemonade*`, `Cloud`, `MCP`). Calling it appends that group's real `AIFunction`s to `ChatOptions.Tools` for the next iteration (`FunctionInvocationContext.Options` is the same options instance the invoking client reuses) and returns a one-line manifest instead of the schemas. That turns an under-provisioned turn into one extra tool call instead of a capability denial. Escalating `HomeAssistant` also inserts `BuildHomeAssistantPrompt` (device catalog, tool guidance, safety rules) into `FunctionInvocationContext.Messages`, so an escalated turn behaves like a routed one. The browser stays rule-gated: it depends on panel state. Guards: the stub is only added when the context window is at least 8k (`EscalationMinContext`), and one turn may load at most 12 functions (`MaxEscalatedFunctions`); `Skills` is not listed while `create_skill` is already attached.
 
 **Tiering (P4).** `ToolExposureTierPolicy.ForContext(modelInfo.ContextSize)` yields `Roomy` at ≥32k and `Tight` below it (an unknown window resolves to the 8k default, so it lands on `Tight`; device RAM is not consulted). `ChatCompletionService` passes the tier through `IRequestRouter.ClassifyRequestAsync(..., tier)`. On `Roomy`, `CompositeRequestRouter` returns the rules route labelled `Roomy→Rules` — with HA session stickiness enabled, since there is no router to recover a follow-up — and never calls the routing model. Rationale: pins plus `load_tools` repair a misroute in one iteration, while the router costs a serial round trip inside the turn's `prep` and produced `not a device`, `not a photo`, `not a model`, and `follow-up needs history` in observed traces. Pins attach at ≥16k (`PinnedMinContext`), the `load_tools` stub at ≥8k (`EscalationMinContext`). Every turn records the decision: `🧭 Context: Roomy (1M) · router skipped · pins 5 · recent turns 2`, then `🧭 Route: Roomy→Rules → …`, and the tool list carries its approximate cost (`🔧 Tools (5, ~1.4k tok schema): …`). On `Tight` the same line reports the router time (`router Hybrid 812ms`), so the tier comparison is visible in a single screenshot. Selecting **AI router** explicitly on a Roomy model keeps the router on that tier — that is the A/B switch for deciding whether it still earns its round trip.
 
@@ -467,7 +467,7 @@ Tools are composed by `CompositeToolProvider` from injectable **`IToolModule`** 
 
 **Web search providers:** `NativeToolModule` sends the selected provider and optional Custom URL/key to `POST /api/tools/web-search`. `AppTools` resolves **Automatic** as Custom when a URL is set, then Wizionic Search when `SEARXNG_BASE_URL` (or `SearXNG:BaseUrl`) is configured, then DuckDuckGo (JSON + HTML scrape). Wizionic Search is a private server-side SearXNG backend (`http://searxng-core:8081` on a shared Docker network); the client never receives its URL or a key. Custom is HTTPS-only and sends its optional key as `X-API-Key`; the host uses it only for the proxied request and does not persist or log it. Page reading always uses Jina Reader. The provider and Custom values live in `IKeyStore` and sync under **Tools**. The provider card is on **Settings → Web search**; the Tools page only toggles the built-in tools.
 
-**Routing:** Before each completion, `CompositeRequestRouter` (Rules / AI / Hybrid — see [Tool routing modes](#tool-routing-modes-rules--ai--hybrid)) classifies the last user message and narrows the tool set. HA and Browser still force module tools when their panel/wake-word routes apply.
+**Routing:** Before each completion, `CompositeRequestRouter` (Rules / AI / Hybrid — see [Tool routing modes](#tool-routing-modes-rules--ai--hybrid)) classifies the last user message and narrows the tool set. HA and Browser force module tools when their panel/wake-word routes apply, and HA can also be pulled in on demand through `load_tools`.
 
 On WASM, `HomeAssistantToolModule` and `BrowserAgentToolModule` are not registered; null services satisfy Core interfaces but expose no agentic tools.
 
@@ -735,13 +735,17 @@ The page calls `TestConnectionAsync`, `GetInstanceInfoAsync` (`GET /api/config` 
 
 **Control strategy:** Wizionic’s selected model is the agent. REST tools (`ListEntities` → convenience tools / `CallService`) are the primary path. Area names are folded into entity search text so “kitchen lights” resolves without websocket.
 
+**Intent matching is data-driven.** `ContextualRequestRouter` matches device intent against the household's own cached catalog (`IKeyStore.HomeAssistantDeviceSummary`): a control verb plus a friendly-name token or area name is enough. "Turn on the espresso machine" routes because the home has an Espresso Machine, not because the word is in a list. The hardcoded vocabulary remains as a fallback for houses without a cached catalog, and editing language (clip, timeline, mute, volume) still wins when it appears.
+
 **When the model skips tools** (common with small VL models):
 
-1. First completion with HA tools available  
-2. Tool-required retry  
-3. **Structured REST fallback** (`HomeAssistantFallback`) — volume/media/light **and** climate setpoints / cover open-close, using catalog match + session entities (`LastMediaPlayerEntity` / `LastLightEntity` / `LastClimateEntity` / `LastCoverEntity`)  
-4. **Clean Assist fallback** — `POST /api/conversation/process` (friendly names only)  
-5. Honest failure if all fail (never keep a hallucinated “volume has been set”)
+1. First completion with HA tools available
+2. Tool-required retry **only if the model produced no text** (a reply that exists is never replaced)
+3. **Structured REST fallback** (`HomeAssistantFallback`) — volume/media/light **and** climate setpoints / cover open-close, using catalog match + session entities (`LastMediaPlayerEntity` / `LastLightEntity` / `LastClimateEntity` / `LastCoverEntity`), also only when there is no text
+4. **Clean Assist fallback** — `POST /api/conversation/process` (friendly names only), only when there is no text
+5. One neutral sentence (`"I couldn't complete that request…"`) if the reply is still empty — never an HA-specific blame message, and never in place of an answer
+
+**A model answer is never overwritten by this path.** A misrouted turn (for example a video-editing question that matched the word "mute") can still answer correctly, and losing that answer is worse than an action that did not happen. The trace records `ℹ️ Home Assistant tools were not used — keeping the model's answer` instead.
 
 After a successful HA tool call, the device catalog is refreshed in the background.
 
@@ -775,24 +779,27 @@ ChatCompletionService
 
 **Disabled tools:** `BuiltinToolGate` removes a disabled HA module from the active set. The chat system prompt also names user-disabled tools so the model says “turned off in Tools → Built-in” instead of guessing that access is broken.
 
-**Enforcement:** If the model claims it changed a device without tools, retry / fallback / honest failure.
+**Enforcement:** If the model claims it changed a device without tools, the reply is kept. Retry, structured control, and Assist recovery run only when the model produced no text, so an answer is never replaced.
 
 ### Agent tools (function names exposed to the model)
 
 | Tool | Purpose | Example user intent |
 |------|---------|---------------------|
-| `ListEntities` | Discover by domain and/or search (includes **area** names) | “what media players do you see?” / kitchen |
-| `ListLights` | Alias for light listing | “what lights do you know?” |
-| `ControlLight` | On/off, brightness 0–255, color name or hex | “turn off the kitchen light” |
+| `ListEntities` | Discover by domain and/or search (includes **area** names); hides unavailable unless `includeUnavailable` | “what media players do you see?” / kitchen |
+| `ControlLight` | On/off, **brightness_pct 0–100**, color name/hex, or `colorTempKelvin` for white tones | “turn off the kitchen light” |
 | `ControlMediaPlayer` | play/pause/stop/on/off/volume 0–100%/select_source | “play music on the Denon” |
 | `ControlClimate` | set_temperature / set_hvac_mode / on / off | “set the thermostat to 70” |
 | `ControlCover` | open / close / stop / set_position | “close the garage” |
 | `ActivateScene` | `scene.turn_on` | “activate movie time” |
 | `RunScript` | `script.turn_on` | “run good night” |
-| `GetEntityState` | Read any entity | “is the garage open?” |
-| `CallService` | Generic `domain.service` + JSON `service_data` | Anything without a convenience tool |
-| `ListServices` | Services for a domain | When unsure of the service name |
+| `GetEntityState` | Read any entity, with domain attributes (brightness/color modes, media sources, climate modes, `select` options, `number` min/max/step) | “is the garage open?” / “what theme options does the ceiling have?” |
+| `ListServices` | Services a domain exposes | “what can the fan do?” — then `CallService` |
+| `CallService` | Generic `domain.service` + JSON `service_data` object (or JSON string); `area_id`/`floor_id`/`device_id` targeting; `returnResponse` for data services; refuses maintenance domains (`homeassistant.*`, `shell_command`, `hassio`, `recorder`, `backup`) | Anything without a convenience tool |
 | `ProcessConversation` | HA Assist NLU — secondary + auto-fallback | Area phrases |
+
+**Controllable domains** are derived from `GET /api/services` (any domain exposing at least one service), unioned with a fallback list, so new integrations (`automation`, `counter`, `timer`, `select`, `todo`, …) appear without a code change. The set is cached for ten minutes.
+
+**Offline devices:** `GET /api/states` marks disconnected devices `unavailable`. `ListEntities` hides those by default and sorts them last when included, so a household with a dead duplicate (`media_player.denon_avr_x1700h_2`) does not get the wrong entity. `CallService` appends an explicit note when the confirmed state is `unavailable`.
 
 **Out of scope (later):** HA websocket live bus, camera snapshots → Gallery, history/logbook, notify.
 

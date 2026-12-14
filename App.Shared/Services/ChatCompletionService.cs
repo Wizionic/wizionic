@@ -217,7 +217,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             // Tools actually sent this turn (route + Tier 0 pins + Tier 1 escalation stub).
             var turnTools = new List<AITool>();
             var escalatedFunctions = 0;
-            Func<string, string>? escalation = null;
+            var haPromptInjected = false;
+            Func<string, IList<AiChatMessage>?, string>? escalation = null;
             AITool? escalationTool = null;
 
             if (supportsTools)
@@ -471,7 +472,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                     var loadable = LoadableToolGroups(route, attachedNames);
                     if (loadable.Count > 0)
                     {
-                        escalation = asked =>
+                        escalation = (asked, messages) =>
                         {
                             var askedName = asked?.Trim() ?? "";
                             var group = loadable.FirstOrDefault(g =>
@@ -522,21 +523,42 @@ public sealed class ChatCompletionService : IChatCompletionService
                             if (added.Count > 0)
                                 _sessions.RecordModules(conversationId, [group.Key]);
 
+                            // An escalated Home Assistant turn must carry the same device catalog
+                            // and safety rules as a routed one; otherwise the model has tools but
+                            // no idea which devices exist.
+                            if (added.Count > 0
+                                && !haPromptInjected
+                                && group.Key.Equals("HomeAssistant", StringComparison.OrdinalIgnoreCase)
+                                && messages is not null)
+                            {
+                                haPromptInjected = true;
+                                var prompt = BuildHomeAssistantPrompt(_sessions.Get(conversationId));
+                                var insertAt = messages.Count > 0 && messages[0].Role == ChatRole.System ? 1 : 0;
+                                messages.Insert(insertAt, new AiChatMessage(ChatRole.System, prompt));
+                                _trace.Record("🏠 Escalated Home Assistant: device catalog and safety rules added");
+                            }
+
                             _trace.Record(added.Count > 0
                                 ? $"🧭 load_tools({group.Key}) → {added.Count} tool(s): {string.Join(", ", added)}"
                                 : $"🧭 load_tools({group.Key}) → nothing new");
 
-                            return added.Count > 0
+                            var manifest = added.Count > 0
                                 ? $"Loaded {group.Key}. Now available: {string.Join(", ", added)}."
                                 : $"{group.Key} is already loaded or unavailable on this device.";
+                            if (group.Key.Equals("HomeAssistant", StringComparison.OrdinalIgnoreCase))
+                            {
+                                manifest += " Ask before locks, garage doors, alarms, unnamed scripts, or extreme " +
+                                            "climate, and reuse entity ids from ListEntities; never invent them.";
+                            }
+                            return manifest;
                         };
 
-                        escalationTool = ToolEscalationModule.Create(loadable, escalation);
+                        escalationTool = ToolEscalationModule.Create(loadable, module => escalation(module, null));
 
                         AppendSystemInstruction(
                             chatHistory,
                             "More tool groups exist than are listed right now (notes, calendar, gallery, PDF, " +
-                            "local/cloud image, 3D, audio, video, connectors). If the user asks for one of those " +
+                            "smart home, local/cloud image, 3D, audio, video, connectors). If the user asks for one of those " +
                             $"and its tool is not in your list, call `{ToolEscalationModule.ToolName}` with the group " +
                             "name. Do not say a capability is unavailable before trying it.");
 
@@ -571,7 +593,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                                     var asked = invocation.Arguments?.TryGetValue("module", out var raw) == true
                                         ? raw?.ToString() ?? ""
                                         : "";
-                                    var manifest = escalation(asked);
+                                    var manifest = escalation(asked, invocation.Messages);
                                     // The next iteration must see the group's real schemas.
                                     invocation.Options.Tools = turnTools.ToList();
                                     return manifest;
@@ -707,60 +729,53 @@ public sealed class ChatCompletionService : IChatCompletionService
                     if (!string.IsNullOrWhiteSpace(extractSource))
                         _trace.Record($"ℹ️ Extracted final response from {extractSource}.");
 
-                    // Only force HA retry when this turn actually looks like device control.
-                    // Avoid turning a weather answer into Assist fallback after a prior light command.
+                    // Only look at Home Assistant recovery when this turn actually looks like
+                    // device control. The model's own answer is NEVER replaced: a misrouted turn
+                    // (e.g. a video-editing question that matched "mute") can still answer
+                    // correctly, and losing that answer is worse than an action that did not run.
                     if (!projectTurn && IsModuleActive("HomeAssistant")
                         && ContextualRequestRouter.ShouldEnforceHomeAssistantTools(_currentRoute) &&
                         !HaToolsWereInvoked() &&
                         ContextualRequestRouter.MessageSuggestsHomeAssistant(lastUserMessage))
                     {
-                        _trace.Record("⚠️ Model replied without calling Home Assistant tools — retrying with tool-required prompt.");
-
-                        // Always re-drive the function-invocation client so tools can actually run
-                        // (raw Ollama path returns on first text and skips tool execution).
-                        var answerBeforeRetry = responseText;
-                        var retryHistory = BuildRetryHistoryForHomeAssistant(chatHistory);
-                        try
+                        if (!string.IsNullOrWhiteSpace(responseText))
                         {
-                            var retryResponse = await client.GetResponseAsync(retryHistory, chatOptions ?? new ChatOptions(), ct);
-                            var retryText = ExtractFinalDisplayText(retryResponse);
-                            if (!string.IsNullOrWhiteSpace(retryText) && !IsBogusExtractedText(retryText))
-                                responseText = retryText;
+                            _trace.Record("ℹ️ Home Assistant tools were not used — keeping the model's answer.");
                         }
-                        catch (Exception retryEx)
+                        else
                         {
-                            _trace.Record($"⚠️ HA tool retry failed: {retryEx.Message}");
-                        }
+                            _trace.Record("⚠️ Model replied without calling Home Assistant tools and with no text — retrying once.");
 
-                        if (!HaToolsWereInvoked())
-                        {
-                            // 1) Structured REST fallback (volume/media/lights) — survives weak tool-calling models
-                            // 2) Clean Assist sentence (no raw entity_ids, domain-correct target)
-                            // 3) Honest failure — only when the user actually named a device.
-                            //    A mismatched route must not replace a normal answer.
-                            var originalAnswer = responseText;
-                            var recovered = await RecoverHomeAssistantWithoutModelToolsAsync(
-                                lastUserMessage, conversationId, ct);
-                            if (!string.IsNullOrWhiteSpace(recovered))
+                            // Always re-drive the function-invocation client so tools can actually run
+                            // (raw Ollama path returns on first text and skips tool execution).
+                            var retryHistory = BuildRetryHistoryForHomeAssistant(chatHistory);
+                            try
                             {
-                                responseText = recovered;
+                                var retryResponse = await client.GetResponseAsync(retryHistory, chatOptions ?? new ChatOptions(), ct);
+                                var retryText = ExtractFinalDisplayText(retryResponse);
+                                if (!string.IsNullOrWhiteSpace(retryText) && !IsBogusExtractedText(retryText))
+                                    responseText = retryText;
                             }
-                            else if (string.IsNullOrWhiteSpace(originalAnswer)
-                                     || ContextualRequestRouter.MessageNamesConcreteHomeAssistantDevice(lastUserMessage))
+                            catch (Exception retryEx)
                             {
-                                _trace.Record("⚠️ Home Assistant action was NOT performed — model, structured fallback, and Assist all failed.");
-                                responseText =
-                                    $"I wasn't able to control your Home Assistant devices — the model did not call tools, " +
-                                    "and automatic recovery (direct control + Assist) could not complete the request. " +
-                                        "Try naming the device and its intended action explicitly, " +
-                                    "or use a model with stronger tool calling.";
+                                _trace.Record($"⚠️ HA tool retry failed: {retryEx.Message}");
                             }
-                            else
+
+                            // Only fill silence. Never overwrite text the model produced.
+                            if (!HaToolsWereInvoked() && string.IsNullOrWhiteSpace(responseText))
                             {
-                                _trace.Record("⚠️ Home Assistant recovery failed — kept the model's answer (no device named).");
-                                responseText = string.IsNullOrWhiteSpace(answerBeforeRetry)
-                                    ? originalAnswer
-                                    : answerBeforeRetry;
+                                var recovered = await RecoverHomeAssistantWithoutModelToolsAsync(
+                                    lastUserMessage, conversationId, ct);
+                                if (!string.IsNullOrWhiteSpace(recovered))
+                                {
+                                    responseText = recovered;
+                                }
+                                else
+                                {
+                                    _trace.Record("⚠️ Home Assistant action was NOT performed — model, structured fallback, and Assist all failed.");
+                                    responseText =
+                                        "I couldn't complete that request. Try naming the device and the action you want.";
+                                }
                             }
                         }
                     }
@@ -1296,9 +1311,9 @@ public sealed class ChatCompletionService : IChatCompletionService
     }
 
     /// <summary>
-    /// Groups the model may pull in with <c>load_tools</c>. Actuating modules
-    /// (Home Assistant, browser) stay rule/router-gated because they depend on the
-    /// route-level safety prompts, and modules already attached are not listed.
+    /// Groups the model may pull in with <c>load_tools</c>. Home Assistant is loadable with a
+    /// safety reminder in the manifest; the browser stays rule-gated because it depends on
+    /// panel state. Modules already attached are not listed.
     /// </summary>
     private static readonly Dictionary<string, string> ToolGroupBlurbs =
         new(StringComparer.OrdinalIgnoreCase)
@@ -1312,7 +1327,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             ["LemonadeAudio"] = "generate music or a sound effect",
             ["LemonadeVideo"] = "generate a short video or animate an image",
             ["Cloud"] = "cloud image generate/edit",
-            ["Skills"] = "create and edit skills"
+            ["Skills"] = "create and edit skills",
+            ["HomeAssistant"] = "control lights, media, climate, covers, scenes, and other smart-home devices"
         };
 
     private IReadOnlyList<KeyValuePair<string, string>> LoadableToolGroups(
@@ -1969,8 +1985,11 @@ public sealed class ChatCompletionService : IChatCompletionService
         sb.AppendLine($"When the user addresses \"{assistantName}\" directly, or continues an active smart-home session, control Home Assistant devices using the tools below.");
         sb.AppendLine("Do not refuse because you lack capability if these tools are listed. Ordinary home control (lights, media, named climate) is allowed. Do refuse when the request is to harm a person, or when the action is high-risk or ambiguous: locks, garage doors, alarms, life-safety equipment (smoke/CO/leak/medical), unnamed scripts, or extreme climate. Operating rules still apply.");
         sb.AppendLine();
-        sb.AppendLine("If entity_id is unknown, ListEntities(domain, search) first. Lights: ControlLight. Media: ControlMediaPlayer (volume 0-100). Climate: ControlClimate. Covers: ControlCover. Else CallService with entity_id in JSON. ProcessConversation is optional for area phrases. Never invent entity_ids. Never claim a change without a tool result.");
-        sb.AppendLine("For light color, use ControlLight with a color name or #RRGGBB; Wizionic sends rgb_color. Examples: purple/violet = #8000FF, magenta = #FF00FF, white = #FFFFFF. If you use CallService directly, use rgb_color as 0-255 integers, not color_name or hex.");
+        sb.AppendLine("If entity_id is unknown, ListEntities(domain, search) first. It hides offline devices; pass includeUnavailable when the user says a device is missing. Lights: ControlLight. Media: ControlMediaPlayer. Climate: ControlClimate. Covers: ControlCover. For any other domain (fan, vacuum, lock, select, number, todo, button, remote, timer, automation), call ListServices(domain) to read the real service names, then CallService with entity_id in the JSON. ProcessConversation is optional for area phrases. Never invent entity_ids. Never claim a change without a tool result.");
+        sb.AppendLine("Light brightness uses brightness_pct 0-100, not 0-255. Vivid colors go as a color name or #RRGGBB. For white, warm white, cool white, or daylight use colorTempKelvin (2700 warm, 4000 neutral, 5500 daylight) instead of an RGB white, because RGB white renders as a warm white on many bulbs.");
+        sb.AppendLine("Set returnResponse=true for services that return data, such as todo.get_items, weather.get_forecasts, or calendar.get_events. Device names and areas from the catalog are enough to identify a device; use them in search.");
+        sb.AppendLine("To act on every device in a room, pass \"area_id\" (listed in the catalog) instead of \"entity_id\" in the CallService payload; floor_id and device_id work the same way.");
+        sb.AppendLine("Maintenance services (homeassistant.*, shell_command, backups, recorder) are blocked for safety. Do not offer them as a workaround.");
         sb.AppendLine("Report only values confirmed by the tool result: state, brightness, color, color temperature, volume, or temperature. If a requested value is not in the result, say it was not confirmed; do not invent it.");
         sb.AppendLine("Do not add optional parameters the user did not request (brightness, color, volume, or temperature). If confirmation is missing, say the command was accepted but the new state was not returned.");
 

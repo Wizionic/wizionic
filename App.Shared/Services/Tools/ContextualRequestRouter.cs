@@ -177,7 +177,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             }
 
             // Device-control language (play music on AVR, kitchen light, …) without repeating the wake word.
-            if (MessageSuggestsHomeAssistant(message))
+            if (MessageSuggestsHomeAssistant(message, _keyStore.HomeAssistantDeviceSummary))
             {
                 var modules = new List<string> { "HomeAssistant" };
                 if (MessageSuggestsNativeUtility(message, HasNative))
@@ -197,7 +197,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             // question is not stolen after a light command.
             if (session.IsActive("HomeAssistant", SessionTtl)
                 && !string.IsNullOrWhiteSpace(session.LastEntityActedOn)
-                && !MessageSuggestsHomeAssistant(message)
+                && !MessageSuggestsHomeAssistant(message, _keyStore.HomeAssistantDeviceSummary)
                 && MessageLooksLikeSmartHomeFollowUp(message))
             {
                 var modules = new List<string> { "HomeAssistant" };
@@ -949,52 +949,77 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
     /// <summary>
     /// Smart-home control language without requiring the HA wake word.
-    /// Used by Rules (device intent) and by the AI router fallback.
+    /// Used by Rules (device intent). Deliberately conservative for media words
+    /// ("mute", "volume", "cover", "switch", "speaker"): those appear constantly in
+    /// video/audio editing, so they only count with house or device context.
     /// </summary>
-    public static bool MessageSuggestsHomeAssistant(string message)
+    public static bool MessageSuggestsHomeAssistant(string message) =>
+        MessageSuggestsHomeAssistant(message, deviceCatalog: null);
+
+    /// <summary>
+    /// Catalog-aware overload: matches the household's own device and area names from the
+    /// cached Home Assistant summary, so "turn on the espresso machine" works without
+    /// "espresso" being hardcoded.
+    /// </summary>
+    public static bool MessageSuggestsHomeAssistant(string message, string? deviceCatalog)
     {
         if (string.IsNullOrWhiteSpace(message))
             return false;
 
         var m = message.ToLowerInvariant();
 
-        // Explicit domains / devices
-        if (m.Contains("light") || m.Contains("lamp") || m.Contains("lights")
-            || m.Contains("switch") || m.Contains("outlet") || m.Contains("plug")
+        // Unambiguous devices and integrations.
+        if (m.Contains("light") || m.Contains("lamp") || m.Contains("outlet") || m.Contains("plug")
             || m.Contains("thermostat") || m.Contains("climate") || m.Contains("hvac")
             || m.Contains("temperature set") || m.Contains("set temperature")
             || m.Contains("media player") || m.Contains("media_player")
-            || m.Contains("tv ") || m.Contains(" tv")
-            || m.Contains("volume") || m.Contains("mute") || m.Contains("unmute")
-            || m.Contains("cover") || m.Contains("blinds") || m.Contains("garage")
+            || m.Contains("blinds") || m.Contains("garage")
             || m.Contains("lock the") || m.Contains("unlock") || m.Contains("door lock")
-            || m.Contains("vacuum") || m.Contains("scene ") || m.Contains("activate scene")
+            || m.Contains("vacuum") || m.Contains("activate scene") || m.Contains("scene ")
             || m.Contains("home assistant") || m.Contains("smart home")
             || m.Contains("avr") || m.Contains("receiver") || m.Contains("soundbar")
             || m.Contains("sound bar") || m.Contains("denon") || m.Contains("sonos")
-            || m.Contains("yamaha") || m.Contains("heos") || m.Contains("chromecast")
-            || m.Contains("shield") || m.Contains("speaker") || m.Contains("stereo"))
+            || m.Contains("yamaha") || m.Contains("heos") || m.Contains("chromecast"))
             return true;
+
+        // Media-production wording wins over the ambiguous verbs below. A concise
+        // "turn it off" still reaches the follow-up path (session state) instead.
+        if (MessageLooksLikeMediaEditing(m))
+            return false;
+
+        // The household's own devices and areas (from the cached catalog).
+        if (MessageMatchesCatalogDevice(m, deviceCatalog))
+            return true;
+
+        // Ambiguous words: require house/device context or an explicit media action.
+        var ambiguous = m.Contains("switch") || m.Contains("cover")
+                        || m.Contains("volume") || m.Contains("mute") || m.Contains("unmute")
+                        || m.Contains("speaker") || m.Contains("stereo")
+                        || ContainsWord(m, "tv");
+
+        if (ambiguous)
+        {
+            if (MessageHasHouseContext(m)
+                || m.Contains("turn on") || m.Contains("turn off")
+                || m.Contains("turn up") || m.Contains("turn down")
+                || m.Contains("play ") || m.Contains("pause ") || m.Contains("resume "))
+                return true;
+
+            return false;
+        }
 
         // Play/pause/stop media on a house device.
         // "on the" / "on my" are not devices ("stop limits on the trade").
         if ((ContainsWord(m, "play") || ContainsWord(m, "pause") || ContainsWord(m, "resume") || ContainsWord(m, "stop"))
             && (m.Contains("music") || m.Contains("song") || m.Contains("media")
-                || m.Contains("playback") || m.Contains("spotify") || m.Contains("plex")
-                || ContainsWord(m, "tv")
-                || m.Contains("speaker") || m.Contains("avr") || m.Contains("denon")
-                || m.Contains("soundbar") || m.Contains("sound bar") || m.Contains("receiver")
-                || m.Contains("sonos") || m.Contains("yamaha") || m.Contains("heos")
-                || m.Contains("chromecast") || m.Contains("stereo")))
+                || m.Contains("playback") || m.Contains("spotify") || m.Contains("plex")))
             return true;
 
         // Actions commonly paired with HA
         if ((m.Contains("turn on") || m.Contains("turn off") || m.Contains("turn the")
              || m.Contains("dim ") || m.Contains("brighten") || m.Contains("brightness")
              || m.Contains("set the") && (m.Contains("%") || m.Contains("percent") || m.Contains("color") || m.Contains("colour")))
-            && (m.Contains("room") || m.Contains("kitchen") || m.Contains("living") || m.Contains("bedroom")
-                || m.Contains("hallway") || m.Contains("office") || m.Contains("den") || m.Contains("bath")
-                || m.Contains("ceiling") || m.Contains("fan") || m.Contains("bulb")))
+            && MessageHasHouseContext(m))
             return true;
 
         if (m.Contains("brightness") || m.Contains("color to") || m.Contains("colour to")
@@ -1003,6 +1028,119 @@ public sealed class ContextualRequestRouter : IRequestRouter
 
         return false;
     }
+
+    /// <summary>
+    /// True when the message names one of the household's own devices or areas and contains
+    /// a control verb. Data-driven, so it works for devices this app has never seen.
+    /// </summary>
+    private static bool MessageMatchesCatalogDevice(string m, string? deviceCatalog)
+    {
+        if (string.IsNullOrWhiteSpace(deviceCatalog) || !HasControlVerb(m))
+            return false;
+
+        var seen = 0;
+        foreach (var raw in deviceCatalog.Split('\n'))
+        {
+            if (++seen > 400)
+                break;
+
+            var arrow = raw.IndexOf('→');
+            if (arrow <= 0)
+                continue;
+
+            var label = raw[..arrow].Replace("•", " ").Trim();
+
+            var area = "";
+            var bracket = label.IndexOf('[');
+            if (bracket > 0)
+            {
+                area = label[(bracket + 1)..].TrimEnd(']', ' ').Trim();
+                label = label[..bracket].Trim();
+            }
+
+            var lowerLabel = label.ToLowerInvariant();
+            if (lowerLabel.Length >= 4 && m.Contains(lowerLabel))
+                return true;
+
+            foreach (var token in lowerLabel.Split([' ', '-', '_', '/', ','], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token.Length < 4 || GenericDeviceTokens.Contains(token))
+                    continue;
+                if (ContainsWord(m, token))
+                    return true;
+            }
+
+            // Entity id object tokens catch devices whose friendly name is unrelated
+            // ("Shopping List" is todo.shopping_list; "hall_hall" carries the room).
+            var right = raw[(arrow + 1)..].Trim();
+            var paren = right.IndexOf('(');
+            if (paren > 0)
+                right = right[..paren].Trim();
+            var dot = right.IndexOf('.');
+            var objectId = dot >= 0 ? right[(dot + 1)..] : right;
+            foreach (var token in objectId.Split(['_', '-', '?'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token.Length < 4 || GenericDeviceTokens.Contains(token))
+                    continue;
+                if (ContainsWord(m, token))
+                    return true;
+            }
+
+            if (area.Length >= 4 && ContainsWord(m, area.ToLowerInvariant()))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly string[] ControlVerbs =
+    [
+        "turn", "set", "dim", "brighten", "open", "close", "lock", "unlock", "toggle",
+        "start", "stop", "play", "pause", "mute", "unmute", "activate", "run", "press",
+        "raise", "lower", "increase", "decrease", "switch",
+        "add", "remove", "append", "complete", "clear",
+        "flash", "blink", "identify", "ring", "locate"
+    ];
+
+    /// <summary>Name words that are too generic to identify a device on their own.</summary>
+    private static readonly HashSet<string> GenericDeviceTokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "light", "lights", "lamp", "color", "colour", "theme", "device", "media", "player",
+        "switch", "sensor", "button", "scene", "script", "identify", "restart", "remote",
+        "cover", "vacuum", "number", "select", "todo", "group", "zone", "power", "state",
+        "list", "item", "items"
+    };
+
+    private static bool HasControlVerb(string m) =>
+        ControlVerbs.Any(v => ContainsWord(m, v));
+
+    /// <summary>
+    /// Room / house / device words that make an ambiguous verb a smart-home command.
+    /// </summary>
+    private static bool MessageHasHouseContext(string m) =>
+        m.Contains("room") || m.Contains("kitchen") || m.Contains("living") || m.Contains("bedroom")
+        || m.Contains("hallway") || m.Contains("office") || m.Contains("den") || m.Contains("bath")
+        || m.Contains("ceiling") || m.Contains("fan") || m.Contains("bulb")
+        || m.Contains("home") || m.Contains("house") || m.Contains("device")
+        || m.Contains("avr") || m.Contains("denon") || m.Contains("sonos")
+        || m.Contains("soundbar") || m.Contains("sound bar") || m.Contains("receiver")
+        || m.Contains("speaker") || m.Contains("stereo") || m.Contains("chromecast")
+        || ContainsWord(m, "tv");
+
+    /// <summary>
+    /// Video/audio editing context ("mute that section", "volume keyframes",
+    /// "album cover", "switch to the next clip"). These must not be read as device
+    /// commands; the wake word path is checked before this in the rules router.
+    /// </summary>
+    private static bool MessageLooksLikeMediaEditing(string m) =>
+        m.Contains("timeline") || m.Contains("keyframe") || m.Contains("render")
+        || m.Contains("subtitle") || m.Contains("footage") || m.Contains("export")
+        || m.Contains("clip") || m.Contains("sequence") || m.Contains("codec")
+        || m.Contains("framerate") || m.Contains("frame rate") || m.Contains("b-roll")
+        || m.Contains("crossfade") || m.Contains("waveform") || m.Contains("audio track")
+        || m.Contains("video track") || m.Contains("kdenlive") || m.Contains("davinci")
+        || m.Contains("shotcut") || m.Contains("audacity") || m.Contains("premiere")
+        || m.Contains("after effects");
 
     /// <summary>
     /// A short follow-up that refers to the active smart-home session, e.g.
@@ -1060,34 +1198,6 @@ public sealed class ContextualRequestRouter : IRequestRouter
                m.Contains("close ") || m.Contains("lock") || m.Contains("unlock") ||
                m.Contains("activate ") || m.Contains("run ") || m.Contains("volume") ||
                m.Contains("temperature");
-    }
-
-    /// <summary>
-    /// A named house device or media target. Used when Assist fails, so a loose
-    /// "turn on the kitchen" match does not replace a normal answer with the HA error.
-    /// </summary>
-    public static bool MessageNamesConcreteHomeAssistantDevice(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message))
-            return false;
-
-        var m = message.ToLowerInvariant();
-        return m.Contains("light") || m.Contains("lamp") || m.Contains("lights")
-            || m.Contains("switch") || m.Contains("outlet") || m.Contains("plug")
-            || m.Contains("thermostat") || m.Contains("climate") || m.Contains("hvac")
-            || m.Contains("media player") || m.Contains("media_player")
-            || m.Contains("volume") || m.Contains("mute") || m.Contains("unmute")
-            || m.Contains("cover") || m.Contains("blinds") || m.Contains("garage")
-            || m.Contains("lock") || m.Contains("unlock") || m.Contains("vacuum")
-            || m.Contains("scene")
-            || m.Contains("avr") || m.Contains("receiver") || m.Contains("soundbar")
-            || m.Contains("sound bar") || m.Contains("denon") || m.Contains("sonos")
-            || m.Contains("yamaha") || m.Contains("heos") || m.Contains("chromecast")
-            || m.Contains("speaker") || m.Contains("stereo")
-            || m.Contains("music") || m.Contains("song") || m.Contains("playback")
-            || m.Contains("spotify") || m.Contains("plex")
-            || m.Contains("shield") || m.Contains("fan") || m.Contains("bulb")
-            || ContainsWord(m, "tv");
     }
 
     private static bool ContainsWord(string lowerMessage, string word) =>
