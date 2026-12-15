@@ -25,6 +25,8 @@ public sealed class SkillDraft
     public string? Source { get; set; }
     public string? RunLogId { get; set; }
     public string? Evidence { get; set; }
+    /// <summary>When set, this draft improves an existing skill (by name/id) instead of creating one.</summary>
+    public string? UpdatesSkill { get; set; }
     public string ChangeSummary { get; set; } = "New skill from chat";
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public string? ReviewedBy { get; set; }
@@ -60,6 +62,8 @@ public sealed class SkillDraftRequest
     public string? ModelId { get; set; }
     public string? Source { get; set; }
     public string? RunLogId { get; set; }
+    /// <summary>Existing skill (name or id) to improve. Null creates a new skill.</summary>
+    public string? Updates { get; set; }
 }
 
 /// <summary>Result returned by the create_skill tool.</summary>
