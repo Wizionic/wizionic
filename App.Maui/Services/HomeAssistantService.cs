@@ -237,6 +237,38 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
         return DescribeState(raw) ?? Truncate(raw, 400);
     }
 
+    /// <summary>Temperature unit from the last successful /api/config read (e.g. "°F"), or null.</summary>
+    public string? LastUnitSystem { get; private set; }
+
+    /// <summary>
+    /// Cached device_class for an entity (only "garage" is used, for the garage-door gate).
+    /// Reads the pushed state from the socket; null when the socket is down or unknown.
+    /// </summary>
+    public string? GetCachedDeviceClass(string entityId)
+    {
+        var ws = GetSocket();
+        if (ws is null || !ws.IsConnected)
+            return null;
+        if (!ws.TryGetCachedState(entityId.Trim(), out var raw))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("attributes", out var attrs) &&
+                attrs.ValueKind == JsonValueKind.Object &&
+                attrs.TryGetProperty("device_class", out var dc) &&
+                dc.ValueKind == JsonValueKind.String)
+                return dc.GetString();
+        }
+        catch
+        {
+            // treat as unknown
+        }
+
+        return null;
+    }
+
     /// <summary>Latest pushed state for one entity from the socket cache, or null when unavailable.</summary>
     public string? GetCachedEntityState(string entityId)
     {
@@ -320,6 +352,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
                 ? langEl.GetString()
                 : null;
 
+            LastUnitSystem = unit;
             return new HaInstanceInfo(true, location, version, tz, null, unit, language);
         }
         catch (Exception ex)

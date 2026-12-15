@@ -2014,6 +2014,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         sb.AppendLine("Set returnResponse=true for services that return data, such as todo.get_items, weather.get_forecasts, or calendar.get_events. Device names and areas from the catalog are enough to identify a device; use them in search.");
         sb.AppendLine("To act on several devices at once, pass \"area_id\" or \"floor_id\" (listed in the catalog) instead of \"entity_id\" in the CallService payload; when an entity line shows device_id, that id targets the whole device.");
         sb.AppendLine("Maintenance services (homeassistant.*, shell_command, backups, recorder) are blocked for safety. Do not offer them as a workaround.");
+        sb.AppendLine("Locks, garage covers, alarms, and extreme temperature setpoints are refused unless the user's own message asked for them. If refused, ask the user to confirm; call again only after they say yes. Ordinary requests ('lock the front door', 'close the garage', 'set the thermostat to 70') pass straight through.");
         sb.AppendLine("Report only values confirmed by the tool result: state, brightness, color, color temperature, volume, or temperature. If a requested value is not in the result, say it was not confirmed; do not invent it.");
         sb.AppendLine("Do not add optional parameters the user did not request (brightness, color, volume, or temperature). If confirmation is missing, say the command was accepted but the new state was not returned.");
 
