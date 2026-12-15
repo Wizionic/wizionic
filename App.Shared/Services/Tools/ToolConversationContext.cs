@@ -13,4 +13,6 @@ public sealed class ToolConversationContext : IToolConversationContext
     public string? LastUserMessage { get; set; }
     public string? Source { get; set; }
     public string? RunLogId { get; set; }
+    public int ToolResultCharBudget { get; set; }
+    public int ToolResultCharsUsed { get; set; }
 }
