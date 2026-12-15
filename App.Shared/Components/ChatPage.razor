@@ -14,6 +14,7 @@
 @using App.Core.UI
 @using App.Core.Support
 @using App.Core.Browser
+@using App.Core.SmartHome
 @using App.Shared.Services
 @using App.Shared.Services.Lemonade
 @using App.Shared.Services.Tools
@@ -50,6 +51,7 @@
 @inject IBrowserPanelState BrowserPanel
 @inject ISkillStore SkillStore
 @inject App.Shared.Services.Skills.SkillSaveFromChatService SkillSaver
+@inject ISmartHomeService HAService
 @inject IChatPanelState ChatPanel
 
 @if (ProjectId == null)
@@ -1933,10 +1935,40 @@
     private int _lastSyncedRemoteModelCount = -1;
     private bool _lastSyncedAiProxyConnected;
 
+    /// <summary>
+    /// Starts the Home Assistant state socket on chat open, so the first command does not
+    /// race the handshake and fall back to REST. Only when Home Assistant is configured and
+    /// the tool is enabled on this device; never blocks the page and swallows failures.
+    /// </summary>
+    private async Task WarmHomeAssistantStateSocketAsync()
+    {
+        try
+        {
+            await KeyStore.LoadAsync();
+            if (KeyStore.DisabledBuiltinToolIds.Contains(App.Core.Tools.BuiltinToolCatalog.HomeAssistant))
+                return;
+
+            // Not configured on WASM (null service returns not available), so this is a no-op there.
+            if (HAService is not { IsConfigured: true })
+                return;
+
+            // A single light listing seeds the cache and opens the socket.
+            await HAService.ListEntitiesAsync(domain: "light");
+        }
+        catch
+        {
+            // best effort: chat falls back to REST
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
         dotNetRef ??= DotNetObjectReference.Create<object>(this);
         RegisterEventHandlers();
+
+        // Start the Home Assistant state socket in the background (no-op unless configured
+        // and the tool is enabled on this device). Not awaited: never delays the page.
+        _ = WarmHomeAssistantStateSocketAsync();
 
         if (ProjectId==null && BrowserPanel.IsOpen && AppEnvironment.IsMaui)
         {
