@@ -115,6 +115,11 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (skillRoute is not null)
             return skillRoute;
 
+        // Natural-language trigger phrase of an enabled skill (unique match only).
+        var triggerRoute = TryMatchSkillTrigger(message, available);
+        if (triggerRoute is not null)
+            return triggerRoute;
+
         // 3D reconstruction must win over image generation: "make this image 3D"
         // otherwise looks like an image intent and routes to Cloud/Lemonade image tools.
         var audioIntent = MessageSuggestsAudioTools(message);
@@ -380,6 +385,73 @@ public sealed class ContextualRequestRouter : IRequestRouter
                 includeMcp: res.IncludeMcp,
                 source: "Rules",
                 skillId: rec.Id);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// An enabled skill whose trigger phrase (or hyphenated name written as words) appears in
+    /// the message. Only a unique match counts, and the skill is attached exactly like a
+    /// /slash invocation — its body becomes instructions and its allowed tools are attached.
+    /// </summary>
+    private RequestRoute? TryMatchSkillTrigger(string message, HashSet<string> available)
+    {
+        if (_skills is null) return null;
+
+        List<SkillRecord> enabled;
+        try
+        {
+            enabled = _skills.List().Where(r => r.Enabled).ToList();
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (enabled.Count == 0)
+            return null;
+
+        var inputs = new List<SkillTriggerInput>();
+        foreach (var rec in enabled)
+        {
+            try
+            {
+                var parsed = SkillMarkdown.Parse(rec.Markdown);
+                var triggers = (parsed.TriggerPhrases ?? "")
+                    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                inputs.Add(new SkillTriggerInput(rec.Id, parsed.Name, triggers));
+            }
+            catch
+            {
+                // A malformed skill should not break routing for the others.
+            }
+        }
+
+        var match = SkillTriggerMatcher.Match(message, inputs);
+        if (match is null)
+            return null;
+
+        var record = _skills.Get(match.Id) ?? ResolveSkillRecord(match.Name);
+        if (record is null || !record.Enabled)
+            return null;
+
+        try
+        {
+            var doc = SkillMarkdown.Parse(record.Markdown);
+            var res = SkillToolResolver.Resolve(doc.AllowedTools);
+            var modules = res.Modules.Where(available.Contains).ToList();
+            var skipped = res.Modules.Where(m => !available.Contains(m)).ToList();
+            var reason = $"skill trigger \"{match.Phrase}\" → {doc.Name}"
+                + (skipped.Count == 0 ? "" : " (unavailable: " + string.Join(", ", skipped) + ")");
+            return RequestRoute.WithModules(
+                modules,
+                reason: reason,
+                includeMcp: res.IncludeMcp,
+                source: "Rules",
+                skillId: record.Id);
         }
         catch
         {

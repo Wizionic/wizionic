@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Skill trigger phrases route naturally**: saying a skill's `trigger-phrases` (or its hyphenated name as words) attaches that skill just like `/skill-name` — its body becomes instructions and its allowed tools are attached. Conservative by design: the phrase must be at least two whole words, messages that mention "skill" are ignored, and if two skills could match nothing is attached. Unit-tested in `SkillTriggerMatcherTests`.
 - **Home Assistant registry data over the WebSocket**: after auth the socket also reads the area, floor, device, and entity registries. Search now matches device names, registry display names, aliases, and floor names in addition to friendly names and areas; areas come from the registry when present. The catalog lists floors with `floor_id` and marks entities on multi-entity devices with `device_id`, so `CallService` can target a whole room, floor, or device (older HA versions without a floor registry skip that call).
 - **Unit tests**: `tests/Wizionic.Tests` (xUnit) covers the pure helpers — Home Assistant intent matching and the editing-language guard, light colour mapping (`white` → colour temperature, RGB for vivid colours, kelvin clamping), the per-turn tool-result budget, and the exposure tier policy. `AGENTS.md` now allows unit tests for pure helpers and lists `dotnet test tests/Wizionic.Tests`.
 - **Home Assistant polish**:
