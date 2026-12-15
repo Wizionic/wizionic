@@ -27,6 +27,8 @@ If the reply already did the work, you do not have to ask. A reply that used too
 
 To refine an existing skill instead, open the message's **⋮** menu and choose **Improve a skill…**, then pick the skill. The model receives the skill's current text plus this turn's tool calls and returns a complete updated SKILL.md, saved as a draft under the same name. Approving it updates the skill in place and bumps its version; rejecting it leaves the skill untouched. If the same skill name already exists when saving a new skill, choose a different name in Drafts.
 
+A skill can also run from a natural trigger phrase: if your message contains one of an enabled skill's `trigger-phrases` (or its hyphenated name written as words), and exactly one skill matches, that skill is attached just like `/skill-name`. Triggers need at least two words, messages that talk about a skill ("how do I use the party lights skill") are not triggers, and an ambiguous match attaches nothing.
+
 ## Projects
 
 A project is a workspace for a chat, files, notes, instructions, skills, and workflows.
