@@ -237,6 +237,21 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
         return DescribeState(raw) ?? Truncate(raw, 400);
     }
 
+    /// <summary>Latest pushed state for one entity from the socket cache, or null when unavailable.</summary>
+    public string? GetCachedEntityState(string entityId)
+    {
+        var ws = GetSocket();
+        if (ws is null)
+            return null;
+        if (!ws.IsConnected)
+        {
+            ws.ConnectInBackground();
+            return null;
+        }
+
+        return ws.TryGetCachedState(entityId.Trim(), out var raw) ? DescribeState(raw) : null;
+    }
+
     /// <summary>
     /// Waits for the next state change of an entity over the websocket. Used to confirm a
     /// light change without polling. Returns the state as a string, or null on timeout /
@@ -245,8 +260,14 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
     public async Task<string?> WaitForStateAsync(string entityId, TimeSpan timeout, CancellationToken ct = default)
     {
         var ws = GetSocket();
-        if (ws is null || !ws.IsConnected)
+        if (ws is null)
             return null;
+        if (!ws.IsConnected)
+        {
+            // First call in a new chat: start the socket so the next confirmation has the push path.
+            ws.ConnectInBackground();
+            return null;
+        }
 
         var state = await ws.WaitForStateChangeAsync(entityId.Trim(), timeout, ct);
         return state is { } s ? DescribeState(s) : null;
@@ -511,10 +532,19 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
                     continue;
 
                 var serviceNames = new List<string>();
+                var serviceFields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 if (servicesEl.ValueKind == JsonValueKind.Object)
                 {
                     foreach (var prop in servicesEl.EnumerateObject())
+                    {
                         serviceNames.Add(prop.Name);
+                        if (!string.IsNullOrWhiteSpace(domainFilter))
+                        {
+                            var fields = ReadFieldNames(prop.Value);
+                            if (fields.Count > 0)
+                                serviceFields[prop.Name] = string.Join(", ", fields);
+                        }
+                    }
                 }
                 else if (servicesEl.ValueKind == JsonValueKind.Array)
                 {
@@ -536,7 +566,15 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
                 }
 
                 matchCount++;
-                if (string.IsNullOrWhiteSpace(domainFilter) && serviceNames.Count > 8)
+                if (!string.IsNullOrWhiteSpace(domainFilter))
+                {
+                    // A single domain can afford field names: this is how the model learns
+                    // "percentage" vs "brightness_pct", "option", or "item".
+                    var entries = serviceNames.Select(n =>
+                        serviceFields.TryGetValue(n, out var f) ? $"{n}({f})" : n);
+                    sb.AppendLine($"{domainName}: {string.Join(", ", entries)}");
+                }
+                else if (serviceNames.Count > 8)
                 {
                     sb.AppendLine($"{domainName}: {string.Join(", ", serviceNames.Take(8))}, … ({serviceNames.Count} total)");
                 }
@@ -929,6 +967,97 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
         return dot > 0 ? entityId[..dot] : entityId;
     }
 
+    /// <summary>
+    /// Field names for one service from GET /api/services (e.g. select_option → option).
+    /// Capped so a service with many optional fields does not bloat the list.
+    /// </summary>
+    private static List<string> ReadFieldNames(JsonElement service)
+    {
+        var names = new List<string>();
+        if (service.ValueKind != JsonValueKind.Object ||
+            !service.TryGetProperty("fields", out var fields) ||
+            fields.ValueKind != JsonValueKind.Object)
+            return names;
+
+        foreach (var field in fields.EnumerateObject())
+        {
+            names.Add(field.Name);
+            if (names.Count >= 6)
+                break;
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// Formats a return_response payload. Todo lists become a compact numbered list
+    /// (summary + status, no uids); anything else is raw JSON, truncated.
+    /// </summary>
+    private static string FormatServiceResponse(JsonElement el)
+    {
+        if (TryFormatTodoItems(el, out var todoText))
+            return todoText;
+
+        return "Service response:\n" + Truncate(el.GetRawText(), 1500);
+    }
+
+    private static bool TryFormatTodoItems(JsonElement el, out string text)
+    {
+        text = "";
+        var sections = new List<string>();
+
+        void Collect(JsonElement items, string name)
+        {
+            if (items.ValueKind != JsonValueKind.Array)
+                return;
+
+            var lines = new List<string>();
+            foreach (var item in items.EnumerateArray())
+            {
+                if (lines.Count >= 40 || item.ValueKind != JsonValueKind.Object)
+                    continue;
+                if (!item.TryGetProperty("summary", out var summaryEl) || summaryEl.ValueKind != JsonValueKind.String)
+                    continue;
+                var summary = summaryEl.GetString();
+                if (string.IsNullOrWhiteSpace(summary))
+                    continue;
+
+                var status = item.TryGetProperty("status", out var statusEl) && statusEl.ValueKind == JsonValueKind.String
+                    ? statusEl.GetString()
+                    : null;
+                lines.Add(string.IsNullOrWhiteSpace(status) || string.Equals(status, "needs_action", StringComparison.OrdinalIgnoreCase)
+                    ? summary
+                    : $"{summary} ({status})");
+            }
+
+            if (lines.Count == 0)
+                return;
+
+            var sb = new StringBuilder($"{name} — {lines.Count} item{(lines.Count == 1 ? "" : "s")}:");
+            for (var i = 0; i < lines.Count; i++)
+                sb.Append('\n').Append(i + 1).Append(". ").Append(lines[i]);
+            sections.Add(sb.ToString());
+        }
+
+        if (el.ValueKind != JsonValueKind.Object)
+            return false;
+
+        foreach (var prop in el.EnumerateObject())
+        {
+            if (prop.Value.ValueKind == JsonValueKind.Object && prop.Value.TryGetProperty("items", out var items))
+                Collect(items, prop.Name);
+        }
+
+        if (sections.Count == 0 && el.TryGetProperty("items", out var topItems))
+            Collect(topItems, "Items");
+
+        if (sections.Count == 0)
+            return false;
+
+        text = string.Join("\n", sections);
+        return true;
+    }
+
     private static string FormatServiceSuccess(string domain, string service, string body)
     {
         var preview = SummarizeChangedStates(body);
@@ -953,7 +1082,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
             if (root.ValueKind == JsonValueKind.Object &&
                 root.TryGetProperty("service_response", out var serviceResponse))
             {
-                return "Service response:\n" + Truncate(serviceResponse.GetRawText(), 1500);
+                return FormatServiceResponse(serviceResponse);
             }
 
             // Newer HA with return_response shape, or plain array of states

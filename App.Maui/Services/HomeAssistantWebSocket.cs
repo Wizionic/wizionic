@@ -47,6 +47,25 @@ public sealed class HomeAssistantWebSocket : IAsyncDisposable
         _log = log;
     }
 
+    /// <summary>Start connecting in the background if not already connected or connecting.</summary>
+    public void ConnectInBackground()
+    {
+        if (_disposed || IsConnected || _loop is { IsCompleted: false })
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await EnsureConnectedAsync(CancellationToken.None);
+            }
+            catch
+            {
+                // best effort; the reconnect loop owns retries
+            }
+        });
+    }
+
     /// <summary>True while the socket is open, authenticated, and subscribed.</summary>
     public bool IsConnected
     {
@@ -81,6 +100,10 @@ public sealed class HomeAssistantWebSocket : IAsyncDisposable
 
         return "[" + string.Join(",", entities) + "]";
     }
+
+    /// <summary>Reads one entity's latest pushed state from the socket cache, if present.</summary>
+    public bool TryGetCachedState(string entityId, out string json) =>
+        _statesById.TryGetValue(entityId, out json!);
 
     /// <summary>Clears the cache (e.g. after a service call) so the next read refetches.</summary>
     public void Invalidate()
