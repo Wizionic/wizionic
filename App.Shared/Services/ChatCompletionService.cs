@@ -149,7 +149,7 @@ public sealed class ChatCompletionService : IChatCompletionService
             _toolConvo.Source = App.Shared.Services.Skills.SkillExecutionContext.Current?.Source
                 ?? App.Core.Skills.SkillRunSource.Chat;
             _toolConvo.RunLogId = App.Shared.Services.Skills.SkillExecutionContext.Current?.RunLogId;
-            _toolConvo.ToolResultCharBudget = Math.Clamp(contextLimit, 4000, 60_000);
+            _toolConvo.ToolResultCharBudget = ToolResultBudget.ForContext(contextLimit);
             _toolConvo.ToolResultCharsUsed = 0;
 
             var (effectiveMessages, visionProxyTrace) = await ApplyVisionProxyAsync(
@@ -1908,27 +1908,19 @@ public sealed class ChatCompletionService : IChatCompletionService
             // Tool results accumulate across the function-invocation loop, and a few large
             // ones (notebook dumps, page fetches) can exceed the whole context window before
             // the model replies. Budget them per turn, like load_tools' function cap.
-            var budget = Math.Max(_toolConvo.ToolResultCharBudget, 0);
-            var remaining = budget - _toolConvo.ToolResultCharsUsed;
-            if (text.Length > remaining)
+            var outcome = ToolResultBudget.Apply(
+                text,
+                Math.Max(_toolConvo.ToolResultCharBudget, 0),
+                _toolConvo.ToolResultCharsUsed);
+            if (outcome.Truncated)
             {
-                if (remaining > 0)
-                {
-                    text = text[..remaining] +
-                           "\n… (truncated: this turn's tool-result budget is used up — answer with what you have)";
-                }
-                else
-                {
-                    text = "(tool-result budget for this turn reached — answer with what you have, or start a new turn)";
-                }
-
                 _trace.Record(
-                    $"✂️ Tool results hit this turn's budget ({_toolConvo.ToolResultCharsUsed}/{budget} chars) — " +
+                    $"✂️ Tool results hit this turn's budget ({_toolConvo.ToolResultCharsUsed}/{_toolConvo.ToolResultCharBudget} chars) — " +
                     "further results are trimmed so the context window is not exceeded.");
             }
 
-            _toolConvo.ToolResultCharsUsed = Math.Min(
-                _toolConvo.ToolResultCharsUsed + text.Length, budget);
+            _toolConvo.ToolResultCharsUsed = outcome.CharsUsed;
+            text = outcome.Text;
 
             result = text;
             var failed = ToolResultLooksFailed(text);
@@ -2020,7 +2012,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         sb.AppendLine("If entity_id is unknown, ListEntities(domain, search) first. It hides offline devices; pass includeUnavailable when the user says a device is missing. Lights: ControlLight. Media: ControlMediaPlayer. Climate: ControlClimate. Covers: ControlCover. For any other domain (fan, vacuum, lock, select, number, todo, button, remote, timer, automation), call ListServices(domain) to read the real service names, then CallService with entity_id in the JSON. ProcessConversation is optional for area phrases. Never invent entity_ids. Never claim a change without a tool result.");
         sb.AppendLine("Light brightness uses brightness_pct 0-100, not 0-255. For a relative change with no level ('dim the lights', 'a bit brighter') use stepPct with a negative or positive percent instead of brightnessPct. Vivid colors go as a color name or #RRGGBB. For white, warm white, cool white, or daylight use colorTempKelvin (2700 warm, 4000 neutral, 5500 daylight) instead of an RGB white, because RGB white renders as a warm white on many bulbs.");
         sb.AppendLine("Set returnResponse=true for services that return data, such as todo.get_items, weather.get_forecasts, or calendar.get_events. Device names and areas from the catalog are enough to identify a device; use them in search.");
-        sb.AppendLine("To act on every device in a room, pass \"area_id\" (listed in the catalog) instead of \"entity_id\" in the CallService payload; floor_id and device_id work the same way.");
+        sb.AppendLine("To act on several devices at once, pass \"area_id\" or \"floor_id\" (listed in the catalog) instead of \"entity_id\" in the CallService payload; when an entity line shows device_id, that id targets the whole device.");
         sb.AppendLine("Maintenance services (homeassistant.*, shell_command, backups, recorder) are blocked for safety. Do not offer them as a workaround.");
         sb.AppendLine("Report only values confirmed by the tool result: state, brightness, color, color temperature, volume, or temperature. If a requested value is not in the result, say it was not confirmed; do not invent it.");
         sb.AppendLine("Do not add optional parameters the user did not request (brightness, color, volume, or temperature). If confirmation is missing, say the command was accepted but the new state was not returned.");

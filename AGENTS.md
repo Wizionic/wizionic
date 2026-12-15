@@ -7,6 +7,7 @@ Single agent-instruction file for this repo. Architecture details live in [`ARCH
 ```bash
 dotnet run --project App.csproj          # Run host (Blazor Server/WASM)
 dotnet build App.sln                     # Build solution
+dotnet test tests/Wizionic.Tests         # Unit tests for pure helpers (routing, colour, budgets)
 dotnet ef migrations add <Name>                  # Add EF Core migration
 dotnet ef database update                        # Apply pending migrations
 dotnet publish App.Maui/ -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained   # MAUI build
@@ -114,7 +115,7 @@ Do not leave documentation for the next agent.
 
 ## Constraints & gotchas
 
-- No unit tests — manual validation via running app is the primary testing approach.
+- **Unit tests are allowed for pure helpers only**, under `tests/Wizionic.Tests/` (xUnit, net10.0, references `App.Core` and `App.Shared`): routing/text predicates, colour mapping, tier/budget math, markdown helpers. Anything that needs the host, MAUI services, a device, or a UI is still manual validation via the running app. Do not add tests that spin up the app, HTTP, or a browser.
 - Framework: .NET 10 · Blazor Web App (Auto render mode) · SQLite via EF Core · SignalR · Microsoft.Extensions.AI
 - Cookie auth uses 10-year sliding expiration with Data Protection keys in SQLite (survives restarts). Sessions are server-side and revocable; the per-user encryption key is never rotated.
 - Content encryption: metadata (titles/dates) stored cleartext for fast sidebar listing; message/note bodies encrypted before any persistence.
@@ -123,8 +124,8 @@ Do not leave documentation for the next agent.
 
 # Testing & Verification Rules
 
-- Only verify that the project **builds successfully**.
+- Verify that the project **builds successfully** and that the unit tests pass (`dotnet test tests/Wizionic.Tests`). Manual validation via the running app remains the primary test for behaviour and integrations.
 - Do **not** start the application, open a browser, navigate pages, run the server, or perform any runtime / end-to-end / UI testing.
 - Do **not** use browser tools, web fetching for testing, or any form of interactive verification.
-- After making changes, run the build command (e.g. `dotnet build`) and confirm it succeeds with no errors.
-- Leave all testing, manual verification, and browser work to the user.
+- After making changes, run the build command (e.g. `dotnet build`) and, where relevant, `dotnet test tests/Wizionic.Tests`, and confirm both succeed with no errors. Add or update a test in `tests/Wizionic.Tests` when changing a pure helper it covers.
+- Leave all manual, device, and browser testing to the user.

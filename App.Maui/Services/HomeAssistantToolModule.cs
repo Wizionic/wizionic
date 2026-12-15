@@ -142,56 +142,20 @@ public sealed class HomeAssistantToolModule : IToolModule
     }
 
     /// <summary>
-    /// Maps a requested color onto the service payload. Vivid colors go out as rgb_color;
-    /// white tones go out as color_temp_kelvin, because rgb white renders as a warm white
-    /// on bulbs such as LIFX (255,255,255 comes back as ~3500 K).
+    /// Maps a requested color onto the service payload via <see cref="HomeAssistantLightColor"/>:
+    /// vivid colors as rgb_color, white tones as color_temp_kelvin, known HA names as color_name.
     /// </summary>
     private static string? TryApplyColor(
         Dictionary<string, object?> serviceData,
         string? color,
         int? colorTempKelvin)
     {
-        if (colorTempKelvin is int kelvin)
-        {
-            serviceData["color_temp_kelvin"] = Math.Clamp(kelvin, 1500, 9000);
-            return $"{Math.Clamp(kelvin, 1500, 9000)}K";
-        }
-
-        if (string.IsNullOrWhiteSpace(color))
+        var resolved = HomeAssistantLightColor.Resolve(color, colorTempKelvin);
+        if (resolved is null)
             return null;
 
-        var token = color.Trim();
-        var lower = token.ToLowerInvariant();
-        var whiteKelvin = lower switch
-        {
-            "white" => 4000,
-            "soft white" => 3200,
-            "warm white" => 2700,
-            "cool white" => 5000,
-            "daylight" => 5500,
-            _ => (int?)null
-        };
-
-        if (whiteKelvin is int wk)
-        {
-            serviceData["color_temp_kelvin"] = wk;
-            return $"{token} ({wk}K)";
-        }
-
-        if (HomeAssistantColor.TryParse(token, out var rgb))
-        {
-            serviceData["rgb_color"] = rgb;
-            return token;
-        }
-
-        if (HomeAssistantColor.KnownNames.Any(n => n.Equals(lower, StringComparison.OrdinalIgnoreCase)))
-        {
-            serviceData["color_name"] = lower;
-            return token;
-        }
-
-        // Not a known name: if the user typed a word, do not send an arbitrary parameter.
-        return null;
+        HomeAssistantLightColor.Apply(resolved, serviceData);
+        return resolved.Token;
     }
 
     /// <summary>
