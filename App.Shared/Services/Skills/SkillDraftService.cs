@@ -50,7 +50,27 @@ public sealed class SkillDraftService
             await _skills.LoadAsync(ct);
             await _drafts.LoadAsync(ct);
 
-            var name = SkillMarkdown.NormalizeName(request.Name);
+            // "Improve" targets an existing skill: keep its name so approval updates that
+            // record instead of creating a second one.
+            var updates = string.IsNullOrWhiteSpace(request.Updates)
+                ? null
+                : request.Updates.Trim();
+            SkillRecord? target = null;
+            if (updates is not null)
+            {
+                target = _skills.Get(updates);
+                if (target is null)
+                {
+                    return new SkillDraftResult
+                    {
+                        Status = "missing",
+                        Name = updates,
+                        Message = $"The skill '{updates}' no longer exists, so it cannot be improved."
+                    };
+                }
+            }
+
+            var name = SkillMarkdown.NormalizeName(target?.Name ?? request.Name);
             var description = (request.Description ?? "").Trim();
             var body = StripFrontmatter(request.BodyMarkdown ?? "");
             if (body.Length == 0)
@@ -67,6 +87,17 @@ public sealed class SkillDraftService
             if (!string.IsNullOrWhiteSpace(request.TriggerPhrases))
                 doc.SetMeta("trigger-phrases", request.TriggerPhrases.Trim());
 
+            // An improvement keeps the existing version; approval bumps it. Starting at 1.0
+            // would make the version appear to move backwards.
+            if (target is not null)
+            {
+                var targetDoc = SkillMarkdown.Parse(target.Markdown);
+                if (!string.IsNullOrWhiteSpace(targetDoc.Version))
+                    doc.SetMeta("version", targetDoc.Version);
+                if (string.IsNullOrWhiteSpace(request.TriggerPhrases) && !string.IsNullOrWhiteSpace(targetDoc.TriggerPhrases))
+                    doc.SetMeta("trigger-phrases", targetDoc.TriggerPhrases);
+            }
+
             var markdown = SkillMarkdown.Serialize(doc);
             var validation = SkillMarkdown.Validate(doc);
             if (!validation.IsValid)
@@ -79,7 +110,7 @@ public sealed class SkillDraftService
                 };
             }
 
-            if (_skills.Get(name) is not null)
+            if (target is null && _skills.Get(name) is not null)
             {
                 return new SkillDraftResult
                 {
@@ -112,8 +143,9 @@ public sealed class SkillDraftService
                 Source = string.IsNullOrWhiteSpace(request.Source) ? "chat" : request.Source.Trim(),
                 RunLogId = string.IsNullOrWhiteSpace(request.RunLogId) ? null : request.RunLogId.Trim(),
                 Evidence = Trim(SkillTextSanitizer.Redact(request.Evidence), 1200),
+                UpdatesSkill = target?.Name,
                 ChangeSummary = string.IsNullOrWhiteSpace(request.Reason)
-                    ? "New skill from chat"
+                    ? (target is null ? "New skill from chat" : "Improved from chat")
                     : Trim(request.Reason, 160),
                 CreatedAtUtc = DateTimeOffset.UtcNow
             };
@@ -126,7 +158,9 @@ public sealed class SkillDraftService
                 Status = "pending",
                 Name = name,
                 DraftId = draft.Id,
-                Message = $"Draft '{name}' created. Review it in Tools → Skills → Drafts."
+                Message = target is null
+                    ? $"Draft '{name}' created. Review it in Tools → Skills → Drafts."
+                    : $"Improvement draft for '{name}' created. Review it in Tools → Skills → Drafts."
             };
         }
         finally
@@ -164,25 +198,48 @@ public sealed class SkillDraftService
             var name = SkillMarkdown.NormalizeName(doc.Name);
             if (string.IsNullOrWhiteSpace(name))
                 throw new InvalidOperationException("The skill name is required.");
-            if (_skills.Get(name) is not null)
+
+            // An improvement draft updates the skill it was written for; a new draft must not
+            // collide with an existing name.
+            var updating = !string.IsNullOrWhiteSpace(draft.UpdatesSkill)
+                ? _skills.Get(draft.UpdatesSkill)
+                : null;
+            if (updating is null && _skills.Get(name) is not null)
                 throw new InvalidOperationException($"A skill named '{name}' already exists.");
+            if (!string.IsNullOrWhiteSpace(draft.UpdatesSkill) && updating is null)
+                throw new InvalidOperationException(
+                    $"The skill '{draft.UpdatesSkill}' no longer exists, so the draft cannot be applied.");
+
+            if (updating is not null)
+            {
+                // Keep the target's name and id; the draft supplies the new text.
+                var updatedDoc = SkillMarkdown.Parse(markdown);
+                updatedDoc.Name = updating.Name;
+                markdown = SkillMarkdown.Serialize(updatedDoc);
+                name = updating.Name;
+            }
+
+            var changeSummary = updating is null ? "Created from chat draft" : "Improved from chat draft";
 
             var saved = await _versionService.SaveManualAsync(
                 name,
                 name,
                 markdown,
-                "Created from chat draft",
+                changeSummary,
                 draft.ModelId,
                 ct,
-                initialPolicy: SkillEditPolicy.Ask);
+                initialPolicy: updating is null ? SkillEditPolicy.Ask : null);
 
-            // New user-created skills start at Ask.
-            await _policies.SetAsync(saved.SkillId, SkillEditPolicy.Ask, ct);
+            if (updating is null)
+            {
+                // New user-created skills start at Ask; an improvement keeps its policy.
+                await _policies.SetAsync(saved.SkillId, SkillEditPolicy.Ask, ct);
+            }
 
             saved.Source = draft.Source;
             saved.RunLogId = draft.RunLogId;
             saved.Evidence = draft.Evidence;
-            saved.ChangeSummary = "Created from chat draft";
+            saved.ChangeSummary = changeSummary;
             await _versions.UpdateAsync(saved, ct);
 
             draft.Name = name;

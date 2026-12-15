@@ -798,6 +798,15 @@
                     <button type="button" class="menu-button"><i class="bi bi-journal-plus"></i></button>
                     Add to notes
                 </div>
+                @if (_botMenuMessageIndex is int skillIdx
+                    && skillIdx >= 0 && skillIdx < messages.Count
+                    && !string.IsNullOrWhiteSpace(messages[skillIdx].ToolTrace))
+                {
+                    <div @onclick="() => BeginImproveSkillFromChat(skillIdx)">
+                        <button type="button" class="menu-button"><i class="bi bi-magic"></i></button>
+                        Improve a skill…
+                    </div>
+                }
                 @if (IsTtsAvailable && _botMenuMessageIndex is int speakIdx
                     && speakIdx >= 0 && speakIdx < messages.Count
                     && !string.IsNullOrWhiteSpace(messages[speakIdx].Content)
@@ -879,6 +888,32 @@
             }
         </div>
         <div class="menu-overlay" @onclick="CloseMenu"></div>
+    }
+
+    @if (_skillImprovePicker && _skillImproveMessageIndex is not null)
+    {
+        <div class="menu-overlay" @onclick="() => _skillImprovePicker = false"></div>
+        <div class="menu-popup" style="position:fixed; right:1rem; bottom:8rem; min-width:230px; max-height:18rem; overflow:auto;" @onclick:stopPropagation>
+            <div style="font-size:.75em; color:var(--cf-text-muted); padding:2px 8px 4px;">Improve which skill?</div>
+            @{
+                var pickable = SkillStore.List().OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Take(20).ToList();
+            }
+            @if (pickable.Count == 0)
+            {
+                <div style="padding:2px 8px 4px; color:var(--cf-text-muted); font-size:.8em;">No skills yet. Use Save as skill on a reply first.</div>
+            }
+            @foreach (var skill in pickable)
+            {
+                <div @onclick="() => ImproveSkillFromChatAsync(skill.Name)">
+                    <button type="button" class="menu-button"><i class="bi bi-pencil"></i></button>
+                    @skill.Name
+                </div>
+            }
+            <div @onclick="() => _skillImprovePicker = false">
+                <button type="button" class="menu-button"><i class="bi bi-x"></i></button>
+                Cancel
+            </div>
+        </div>
     }
 
     @if (showChatUnlockDialog)
@@ -3444,6 +3479,66 @@
 
     int? skillSaveBusyIndex;
     int? skillSavedIndex;
+    bool _skillImprovePicker;
+    int? _skillImproveMessageIndex;
+
+    async Task BeginImproveSkillFromChat(int index)
+    {
+        CloseMenu();
+        try
+        {
+            await SkillStore.LoadAsync();
+        }
+        catch
+        {
+            // The picker will show an empty list.
+        }
+
+        _skillImproveMessageIndex = index;
+        _skillImprovePicker = true;
+        StateHasChanged();
+    }
+
+    async Task ImproveSkillFromChatAsync(string skillName)
+    {
+        var index = _skillImproveMessageIndex;
+        _skillImprovePicker = false;
+        _skillImproveMessageIndex = null;
+        if (index is not int i || i < 0 || i >= messages.Count || skillSaveBusyIndex is not null)
+            return;
+
+        var message = messages[i];
+        var request = messages.Take(i).LastOrDefault(m => m.Role == "user")?.Content ?? "";
+
+        skillSaveBusyIndex = i;
+        skillSavedIndex = null;
+        attachStatusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var result = await SkillSaver.SaveAsync(
+                EffectiveChatModelId,
+                request,
+                message.Content ?? "",
+                message.ToolTrace ?? "",
+                activeConvoId,
+                skillName);
+
+            if (result.Ok)
+                skillSavedIndex = i;
+            SetAttachStatus(result.Message, isError: !result.Ok);
+        }
+        catch (Exception ex)
+        {
+            SetAttachStatus("Could not improve the skill: " + ex.Message, isError: true);
+        }
+        finally
+        {
+            skillSaveBusyIndex = null;
+            StateHasChanged();
+        }
+    }
 
     /// <summary>
     /// Turns the finished turn (user request, answer, tool trace) into a skill draft.

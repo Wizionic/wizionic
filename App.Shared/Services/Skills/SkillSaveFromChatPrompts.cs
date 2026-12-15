@@ -51,6 +51,55 @@ public static class SkillSaveFromChatPrompts
             """;
     }
 
+    /// <summary>
+    /// Improvement instruction: keep the skill's name and identity, fold in what this turn
+    /// proved, and return the complete updated SKILL.md (not a diff).
+    /// </summary>
+    public static string BuildImproveSystem() =>
+        """
+        You improve an existing skill using the evidence of a completed chat turn.
+
+        Reply with ONLY one JSON object, no markdown fence, no prose:
+        {"name":"the existing skill name","description":"updated description",
+         "body_markdown":"complete updated SKILL.md body","allowed_tools":"space separated",
+         "trigger_phrases":"comma, separated","reason":"what changed and why"}
+
+        Rules:
+        - Keep the existing name exactly.
+        - Return the COMPLETE body, not only the changed part. Preserve steps that are still
+          correct; add or correct the ones this turn proved.
+        - General procedure only: no entity ids, room names, or one-off values in the steps
+          (those belong in examples).
+        - allowed_tools: union of what the skill already lists and the tools actually used in
+          this turn. Never add a tool the skill does not need.
+        - If this turn teaches nothing new, reply {"name":"","description":"",
+          "body_markdown":"","allowed_tools":"","trigger_phrases":"","reason":"no new procedure"}.
+        """;
+
+    public static string BuildImproveUser(string skillName, string currentMarkdown, string userMessage, string assistantMessage, string toolTrace)
+    {
+        var current = Truncate(currentMarkdown, 8000);
+        var trace = Truncate(toolTrace, 6000);
+        var answer = Truncate(assistantMessage, 2000);
+        var request = Truncate(userMessage, 800);
+
+        return $"""
+            Existing skill '{skillName}':
+
+            {current}
+
+            This turn:
+            User request:
+            {request}
+
+            Assistant answer:
+            {answer}
+
+            Tool calls this turn (authoritative evidence):
+            {(string.IsNullOrWhiteSpace(trace) ? "(none)" : trace)}
+            """;
+    }
+
     private static string Truncate(string? text, int max)
     {
         if (string.IsNullOrWhiteSpace(text))

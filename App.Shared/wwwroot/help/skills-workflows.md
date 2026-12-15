@@ -23,7 +23,9 @@ Use the **Self-improve** select on the skill card to let a running model propose
 
 Ask the chat to create, make, or save a workflow as a skill. The model writes a draft; review it under **Tools → Skills → Drafts**, edit the SKILL.md if needed, then **Create skill**. Nothing is added until you approve it.
 
-If the reply already did the work, you do not have to ask. A reply that used tools shows **Save as skill** under its action buttons: it turns that turn's request, answer, and tool calls into a draft. If the same skill name already exists, choose a different name in Drafts. Responses without tool calls have nothing to save, so the button stays hidden.
+If the reply already did the work, you do not have to ask. A reply that used tools shows **Save as skill** under its action buttons: it turns that turn's request, answer, and tool calls into a draft. Responses without tool calls have nothing to save, so the button stays hidden.
+
+To refine an existing skill instead, open the message's **⋮** menu and choose **Improve a skill…**, then pick the skill. The model receives the skill's current text plus this turn's tool calls and returns a complete updated SKILL.md, saved as a draft under the same name. Approving it updates the skill in place and bumps its version; rejecting it leaves the skill untouched. If the same skill name already exists when saving a new skill, choose a different name in Drafts.
 
 ## Projects
 

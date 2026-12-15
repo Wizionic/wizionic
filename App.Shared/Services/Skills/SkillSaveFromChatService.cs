@@ -21,11 +21,16 @@ public sealed class SkillSaveFromChatService
 
     private readonly ChatModelCatalogService _catalog;
     private readonly SkillDraftService _drafts;
+    private readonly ISkillStore _skills;
 
-    public SkillSaveFromChatService(ChatModelCatalogService catalog, SkillDraftService drafts)
+    public SkillSaveFromChatService(
+        ChatModelCatalogService catalog,
+        SkillDraftService drafts,
+        ISkillStore skills)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
+        _skills = skills ?? throw new ArgumentNullException(nameof(skills));
     }
 
     public async Task<SkillSaveResult> SaveAsync(
@@ -34,6 +39,19 @@ public sealed class SkillSaveFromChatService
         string assistantMessage,
         string toolTrace,
         string? conversationId = null,
+        CancellationToken ct = default) =>
+        await SaveAsync(modelId, userMessage, assistantMessage, toolTrace, conversationId, improveSkill: null, ct);
+
+    /// <param name="improveSkill">
+    /// Existing skill name/id to improve. Null drafts a new skill.
+    /// </param>
+    public async Task<SkillSaveResult> SaveAsync(
+        string modelId,
+        string userMessage,
+        string assistantMessage,
+        string toolTrace,
+        string? conversationId,
+        string? improveSkill,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(modelId))
@@ -42,6 +60,15 @@ public sealed class SkillSaveFromChatService
             return new SkillSaveResult(false, "This reply has no tool calls, so there is no workflow to save.");
         if (string.IsNullOrWhiteSpace(userMessage))
             return new SkillSaveResult(false, "The user request for this turn was not found.");
+
+        SkillRecord? target = null;
+        if (!string.IsNullOrWhiteSpace(improveSkill))
+        {
+            await _skills.LoadAsync(ct);
+            target = _skills.Get(improveSkill.Trim());
+            if (target is null)
+                return new SkillSaveResult(false, $"The skill '{improveSkill}' was not found.");
+        }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(DefaultTimeout);
@@ -52,12 +79,17 @@ public sealed class SkillSaveFromChatService
             var client = _catalog.GetChatClientForModel(modelId);
             var messages = new List<ChatMessage>
             {
-                new(ChatRole.System, SkillSaveFromChatPrompts.BuildSystem()),
-                new(ChatRole.User, SkillSaveFromChatPrompts.BuildUser(userMessage, assistantMessage, toolTrace))
+                new(ChatRole.System, target is null
+                    ? SkillSaveFromChatPrompts.BuildSystem()
+                    : SkillSaveFromChatPrompts.BuildImproveSystem()),
+                new(ChatRole.User, target is null
+                    ? SkillSaveFromChatPrompts.BuildUser(userMessage, assistantMessage, toolTrace)
+                    : SkillSaveFromChatPrompts.BuildImproveUser(
+                        target.Name, target.Markdown, userMessage, assistantMessage, toolTrace))
             };
             var options = new ChatOptions
             {
-                MaxOutputTokens = 1200,
+                MaxOutputTokens = 1500,
                 Temperature = 0
             };
             var response = await client.GetResponseAsync(messages, options, timeoutCts.Token);
@@ -79,23 +111,36 @@ public sealed class SkillSaveFromChatService
                 : "The model's draft was not readable JSON. Try again.");
 
         if (string.IsNullOrWhiteSpace(proposal.Name))
-            return new SkillSaveResult(false, "No repeatable workflow found in this turn.");
+            return new SkillSaveResult(false, target is null
+                ? "No repeatable workflow found in this turn."
+                : "This turn teaches the skill nothing new.");
 
         var result = await _drafts.ProposeAsync(new SkillDraftRequest
         {
-            Name = proposal.Name,
+            Name = target?.Name ?? proposal.Name,
             Description = proposal.Description,
             BodyMarkdown = proposal.BodyMarkdown,
             AllowedTools = proposal.AllowedTools,
             TriggerPhrases = proposal.TriggerPhrases,
-            Reason = string.IsNullOrWhiteSpace(proposal.Reason) ? "Saved from chat" : proposal.Reason,
+            Reason = string.IsNullOrWhiteSpace(proposal.Reason)
+                ? (target is null ? "Saved from chat" : "Improved from chat")
+                : proposal.Reason,
             Evidence = toolTrace,
             ModelId = modelId,
-            Source = conversationId
+            Source = conversationId,
+            Updates = target?.Name
         }, ct);
 
         if (string.Equals(result.Status, "pending", StringComparison.OrdinalIgnoreCase))
-            return new SkillSaveResult(true, $"Draft '{result.Name}' saved. Review it in Tools → Skills → Drafts.", result.Name, result.DraftId);
+        {
+            return new SkillSaveResult(
+                true,
+                target is null
+                    ? $"Draft '{result.Name}' saved. Review it in Tools → Skills → Drafts."
+                    : $"Improvement draft for '{result.Name}' saved. Review it in Tools → Skills → Drafts.",
+                result.Name,
+                result.DraftId);
+        }
 
         return new SkillSaveResult(false, result.Message ?? "The draft could not be saved.");
     }
