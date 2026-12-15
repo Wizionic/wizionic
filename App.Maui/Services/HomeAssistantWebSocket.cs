@@ -6,6 +6,29 @@ using App.Core.SmartHome;
 
 namespace App.Maui.Services;
 
+/// <summary>One entity from the Home Assistant entity registry.</summary>
+public sealed record HaRegistryEntity(
+    string EntityId,
+    string? DeviceId,
+    string? AreaId,
+    string? Name,
+    IReadOnlyList<string> Aliases);
+
+/// <summary>One device from the Home Assistant device registry.</summary>
+public sealed record HaRegistryDevice(string Id, string? Name, string? AreaId);
+
+/// <summary>
+/// The four Home Assistant registries, read over the WebSocket after auth. These are the
+/// authoritative source for device names, areas, floors, and entity aliases — REST has none
+/// of them, and the old template area lookup can be disabled on a server.
+/// </summary>
+public sealed record HaRegistrySnapshot(
+    IReadOnlyDictionary<string, string> AreaNames,
+    IReadOnlyDictionary<string, string> FloorNames,
+    IReadOnlyDictionary<string, string> AreaFloors,
+    IReadOnlyDictionary<string, HaRegistryEntity> Entities,
+    IReadOnlyDictionary<string, HaRegistryDevice> Devices);
+
 /// <summary>
 /// Read-only Home Assistant WebSocket connection: one long-lived socket per base URL + token,
 /// authenticates with <c>auth_required</c>/<c>auth</c>, subscribes to <c>state_changed</c>,
@@ -39,6 +62,10 @@ public sealed class HomeAssistantWebSocket : IAsyncDisposable
     private DateTime _cacheAt = DateTime.MinValue;
     private bool _disposed;
     private bool _connectedOnce;
+    private volatile HaRegistrySnapshot? _registry;
+
+    /// <summary>Registries fetched after auth, or null until loaded / when the server lacks them.</summary>
+    public HaRegistrySnapshot? Registry => _registry;
 
     public HomeAssistantWebSocket(string baseUrl, string token, Action<string>? log = null)
     {
@@ -319,7 +346,122 @@ public sealed class HomeAssistantWebSocket : IAsyncDisposable
         // Subscribe to every state change. The result of get_states also refreshes the cache.
         await SendAsync(new { id = NextId(), type = "subscribe_events", event_type = "state_changed" });
         await SendAsync(new { id = NextId(), type = "get_states" });
+
+        // Registries are small and give authoritative device names, areas, floors, and aliases.
+        _ = Task.Run(LoadRegistriesAsync);
     }
+
+    private async Task LoadRegistriesAsync()
+    {
+        try
+        {
+            var areas = await TryRegistryAsync("config/area_registry/list");
+            var floors = await TryRegistryAsync("config/floor_registry/list");
+            var devices = await TryRegistryAsync("config/device_registry/list");
+            var entities = await TryRegistryAsync("config/entity_registry/list");
+            if (areas is null && devices is null && entities is null)
+                return;
+
+            var areaNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var floorNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var areaFloors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            if (areas is { ValueKind: JsonValueKind.Array } areaArr)
+            {
+                foreach (var a in areaArr.EnumerateArray())
+                {
+                    var id = Str(a, "area_id");
+                    if (string.IsNullOrWhiteSpace(id))
+                        continue;
+                    var name = Str(a, "name");
+                    if (!string.IsNullOrWhiteSpace(name))
+                        areaNames[id] = name;
+                    var floor = Str(a, "floor_id");
+                    if (!string.IsNullOrWhiteSpace(floor))
+                        areaFloors[id] = floor;
+                }
+            }
+
+            if (floors is { ValueKind: JsonValueKind.Array } floorArr)
+            {
+                foreach (var f in floorArr.EnumerateArray())
+                {
+                    var id = Str(f, "floor_id");
+                    var name = Str(f, "name");
+                    if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                        floorNames[id] = name;
+                }
+            }
+
+            var deviceMap = new Dictionary<string, HaRegistryDevice>(StringComparer.OrdinalIgnoreCase);
+            if (devices is { ValueKind: JsonValueKind.Array } deviceArr)
+            {
+                foreach (var d in deviceArr.EnumerateArray())
+                {
+                    var id = Str(d, "id");
+                    if (string.IsNullOrWhiteSpace(id))
+                        continue;
+                    var name = Str(d, "name_by_user") ?? Str(d, "name");
+                    var areaId = Str(d, "area_id");
+                    deviceMap[id] = new HaRegistryDevice(id, name, areaId);
+                }
+            }
+
+            var entityMap = new Dictionary<string, HaRegistryEntity>(StringComparer.OrdinalIgnoreCase);
+            if (entities is { ValueKind: JsonValueKind.Array } entityArr)
+            {
+                foreach (var e in entityArr.EnumerateArray())
+                {
+                    var id = Str(e, "entity_id");
+                    if (string.IsNullOrWhiteSpace(id))
+                        continue;
+                    var aliases = new List<string>();
+                    if (e.TryGetProperty("aliases", out var al) && al.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var a in al.EnumerateArray())
+                        {
+                            if (a.ValueKind == JsonValueKind.String && a.GetString() is { Length: > 0 } s)
+                                aliases.Add(s);
+                        }
+                    }
+
+                    entityMap[id] = new HaRegistryEntity(
+                        id,
+                        Str(e, "device_id"),
+                        Str(e, "area_id"),
+                        Str(e, "name"),
+                        aliases);
+                }
+            }
+
+            _registry = new HaRegistrySnapshot(areaNames, floorNames, areaFloors, entityMap, deviceMap);
+            _log?.Invoke($"registries loaded: {areaNames.Count} areas, {floorNames.Count} floors, {deviceMap.Count} devices, {entityMap.Count} entities");
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke("registry fetch failed: " + ex.Message);
+        }
+    }
+
+    private async Task<JsonElement?> TryRegistryAsync(string type)
+    {
+        try
+        {
+            var result = await RequestAsync(new { id = NextId(), type }, CancellationToken.None);
+            return result;
+        }
+        catch
+        {
+            // Older HA versions may not have floors; keep the rest.
+            return null;
+        }
+    }
+
+    private static string? Str(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object &&
+        el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString()
+            : null;
 
     private void OnEvent(JsonElement root)
     {

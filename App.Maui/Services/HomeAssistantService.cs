@@ -395,6 +395,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
 
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
+        ApplyRegistryInfo(entities);
         var domains = await GetControllableDomainsAsync(url, token, ct);
 
         return entities
@@ -424,6 +425,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
 
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
+        ApplyRegistryInfo(entities);
 
         var domains = await GetControllableDomainsAsync(url, token, ct);
         var controllable = entities
@@ -438,14 +440,39 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var reg = GetSocket()?.Registry;
+
+        // Devices with more than one controllable entity: show device_id so the model can
+        // target the whole device (e.g. a receiver and its zone 2) in one service call.
+        var deviceEntityCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var entityDeviceId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (reg is not null)
+        {
+            foreach (var e in controllable)
+            {
+                if (!reg.Entities.TryGetValue(e.EntityId, out var ent) || string.IsNullOrWhiteSpace(ent.DeviceId))
+                    continue;
+                entityDeviceId[e.EntityId] = ent.DeviceId;
+                deviceEntityCounts[ent.DeviceId] = deviceEntityCounts.GetValueOrDefault(ent.DeviceId) + 1;
+            }
+        }
+
+        string DeviceBit(string entityId)
+        {
+            if (entityDeviceId.TryGetValue(entityId, out var deviceId) &&
+                deviceEntityCounts.TryGetValue(deviceId, out var count) && count > 1)
+                return $" · device_id={deviceId}";
+            return "";
+        }
+
         var sb = new StringBuilder();
         var info = await GetInstanceInfoAsync(ct);
         var location = string.IsNullOrWhiteSpace(info.LocationName) ? "" : $" · {info.LocationName}";
         var units = string.IsNullOrWhiteSpace(info.UnitSystem) ? "" : $" · temperatures in {info.UnitSystem}";
         var language = string.IsNullOrWhiteSpace(info.Language) ? "" : $" · language {info.Language}";
         sb.AppendLine($"Home Assistant{location}{units}{language}");
-        sb.AppendLine($"Controllable devices ({controllable.Count} entities, {byDomain.Count} domains). Use ListEntities(domain, search) for full/filtered lists; search matches friendly name, entity_id, and area.");
-        sb.AppendLine("To act on a whole room, pass \"area_id\" (listed below) instead of \"entity_id\" in a CallService payload.");
+        sb.AppendLine($"Controllable devices ({controllable.Count} entities, {byDomain.Count} domains). Use ListEntities(domain, search) for full/filtered lists; search matches friendly name, entity_id, device name, alias, and area.");
+        sb.AppendLine("To act on several entities at once, pass \"area_id\" or \"floor_id\" instead of \"entity_id\" in a CallService payload; an entity marked device_id belongs to a multi-entity device you can target with \"device_id\".");
 
         if (areas.Count > 0)
         {
@@ -466,6 +493,15 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
             }
         }
 
+        if (reg is not null && reg.FloorNames.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Floors: " + string.Join(", ",
+                reg.FloorNames
+                    .OrderBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+                    .Select(kv => $"{kv.Value} (floor_id={kv.Key})")));
+        }
+
         foreach (var group in byDomain)
         {
             var list = group.OrderBy(e => e.FriendlyName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -476,7 +512,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
             {
                 var e = list[i];
                 var areaBit = string.IsNullOrWhiteSpace(e.AreaName) ? "" : $" [{e.AreaName}]";
-                sb.AppendLine($"  • {e.FriendlyName}{areaBit} → {e.EntityId} ({e.State})");
+                sb.AppendLine($"  • {e.FriendlyName}{areaBit} → {e.EntityId} ({e.State}){DeviceBit(e.EntityId)}");
             }
 
             if (list.Count > take)
@@ -496,6 +532,12 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
             compact.AppendLine("Areas (use area_id in a CallService payload): " + string.Join(", ",
                 areas.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Take(24)
                     .Select(a => $"{a.Name} ({a.Id})")));
+        }
+        if (reg is not null && reg.FloorNames.Count > 0)
+        {
+            compact.AppendLine("Floors (use floor_id): " + string.Join(", ",
+                reg.FloorNames.OrderBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase).Take(12)
+                    .Select(kv => $"{kv.Value} ({kv.Key})")));
         }
         foreach (var group in byDomain)
             compact.AppendLine($"  • {group.Key}: {group.Count()} entity(ies)");
@@ -759,6 +801,62 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
         }
     }
 
+    /// <summary>
+    /// Overlays authoritative registry data on the REST entity list: area from the entity or
+    /// its device, and device name / registry display name / aliases / floor name folded into
+    /// search text. No-op until the WebSocket has fetched the registries.
+    /// </summary>
+    private void ApplyRegistryInfo(List<EntitySnapshot> entities)
+    {
+        var reg = GetSocket()?.Registry;
+        if (reg is null)
+            return;
+
+        for (var i = 0; i < entities.Count; i++)
+        {
+            var e = entities[i];
+            if (!reg.Entities.TryGetValue(e.EntityId, out var ent))
+                continue;
+
+            string? areaName = null;
+            if (!string.IsNullOrWhiteSpace(ent.AreaId))
+                reg.AreaNames.TryGetValue(ent.AreaId, out areaName);
+
+            HaRegistryDevice? device = null;
+            if (!string.IsNullOrWhiteSpace(ent.DeviceId))
+                reg.Devices.TryGetValue(ent.DeviceId, out device);
+
+            if (areaName is null && device is not null && !string.IsNullOrWhiteSpace(device.AreaId))
+                reg.AreaNames.TryGetValue(device.AreaId, out areaName);
+
+            var extras = new List<string>();
+            if (!string.IsNullOrWhiteSpace(e.ExtraSearchText))
+                extras.Add(e.ExtraSearchText);
+            if (!string.IsNullOrWhiteSpace(ent.Name))
+                extras.Add(ent.Name);
+            foreach (var alias in ent.Aliases)
+                if (!string.IsNullOrWhiteSpace(alias))
+                    extras.Add(alias);
+            if (!string.IsNullOrWhiteSpace(device?.Name))
+                extras.Add(device.Name);
+
+            // Floor name so "upstairs" can find devices, e.g. "turn off everything upstairs".
+            var areaId = !string.IsNullOrWhiteSpace(ent.AreaId) ? ent.AreaId : device?.AreaId;
+            if (!string.IsNullOrWhiteSpace(areaId) &&
+                reg.AreaFloors.TryGetValue(areaId, out var floorId) &&
+                reg.FloorNames.TryGetValue(floorId, out var floorName))
+            {
+                extras.Add(floorName);
+            }
+
+            entities[i] = e with
+            {
+                AreaName = areaName ?? e.AreaName,
+                ExtraSearchText = extras.Count == 0 ? e.ExtraSearchText : string.Join(" ", extras)
+            };
+        }
+    }
+
     private static void ApplyAreas(List<EntitySnapshot> entities, List<HaAreaInfo> areas)
     {
         if (areas.Count == 0)
@@ -820,6 +918,7 @@ public sealed class HomeAssistantService : ISmartHomeService, IDisposable
 
         var areas = await LoadAreasAsync(url, token, ct);
         ApplyAreas(entities, areas);
+        ApplyRegistryInfo(entities);
 
         var domains = await GetControllableDomainsAsync(url, token, ct);
         var filtered = FilterEntities(

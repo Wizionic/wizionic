@@ -9,6 +9,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Home Assistant registry data over the WebSocket**: after auth the socket also reads the area, floor, device, and entity registries. Search now matches device names, registry display names, aliases, and floor names in addition to friendly names and areas; areas come from the registry when present. The catalog lists floors with `floor_id` and marks entities on multi-entity devices with `device_id`, so `CallService` can target a whole room, floor, or device (older HA versions without a floor registry skip that call).
+- **Unit tests**: `tests/Wizionic.Tests` (xUnit) covers the pure helpers — Home Assistant intent matching and the editing-language guard, light colour mapping (`white` → colour temperature, RGB for vivid colours, kelvin clamping), the per-turn tool-result budget, and the exposure tier policy. `AGENTS.md` now allows unit tests for pure helpers and lists `dotnet test tests/Wizionic.Tests`.
 - **Home Assistant polish**:
   - `ListServices(domain)` now shows each service's field names in parentheses (`select_option(option)`, `add_item(item)`, …), so the model stops guessing argument names on unfamiliar devices.
   - `ControlLight` takes a relative `stepPct` (sent as `brightness_step_pct`) for "dim the lights" / "a bit brighter" when no absolute level is given.
