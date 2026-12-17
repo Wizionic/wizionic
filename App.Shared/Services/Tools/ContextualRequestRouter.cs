@@ -123,6 +123,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
         // 3D reconstruction must win over image generation: "make this image 3D"
         // otherwise looks like an image intent and routes to Cloud/Lemonade image tools.
         var audioIntent = MessageSuggestsAudioTools(message);
+        var speechIntent = MessageSuggestsSpeechTools(message);
         var videoIntent = MessageSuggestsVideoTools(message);
         var threeDIntent = MessageSuggests3DTools(message);
         if (threeDIntent)
@@ -131,6 +132,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             if (Has("Gallery")) modules.Add("Gallery");
             if (Has("Native")) modules.Add("Native");
             if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+            if (speechIntent && Has("Speech")) modules.Add("Speech");
             if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
             // "create an image and make it 3D" also needs the image module for the source.
             if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
@@ -226,6 +228,7 @@ public sealed class ContextualRequestRouter : IRequestRouter
             if (Has("Gallery")) modules.Add("Gallery");
             if (Has("Native")) modules.Add("Native");
             if (audioIntent && Has("LemonadeAudio")) modules.Add("LemonadeAudio");
+            if (speechIntent && Has("Speech")) modules.Add("Speech");
             if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
                 modules.Add("Gallery");
             return Has("LemonadeVideo")
@@ -236,10 +239,22 @@ public sealed class ContextualRequestRouter : IRequestRouter
                     source: "Rules");
         }
 
+        // Speech/voiceover is distinct from music/SFX generation.
+        if (speechIntent && !audioIntent)
+        {
+            return Has("Speech")
+                ? RequestRoute.WithModules(["Speech"], "speech intent", source: "Rules")
+                : RequestRoute.WithModules(
+                    Array.Empty<string>(),
+                    "speech intent (no text-to-speech model configured)",
+                    source: "Rules");
+        }
+
         // Audio generation is distinct from HA playback (“make a song” vs “play music”).
         if (audioIntent)
         {
             var modules = new List<string> { "LemonadeAudio" };
+            if (speechIntent && Has("Speech")) modules.Add("Speech");
             if (Has("Gallery")) modules.Add("Gallery");
             if (Has("Native")) modules.Add("Native");
             if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
@@ -761,6 +776,38 @@ public sealed class ContextualRequestRouter : IRequestRouter
     }
 
     /// <summary>
+    /// User wants a spoken voiceover/narration clip generated from text ("text to speech",
+    /// "voiceover", "generate an audio file that says …"). Keep this distinct from music/SFX.
+    /// </summary>
+    public static bool MessageSuggestsSpeechTools(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var m = message.ToLowerInvariant().Trim();
+        if (m.Contains("voice call") || m.Contains("voice mode") || m.Contains("voice chat")
+            || m.Contains("voicemail") || m.Contains("voice message"))
+            return false;
+
+        if (m.Contains("text to speech") || m.Contains("text-to-speech") || m.Contains("tts")
+            || m.Contains("voiceover") || m.Contains("voice over") || m.Contains("voice-over")
+            || m.Contains("narrat") || m.Contains("voice clip") || m.Contains("voice recording")
+            || m.Contains("spoken audio") || m.Contains("speech clip") || m.Contains("speech audio")
+            || m.Contains("spoken clip"))
+            return true;
+
+        var audioWords = m.Contains("audio") || m.Contains("voice") || m.Contains("mp3")
+                         || m.Contains("wav") || m.Contains("sound file");
+        var speechVerbs = m.Contains("say ") || m.Contains("says ") || m.Contains("saying ")
+                          || m.Contains("speak") || m.Contains("spoken") || m.Contains("read ")
+                          || m.Contains("aloud");
+        var createVerbs = m.Contains("generate") || m.Contains("create") || m.Contains("make")
+                          || m.Contains("produce") || m.Contains("record") || m.Contains("turn ")
+                          || m.Contains("convert") || m.Contains("use ") || m.Contains("with ");
+        return audioWords && speechVerbs && createVerbs;
+    }
+
+    /// <summary>
     /// User wants new music or a sound effect generated ("make a song", "compose a jingle",
     /// "generate a sound effect"). HA playback ("play music") stays on HomeAssistant.
     /// </summary>
@@ -784,6 +831,23 @@ public sealed class ContextualRequestRouter : IRequestRouter
              || m.Contains("article") || m.Contains("report") || m.Contains("homework"))
             && !m.Contains("song") && !m.Contains("soundtrack") && !m.Contains("music track"))
             return false;
+
+        // A spoken voiceover request that mentions "audio clip" is still speech, not music/SFX,
+        // unless it explicitly asks for music or a sound effect too. Explicit speech phrasing
+        // (TTS, voiceover, "audio file that says …") wins even when the quoted script mentions
+        // words like "music generation".
+        if (MessageSuggestsSpeechTools(m))
+        {
+            var explicitSpeech = m.Contains("audio file") || m.Contains("voiceover")
+                || m.Contains("voice over") || m.Contains("voice-over")
+                || m.Contains("text to speech") || m.Contains("text-to-speech") || m.Contains("tts")
+                || m.Contains("narrat") || m.Contains("voice clip") || m.Contains("voice recording")
+                || m.Contains("speech clip") || m.Contains("spoken audio");
+            if (explicitSpeech)
+                return false;
+            if (!Regex.IsMatch(m, @"\b(song|music|soundtrack|jingle|melody|tune|beat|sound effect|sfx|foley|ambience|ambiance|soundscape)\b"))
+                return false;
+        }
 
         // Explicit sound-effect requests often omit a verb.
         if (m.StartsWith("sound effect of ") || m.StartsWith("sound effect for ")

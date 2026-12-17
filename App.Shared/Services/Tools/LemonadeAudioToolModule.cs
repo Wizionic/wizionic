@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using App.Core.Lemonade;
+using App.Core.Speech;
 using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
@@ -196,56 +197,29 @@ public sealed class LemonadeAudioToolModule : IToolModule
             return "Audio generation failed: " + error;
         }
 
-        var contentType = string.IsNullOrWhiteSpace(result.ContentType) ? "audio/wav" : result.ContentType;
-        var fileName = $"lemonade-{kind}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.wav";
+        var contentType = AudioFileFormats.NormalizeContentType(
+            string.IsNullOrWhiteSpace(result.ContentType) ? "audio/wav" : result.ContentType, "wav");
+        var fileName = $"lemonade-{kind}-{DateTime.UtcNow:yyyyMMdd-HHmmss}." +
+                       AudioFileFormats.ExtensionForContentType(contentType, "wav");
 
-        string savedNote;
-        string? galleryAlbumId = null;
-        string? galleryImageId = null;
-        try
-        {
-            // WASM uses the app scope so the Gallery sync bridge is the live instance.
-            // MAUI's tool module is a singleton, so resolve the scoped gallery store in its own scope.
-            using var scope = App.Shared.Services.AppEnvironment.IsMaui
-                ? _scopeFactory.CreateScope()
-                : null;
-            var provider = scope?.ServiceProvider ?? _services;
-            var store = provider.GetRequiredService<ILemonadeAudioCreationStore>();
-            var saved = await store.SaveAsync(new LemonadeAudioCreationRequest(
-                AudioBytes: bytes,
-                FileName: fileName,
-                Model: result.Model,
-                Prompt: prompt.Trim(),
-                Kind: kind), ct);
-
-            if (saved.Success)
-            {
-                galleryAlbumId = saved.AlbumId;
-                galleryImageId = saved.ImageId;
-            }
-
-            savedNote = saved.Success
-                ? "Saved to Creations → Audio."
-                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
-        }
-        catch (Exception ex)
-        {
-            savedNote = "Could not save to Creations: " + ex.Message + ".";
-        }
-
-        var artifactId = _media.AddArtifact(
+        var delivery = await GeneratedAudioPublisher.PublishAsync(
+            _services,
+            _scopeFactory,
+            _media,
+            _trace,
             convoId,
-            Convert.ToBase64String(bytes),
+            bytes,
             contentType,
             fileName,
             toolName,
-            galleryAlbumId,
-            galleryImageId);
+            $"Lemonade:{result.Model ?? selectedModel}",
+            prompt.Trim(),
+            kind,
+            ct);
 
-        _trace.Record($"   ✅ Audio ready → artifact_id={artifactId}. {savedNote}");
         var label = kind == "music" ? "Music" : "Sound effect";
         var notePart = string.IsNullOrWhiteSpace(modelNote) ? "" : " " + modelNote;
-        return $"OK: {label} generated ({duration}s). artifact_id={artifactId}. {savedNote}{notePart} " +
+        return $"OK: {label} generated ({duration}s). artifact_id={delivery.ArtifactId}. {delivery.SavedNote}{notePart} " +
                "The audio is displayed in chat (do not re-output audio data).";
     }
 

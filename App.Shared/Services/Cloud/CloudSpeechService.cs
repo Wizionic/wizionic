@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using App.Core.Cloud;
+using App.Core.Speech;
 using App.Core.Storage;
 
 namespace App.Shared.Services.Cloud;
@@ -159,8 +160,8 @@ public sealed class CloudSpeechService : ICloudSpeechService
             return CloudSpeechResult.Fail("Cloud provider not found.");
 
         var text = request.Input.Trim();
-        if (text.Length > 4000)
-            text = text[..4000] + "…";
+        if (text.Length > SpeechSynthesisLimits.MaxCharacters)
+            text = text[..SpeechSynthesisLimits.MaxCharacters] + "…";
 
         var origin = CloudModelCatalogResolver.NormalizeBaseUrl(provider.BaseUrl);
         var model = string.IsNullOrWhiteSpace(request.Model)
@@ -270,7 +271,7 @@ public sealed class CloudSpeechService : ICloudSpeechService
         var body = new Dictionary<string, object?>
         {
             ["input"] = text,
-            ["voice"] = voice ?? "alloy",
+            ["voice"] = voice ?? SpeechVoiceCatalog.OpenAiDefaultVoice,
             ["speed"] = speed <= 0 ? 1.0 : speed,
             ["response_format"] = format
         };

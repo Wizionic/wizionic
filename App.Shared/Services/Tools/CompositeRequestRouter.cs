@@ -86,6 +86,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
         if (ContextualRequestRouter.MessageSuggestsVideoTools(message))
             return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (video)" };
 
+        // Spoken voiceover/narration is deterministic; keep it out of music/SFX routing.
+        if (ContextualRequestRouter.MessageSuggestsSpeechTools(message))
+            return rulesRoute with { Source = mode == ToolRoutingMode.Rules ? "Rules" : $"{mode}→Rules (speech)" };
+
         // Clear Home Assistant action with HA turned off: no router call can add a tool.
         if (!rulesRoute.HasTools
             && !_gate.IsModuleEnabled("HomeAssistant")
@@ -137,6 +141,10 @@ public sealed class CompositeRequestRouter : IRequestRouter
 
         // And video: keep it off playback/image routing.
         if (route.Reason?.StartsWith("video intent", StringComparison.OrdinalIgnoreCase) == true)
+            return true;
+
+        // Speech/voiceover: keep it off music/SFX and generic chat.
+        if (route.Reason?.StartsWith("speech intent", StringComparison.OrdinalIgnoreCase) == true)
             return true;
 
         // Wake word or browser panel (not sticky session — stickiness disabled for Hybrid).

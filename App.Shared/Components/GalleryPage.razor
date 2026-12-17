@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 @using App.Core.Auth
 @using App.Core.Lemonade
+@using App.Core.Speech
 @using App.Core.Storage
 @using App.Core.UI
 @using App.Core.Backup
@@ -197,7 +198,7 @@
                                 {
                                     <text>No 3D models yet. Use Make 3D on an image in Chat or Gallery.</text>
                                 }
-                                else if (string.Equals(activeAlbumId, LemonadeAudioCreationDefaults.AlbumId, StringComparison.OrdinalIgnoreCase))
+                                else if (string.Equals(activeAlbumId, GeneratedAudioDefaults.AlbumId, StringComparison.OrdinalIgnoreCase))
                                 {
                                     <text>No audio yet. Ask Chat to generate music or a sound effect.</text>
                                 }

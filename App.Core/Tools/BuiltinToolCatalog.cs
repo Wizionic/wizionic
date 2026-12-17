@@ -45,6 +45,7 @@ public static class BuiltinToolCatalog
     public const string LocalImages = "images.local";
     public const string Local3D = "images.local3d";
     public const string LocalAudio = "audio.local";
+    public const string Speech = "audio.speech";
     public const string LocalVideo = "video.local";
     public const string CloudImages = "images.cloud";
     public const string Browser = "browser";
@@ -67,6 +68,7 @@ public static class BuiltinToolCatalog
         new(LocalImages, "Lemonade", [], BuiltinToolTier.SemiAmbiguous, "Lemonade"),
         new(Local3D, "Lemonade3D", ["lemonade_generate_3d"], BuiltinToolTier.SemiAmbiguous, "Lemonade 3D"),
         new(LocalAudio, "LemonadeAudio", ["lemonade_generate_music", "lemonade_generate_sound_effect"], BuiltinToolTier.SemiAmbiguous, "Lemonade audio"),
+        new(Speech, "Speech", ["text_to_speech"], BuiltinToolTier.SemiAmbiguous, "Text to speech"),
         new(LocalVideo, "LemonadeVideo", ["lemonade_generate_video"], BuiltinToolTier.SemiAmbiguous, "Lemonade video"),
         new(CloudImages, "Cloud", [], BuiltinToolTier.SemiAmbiguous, "Cloud images"),
         new(Browser, "BrowserAgent", [], BuiltinToolTier.Ambiguous, "Web browser"),

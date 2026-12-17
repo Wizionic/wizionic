@@ -23,7 +23,10 @@ public static class SkillToolResolver
         ["edit_image"] = "Cloud",
         ["lemonade_generate_image"] = "Lemonade",
         ["lemonade_edit_image"] = "Lemonade",
-        ["lemonade_text_to_speech"] = "Lemonade",
+        ["speech"] = "Speech",
+        ["voiceover"] = "Speech",
+        ["text_to_speech"] = "Speech",
+        ["lemonade_text_to_speech"] = "Speech",
         ["lemonade3d"] = "Lemonade3D",
         ["lemonade-3d"] = "Lemonade3D",
         ["lemonade_generate_3d"] = "Lemonade3D",
@@ -106,7 +109,7 @@ public static class SkillToolResolver
     /// </summary>
     public static readonly string[] DefaultModules =
     [
-        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "LemonadeVideo", "Pdf", "HomeAssistant", "BrowserAgent"
+        "Native", "Gallery", "Notes", "Calendar", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "Speech", "LemonadeVideo", "Pdf", "HomeAssistant", "BrowserAgent"
     ];
 
     public static Resolution Resolve(string? allowedTools)
@@ -145,7 +148,7 @@ public static class SkillToolResolver
 
             // Pascal/camel module names as-is
             if (token is "Gallery" or "Notes" or "Calendar" or "Cloud" or "Lemonade" or "Lemonade3D"
-                or "LemonadeAudio" or "LemonadeVideo" or "Native" or "Pdf"
+                or "LemonadeAudio" or "Speech" or "LemonadeVideo" or "Native" or "Pdf"
                 or "HomeAssistant" or "BrowserAgent" or "Skills" or "Backup")
             {
                 modules.Add(token);
@@ -187,12 +190,14 @@ public static class SkillToolResolver
         ("update_calendar_event", "update_calendar_event", "Calendar"),
         ("delete_calendar_event", "delete_calendar_event", "Calendar"),
         ("Cloud", "Cloud (generate/edit image)", "Cloud"),
-        ("Lemonade", "Lemonade (image/STT/TTS)", "Local AI"),
+        ("Lemonade", "Lemonade (local image generation/editing)", "Local AI"),
         ("Lemonade3D", "Lemonade 3D (image → GLB)", "Local AI"),
         ("lemonade_generate_3d", "lemonade_generate_3d", "Local AI"),
         ("LemonadeAudio", "Lemonade audio (music/SFX)", "Local AI"),
         ("lemonade_generate_music", "lemonade_generate_music", "Local AI"),
         ("lemonade_generate_sound_effect", "lemonade_generate_sound_effect", "Local AI"),
+        ("Speech", "Speech (voiceover/narration)", "Audio"),
+        ("text_to_speech", "text_to_speech", "Audio"),
         ("LemonadeVideo", "Lemonade video (text/image → video)", "Local AI"),
         ("lemonade_generate_video", "lemonade_generate_video", "Local AI"),
         ("Native", "Native (search, weather, time)", "Native"),
