@@ -10,7 +10,15 @@
             <button @onclick="CopyImage" title="Copy image" aria-label="Copy image"><i class="bi bi-clipboard"></i></button>
             @if (CanMake3D && OnMake3D.HasDelegate)
             {
-                <button @onclick="Make3D" title="Make a 3D model from this image" aria-label="Make 3D"><i class="bi bi-box"></i> Make 3D</button>
+                <button @onclick="Make3D" title="Make a 3D model from this image" aria-label="Make 3D"><i class="bi bi-box"></i></button>
+            }
+            @if (CanEditImage && OnEditImage.HasDelegate)
+            {
+                <button @onclick="EditImage" title="Edit this image or generate a variation with AI" aria-label="Edit image"><i class="bi bi-magic"></i></button>
+            }
+            @if (CanGenerateVideo && OnGenerateVideo.HasDelegate)
+            {
+                <button @onclick="GenerateVideo" disabled="@(!CanGenerateVideoFromImage)" title="@GenerateVideoTitle" aria-label="Generate video"><i class="bi bi-camera-video"></i></button>
             }
         }
         @if (OpenHref != null) { <a href="@OpenHref" title="Open in Notes" aria-label="Open in Notes"><i class="bi bi-box-arrow-up-right"></i></a> }
@@ -43,6 +51,12 @@
     [Parameter] public string? OpenHref { get; set; }
     [Parameter] public EventCallback<Attachment> OnMake3D { get; set; }
     [Parameter] public bool CanMake3D { get; set; }
+    [Parameter] public EventCallback<Attachment> OnEditImage { get; set; }
+    [Parameter] public bool CanEditImage { get; set; }
+    [Parameter] public EventCallback<Attachment> OnGenerateVideo { get; set; }
+    [Parameter] public bool CanGenerateVideo { get; set; }
+    [Parameter] public bool CanGenerateVideoFromImage { get; set; } = true;
+    [Parameter] public string GenerateVideoTitle { get; set; } = "Generate a video from this image";
     [Parameter] public EventCallback OnClose { get; set; }
     IJSObjectReference? module; ElementReference canvas; int page=1,count; double zoom=1; string? image,text,error,previewHtml;
     private string _base64 = "";
@@ -82,8 +96,15 @@
             _copyStatus = "Copy failed: " + ex.Message;
         }
     }
+    private Attachment ImageAttachment() => new(Name, Mime, _base64, Bytes.LongLength);
     private Task Make3D() => OnMake3D.HasDelegate
-        ? OnMake3D.InvokeAsync(new Attachment(Name, Mime, _base64, Bytes.LongLength))
+        ? OnMake3D.InvokeAsync(ImageAttachment())
+        : Task.CompletedTask;
+    private Task EditImage() => OnEditImage.HasDelegate
+        ? OnEditImage.InvokeAsync(ImageAttachment())
+        : Task.CompletedTask;
+    private Task GenerateVideo() => OnGenerateVideo.HasDelegate && CanGenerateVideoFromImage
+        ? OnGenerateVideo.InvokeAsync(ImageAttachment())
         : Task.CompletedTask;
     public async ValueTask DisposeAsync(){ if(module!=null) try { await module.InvokeVoidAsync("close",canvas); await module.DisposeAsync(); } catch(JSException){} }
 }

@@ -316,6 +316,65 @@ public partial class ChatPage
         return state.Attachment;
     }
 
+    private static bool IsProjectImageOutput(ProjectSource file)
+    {
+        if (!file.FileId.Contains(":m:", StringComparison.Ordinal))
+            return false;
+
+        var name = file.Name ?? "";
+        return name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Task Make3DProjectLinkedImageAsync(ProjectSource file) =>
+        OpenProjectLinkedImageAsync(file, "3d");
+
+    private Task EditProjectLinkedImageAsync(ProjectSource file) =>
+        OpenProjectLinkedImageAsync(file, "edit");
+
+    private Task GenerateVideoProjectLinkedImageAsync(ProjectSource file) =>
+        OpenProjectLinkedImageAsync(file, "video");
+
+    /// <summary>
+    /// Resolve a project's Creations link on demand and open the shared dialog.
+    /// The image stays linked in Creations; nothing is copied into project storage.
+    /// </summary>
+    private async Task OpenProjectLinkedImageAsync(ProjectSource file, string action)
+    {
+        var attachment = await ResolveProjectMediaAttachmentAsync(file);
+        if (attachment is null || !IsImageAttachment(attachment))
+        {
+            SetAttachStatus("That linked image is not available on this device yet.", isError: true);
+            StateHasChanged();
+            return;
+        }
+
+        switch (action)
+        {
+            case "3d":
+                Open3DFromImage(attachment);
+                break;
+            case "edit":
+                OpenImageEditPanelFor(attachment);
+                break;
+            case "video":
+                OpenVideoFromAttachment(attachment);
+                break;
+        }
+    }
+
+    // Public entry points used by ProjectsPage's right-side preview pane.
+    public bool CanEditImageFromPreview => ShowImageEditActions;
+    public bool ShowGenerateVideoFromPreview => ShowImageVideoActions;
+    public bool CanGenerateVideoFromPreview => CanGenerateVideoFromImage;
+    public string GenerateVideoPreviewTitle => ImageVideoActionTitle;
+    public void OpenImageEditForAttachment(Attachment image) => OpenImageEditPanelFor(image);
+    public void OpenVideoForAttachment(Attachment image) => OpenVideoFromAttachment(image);
+
     /// <summary>
     /// Project chats keep generated images in Creations, so a later turn (or a fresh app
     /// session) has no attachment to resolve. Put the newest linked image back in the media

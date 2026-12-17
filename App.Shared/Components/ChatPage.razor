@@ -260,7 +260,35 @@
                                     @((MarkupString)FormatMessage(msg.Content ?? ""))
                                 </div>
                                 @if(ProjectId != null && msg.ProjectSources != null){ foreach(var src in msg.ProjectSources){<button class="btn btn-link-style" @onclick="()=>OnSource.InvokeAsync(src)">@src.Name · p. @src.Page</button>} }
-                                @if(ProjectId != null && msg.ProjectOutputs != null){foreach(var file in msg.ProjectOutputs){<button class="chat-doc-chip" @onclick="()=>OnSource.InvokeAsync(file)"><i class="bi @ProjectOutputIcon(file)" aria-hidden="true"></i> @file.Name · @(file.FileId.Contains(":n:")?"Open":"Preview")</button>}}
+                                @if(ProjectId != null && msg.ProjectOutputs != null)
+                                {
+                                    @foreach(var file in msg.ProjectOutputs)
+                                    {
+                                        var outputFile = file;
+                                        @if (IsProjectImageOutput(outputFile))
+                                        {
+                                            <div class="project-output-row">
+                                                <button type="button" class="chat-doc-chip" title="@outputFile.Name — open in preview" @onclick="() => OnSource.InvokeAsync(outputFile)">
+                                                    <i class="bi @ProjectOutputIcon(outputFile)" aria-hidden="true"></i> @outputFile.Name · Preview
+                                                </button>
+                                                <ChatImageActions ShowMake3D="@(Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)"
+                                                                  ShowEditImage="@ShowImageEditActions"
+                                                                  ShowGenerateVideo="@ShowImageVideoActions"
+                                                                  GenerateVideoDisabled="@(!CanGenerateVideoFromImage)"
+                                                                  GenerateVideoTitle="@ImageVideoActionTitle"
+                                                                  OnMake3D="() => Make3DProjectLinkedImageAsync(outputFile)"
+                                                                  OnEditImage="() => EditProjectLinkedImageAsync(outputFile)"
+                                                                  OnGenerateVideo="() => GenerateVideoProjectLinkedImageAsync(outputFile)" />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="chat-doc-chip" @onclick="() => OnSource.InvokeAsync(outputFile)">
+                                                <i class="bi @ProjectOutputIcon(outputFile)" aria-hidden="true"></i> @outputFile.Name · @(outputFile.FileId.Contains(":n:") ? "Open" : "Preview")
+                                            </button>
+                                        }
+                                    }
+                                }
                                 @if (msg.Attachments != null && msg.Attachments.Any())
                                 {
                                     <div class="message-attachments" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
