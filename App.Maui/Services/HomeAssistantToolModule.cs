@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using App.Core.SmartHome;
@@ -491,6 +492,10 @@ public sealed class HomeAssistantToolModule : IToolModule
                 return "Action must be one of: set_temperature, set_hvac_mode, off, on.";
         }
 
+        var gate = HighRiskGate("climate", service, data, entityId.Trim());
+        if (gate is not null)
+            return gate;
+
         var result = await _ha.CallServiceAsync("climate", service, data);
         TraceResult(result);
         return result;
@@ -535,6 +540,10 @@ public sealed class HomeAssistantToolModule : IToolModule
             default:
                 return "Action must be one of: open, close, stop, set_position.";
         }
+
+        var gate = HighRiskGate("cover", service, data, entityId.Trim(), coverIsGarage: IsGarageCover(entityId));
+        if (gate is not null)
+            return gate;
 
         var result = await _ha.CallServiceAsync("cover", service, data);
         TraceResult(result);
@@ -643,9 +652,97 @@ public sealed class HomeAssistantToolModule : IToolModule
             return gate;
         }
 
+        var payloadEntity = payload.TryGetValue("entity_id", out var pe) ? pe?.ToString() : null;
+        var highRiskGate = HighRiskGate(
+            serviceDomain, serviceName, payload, payloadEntity,
+            coverIsGarage: serviceDomain.Equals("cover", StringComparison.OrdinalIgnoreCase) && IsGarageCover(payloadEntity));
+        if (highRiskGate is not null)
+            return highRiskGate;
+
         var result = await _ha.CallServiceAsync(serviceDomain, serviceName, payload, returnResponse);
         TraceResult(result);
         return result;
+    }
+
+    /// <summary>
+    /// Shared gate for locks, alarms, garage covers, and extreme climate setpoints. Returns
+    /// null when the action is allowed; otherwise a message asking the model to get the
+    /// user's explicit request first. Ordinary requests from the user pass straight through.
+    /// </summary>
+    private string? HighRiskGate(
+        string domain,
+        string service,
+        IReadOnlyDictionary<string, object?>? data,
+        string? target,
+        bool coverIsGarage = false)
+    {
+        var kind = HomeAssistantSafety.RiskFor(domain, service, coverIsGarage);
+        double? requestedTemperature = null;
+
+        if (kind == HaRiskKind.None
+            && domain.Equals("climate", StringComparison.OrdinalIgnoreCase)
+            && service.Equals("set_temperature", StringComparison.OrdinalIgnoreCase)
+            && data is not null
+            && TryGetNumber(data, "temperature", out var temp)
+            && HomeAssistantSafety.IsExtremeClimate(temp, (_ha as HomeAssistantService)?.LastUnitSystem))
+        {
+            kind = HaRiskKind.ExtremeClimate;
+            requestedTemperature = temp;
+        }
+
+        if (kind == HaRiskKind.None)
+            return null;
+
+        if (HomeAssistantSafety.UserAuthorized(kind, _convo.LastUserMessage, requestedTemperature))
+            return null;
+
+        var message = HomeAssistantSafety.GateMessage(kind, string.IsNullOrWhiteSpace(target) ? "that device" : target);
+        _trace.Record($"⚠️ safety gate: {domain}.{service} needs the user's own request ({kind})");
+        return message;
+    }
+
+    /// <summary>
+    /// A garage door by name or by the cached <c>device_class</c> attribute. Blinds and shades
+    /// are never gated.
+    /// </summary>
+    private bool IsGarageCover(string? entityId)
+    {
+        if (string.IsNullOrWhiteSpace(entityId))
+            return false;
+        if (entityId.Contains("garage", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return string.Equals(
+            (_ha as HomeAssistantService)?.GetCachedDeviceClass(entityId),
+            "garage",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryGetNumber(IReadOnlyDictionary<string, object?> data, string key, out double value)
+    {
+        value = 0;
+        if (!data.TryGetValue(key, out var raw) || raw is null)
+            return false;
+
+        switch (raw)
+        {
+            case double d: value = d; return true;
+            case float f: value = f; return true;
+            case int i: value = i; return true;
+            case long l: value = l; return true;
+            case decimal m: value = (double)m; return true;
+            case string s:
+                return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            case JsonElement el:
+                if (el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out value))
+                    return true;
+                if (el.ValueKind == JsonValueKind.String &&
+                    double.TryParse(el.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    return true;
+                return false;
+            default:
+                return false;
+        }
     }
 
     private static bool IsRestartStyleButton(string entityId) =>
