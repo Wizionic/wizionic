@@ -507,7 +507,14 @@
                          OnClose="ClosePreview"
                          OnSaved="NoteSaved" />
    }
-   else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref" CanMake3D="@Lemonade3D.IsAvailable" OnMake3D="Make3DFromPreview" OnClose="ClosePreview"/>}
+   else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref"
+                                   CanMake3D="@Lemonade3D.IsAvailable" OnMake3D="Make3DFromPreview"
+                                   CanEditImage="@(chatView?.CanEditImageFromPreview == true)" OnEditImage="EditImageFromPreview"
+                                   CanGenerateVideo="@(chatView?.ShowGenerateVideoFromPreview == true)"
+                                   CanGenerateVideoFromImage="@(chatView?.CanGenerateVideoFromPreview == true)"
+                                   GenerateVideoTitle="@(chatView?.GenerateVideoPreviewTitle ?? "Generate a video from this image")"
+                                   OnGenerateVideo="GenerateVideoFromPreview"
+                                   OnClose="ClosePreview"/>}
    else{<header><strong>Document draft</strong><button type="button" class="project-icon-btn" @onclick="ClosePreview" aria-label="Close"><i class="bi bi-x-lg"></i></button></header><pre>@draft</pre>}
  </div>}
   </div>
@@ -1154,8 +1161,22 @@
     Task Make3DFromPreview(Attachment a)
     {
         if(chatView==null){status="Open a project chat to make a 3D model.";return Task.CompletedTask;}
-        if(tab!="Chat")tab="Chat";
+        tab="Chat";
         chatView.Open3DFromImage(a);
+        return Task.CompletedTask;
+    }
+    Task EditImageFromPreview(Attachment a)
+    {
+        if(chatView==null){status="Open a project chat to edit this image.";return Task.CompletedTask;}
+        tab="Chat";
+        chatView.OpenImageEditForAttachment(a);
+        return Task.CompletedTask;
+    }
+    Task GenerateVideoFromPreview(Attachment a)
+    {
+        if(chatView==null){status="Open a project chat to generate a video.";return Task.CompletedTask;}
+        tab="Chat";
+        chatView.OpenVideoForAttachment(a);
         return Task.CompletedTask;
     }
     async Task Output(ProjectFile f){await Refresh();if(preview==null)await View(f);else status=$"{f.Name} is ready in Files.";draftFormat="";draft=null;}
