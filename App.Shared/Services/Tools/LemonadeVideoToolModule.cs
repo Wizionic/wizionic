@@ -3,40 +3,35 @@ using App.Core.Lemonade;
 using App.Core.Storage;
 using App.Core.Tools;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 
 namespace App.Shared.Services.Tools;
 
 /// <summary>
-/// Native <c>lemonade_generate_video</c> tool. Starts a Lemonade video job, polls it,
-/// buffers the clip for the chat player, and auto-saves it to Creations → Videos.
+/// Native <c>lemonade_generate_video</c> tool. Resolves the source image (or text
+/// prompt), then delegates job start/poll/save/delivery to <see cref="ILemonadeVideoGenerator"/>.
 /// </summary>
 public sealed class LemonadeVideoToolModule : IToolModule
 {
     private readonly ILemonadeVideoService _video;
+    private readonly ILemonadeVideoGenerator _generator;
     private readonly IConversationMediaBuffer _media;
     private readonly IToolConversationContext _convoCtx;
     private readonly IToolExecutionTrace _trace;
-    private readonly IServiceProvider _services;
-    private readonly IServiceScopeFactory _scopeFactory;
     private readonly IKeyStore _keyStore;
 
     public LemonadeVideoToolModule(
         ILemonadeVideoService video,
+        ILemonadeVideoGenerator generator,
         IConversationMediaBuffer media,
         IToolConversationContext convoCtx,
         IToolExecutionTrace trace,
-        IServiceProvider services,
-        IServiceScopeFactory scopeFactory,
         IKeyStore keyStore)
     {
         _video = video;
+        _generator = generator;
         _media = media;
         _convoCtx = convoCtx;
         _trace = trace;
-        _services = services;
-        _scopeFactory = scopeFactory;
         _keyStore = keyStore;
     }
 
@@ -149,106 +144,31 @@ public sealed class LemonadeVideoToolModule : IToolModule
         var mode = source is null ? "text-to-video" : "image-to-video";
         _trace.Record($"🎬 lemonade_generate_video(model={_video.GetModelLabel(selectedModel) ?? selectedModel}, {mode}, {duration}s, source={modelSource})");
 
-        var start = await _video.StartAsync(new LemonadeVideoRequest(
-            Prompt: string.IsNullOrWhiteSpace(prompt) ? "Animate the image." : prompt.Trim(),
+        var progress = new Progress<string>(message => _trace.Record("   " + message));
+        var outcome = await _generator.GenerateAsync(new LemonadeVideoGenerationRequest(
+            ConversationId: convoId,
+            Prompt: prompt ?? "",
+            ImageBase64: source?.Base64,
             Model: selectedModel,
             NegativePrompt: negativePrompt,
-            ImageBase64: source?.Base64,
-            Duration: duration,
+            DurationSeconds: duration,
             Fps: fps,
             Width: width,
             Height: height,
             Steps: steps,
             Seed: seed,
-            OutputFormat: outputFormat), ct);
+            OutputFormat: outputFormat,
+            Source: "lemonade_generate_video"), progress, ct);
 
-        if (!start.Success || string.IsNullOrWhiteSpace(start.Id))
+        if (!outcome.Success)
         {
-            var error = start.Error ?? "unknown error";
+            var error = outcome.Error ?? "unknown error";
             _trace.Record("   ❌ " + error);
             return "Video generation failed: " + error;
         }
 
-        _trace.Record($"   🎬 job {start.Id} ({start.Status ?? "queued"})");
-        var progress = new Progress<string>(message => _trace.Record("   " + message));
-        var result = await _video.WaitAsync(start.Id, progress, ct);
-
-        var bytes = result.Bytes;
-        if (!result.Success || bytes is not { Length: > 0 })
-        {
-            var error = result.Error ?? "unknown error";
-            _trace.Record("   ❌ " + error);
-            return "Video generation failed: " + error;
-        }
-
-        var contentType = string.IsNullOrWhiteSpace(result.ContentType) ? "video/webm" : result.ContentType;
-        var extension = string.IsNullOrWhiteSpace(result.Extension) ? "webm" : result.Extension;
-        var fileName = $"lemonade-video-{DateTime.UtcNow:yyyyMMdd-HHmmss}.{extension}";
-        var actualDuration = result.Duration ?? duration;
-
-        string? poster = null;
-        string savedNote;
-        string? galleryAlbumId = null;
-        string? galleryImageId = null;
-        using var scope = App.Shared.Services.AppEnvironment.IsMaui
-            ? _scopeFactory.CreateScope()
-            : null;
-        var provider = scope?.ServiceProvider ?? _services;
-
-        try
-        {
-            var js = provider.GetRequiredService<IJSRuntime>();
-            poster = await js.InvokeAsync<string?>(
-                "galleryVideoPosterFromBase64",
-                Convert.ToBase64String(bytes),
-                contentType,
-                480);
-            if (!string.IsNullOrWhiteSpace(poster))
-                _trace.Record("   🖼️ Video poster captured.");
-        }
-        catch
-        {
-            // Poster frames are optional; keep the icon fallback.
-        }
-
-        try
-        {
-            var store = provider.GetRequiredService<ILemonadeVideoCreationStore>();
-            var saved = await store.SaveAsync(new LemonadeVideoCreationRequest(
-                VideoBytes: bytes,
-                FileName: fileName,
-                ContentType: contentType,
-                Model: result.Model,
-                Prompt: prompt,
-                Duration: actualDuration,
-                ThumbnailBase64: poster), ct);
-
-            if (saved.Success)
-            {
-                galleryAlbumId = saved.AlbumId;
-                galleryImageId = saved.ImageId;
-            }
-
-            savedNote = saved.Success
-                ? "Saved to Creations → Videos."
-                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
-        }
-        catch (Exception ex)
-        {
-            savedNote = "Could not save to Creations: " + ex.Message + ".";
-        }
-
-        var artifactId = _media.AddArtifact(
-            convoId,
-            Convert.ToBase64String(bytes),
-            contentType,
-            fileName,
-            "lemonade_generate_video",
-            galleryAlbumId,
-            galleryImageId);
-
-        _trace.Record($"   ✅ Video ready → artifact_id={artifactId}. {savedNote}");
-        return $"OK: video generated ({actualDuration:0.#}s). artifact_id={artifactId}. {savedNote} " +
+        _trace.Record($"   ✅ Video ready → artifact_id={outcome.ArtifactId}. {outcome.SavedNote}");
+        return $"OK: video generated ({outcome.Duration:0.#}s). artifact_id={outcome.ArtifactId}. {outcome.SavedNote} " +
                "The video is displayed in chat (do not re-output video data).";
     }
 

@@ -1,0 +1,78 @@
+<div class="chat-image-actions" role="group" aria-label="Image actions">
+    @if (ShowMake3D)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@Make3DTitle" aria-label="@Make3DTitle"
+                @onclick="() => OnMake3D.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-box" aria-hidden="true"></i>
+        </button>
+    }
+    @if (ShowEditImage)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@EditImageTitle" aria-label="@EditImageTitle"
+                @onclick="() => OnEditImage.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-magic" aria-hidden="true"></i>
+        </button>
+    }
+    @if (ShowGenerateVideo)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@GenerateVideoTitle" aria-label="@GenerateVideoTitle"
+                disabled="@GenerateVideoDisabled"
+                @onclick="() => OnGenerateVideo.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-camera-video" aria-hidden="true"></i>
+        </button>
+    }
+    @if ((ShowMake3D || ShowEditImage || ShowGenerateVideo)
+         && (ShowDownload || ShowCopy || ShowSaveToCreations))
+    {
+        <span class="chat-image-actions-sep" aria-hidden="true"></span>
+    }
+    @if (ShowDownload)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@DownloadTitle" aria-label="@DownloadTitle"
+                @onclick="() => OnDownload.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-download" aria-hidden="true"></i>
+        </button>
+    }
+    @if (ShowCopy)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@CopyTitle" aria-label="@CopyTitle"
+                @onclick="() => OnCopy.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-clipboard" aria-hidden="true"></i>
+        </button>
+    }
+    @if (ShowSaveToCreations)
+    {
+        <button type="button" class="chat-image-action-btn"
+                title="@SaveToCreationsTitle" aria-label="@SaveToCreationsTitle"
+                @onclick="() => OnSaveToCreations.InvokeAsync()" @onclick:stopPropagation>
+            <i class="bi bi-images" aria-hidden="true"></i>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter] public bool ShowMake3D { get; set; }
+    [Parameter] public bool ShowEditImage { get; set; }
+    [Parameter] public bool ShowGenerateVideo { get; set; }
+    [Parameter] public bool ShowDownload { get; set; }
+    [Parameter] public bool ShowCopy { get; set; }
+    [Parameter] public bool ShowSaveToCreations { get; set; }
+    [Parameter] public bool GenerateVideoDisabled { get; set; }
+    [Parameter] public string Make3DTitle { get; set; } = "Make a 3D model from this image";
+    [Parameter] public string EditImageTitle { get; set; } = "Edit this image or generate a variation with AI";
+    [Parameter] public string GenerateVideoTitle { get; set; } = "Generate a video from this image";
+    [Parameter] public string DownloadTitle { get; set; } = "Download image";
+    [Parameter] public string CopyTitle { get; set; } = "Copy image";
+    [Parameter] public string SaveToCreationsTitle { get; set; } = "Save to Creations";
+    [Parameter] public EventCallback OnMake3D { get; set; }
+    [Parameter] public EventCallback OnEditImage { get; set; }
+    [Parameter] public EventCallback OnGenerateVideo { get; set; }
+    [Parameter] public EventCallback OnDownload { get; set; }
+    [Parameter] public EventCallback OnCopy { get; set; }
+    [Parameter] public EventCallback OnSaveToCreations { get; set; }
+}

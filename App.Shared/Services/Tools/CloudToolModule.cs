@@ -67,8 +67,10 @@ public sealed class CloudToolModule : IToolModule
                     Name = "edit_image",
                     Description =
                         "Edit an existing image with the cloud provider of the selected chat model. " +
-                        "Pass the source as base64 (no data: prefix). " +
-                        "Returns a short generation_id only; use save_to_gallery to persist."
+                        "Use the chat image's generation_id from list_recent_chat_images, or omit both image arguments " +
+                        "to edit the latest uploaded or generated image in this chat. " +
+                        "Only pass image_base64 when raw base64 is explicitly available; never ask the user to paste it. " +
+                        "Returns a short generation_id only (the image is shown automatically); use save_to_gallery to persist."
                 }));
         }
 
@@ -109,20 +111,27 @@ public sealed class CloudToolModule : IToolModule
 
     [Description("Edit an image with a text instruction using the selected cloud provider.")]
     private async Task<string> EditImageAsync(
-        [Description("What to change in the image.")] string prompt,
-        [Description("Source image as raw base64 (no data URL prefix).")] string imageBase64)
+        [Description("What to change about the image.")] string prompt,
+        [Description("Optional generation_id from list_recent_chat_images for the image to edit. Omit to use the latest chat image.")] string? generationId = null,
+        [Description("Optional raw base64 source image (no data URL prefix). Usually omit; the tool resolves the chat image itself.")] string? imageBase64 = null)
     {
         if (!TryCurrentProvider(out var providerId))
             return "Image edit failed: no cloud provider selected.";
 
+        var convoId = _convoCtx.ConversationId ?? "_default";
+        var source = ChatImageResolver.Resolve(_media, convoId, imageBase64, generationId);
+        if (!string.IsNullOrWhiteSpace(source.Error) || string.IsNullOrWhiteSpace(source.Base64))
+        {
+            _trace.Record("   ❌ " + (source.Error ?? "No image source."));
+            return "Image edit failed: " + (source.Error ?? "No image source.");
+        }
+        if (!string.IsNullOrWhiteSpace(source.SourceNote))
+            _trace.Record("   🖼️ edit source: " + source.SourceNote);
+
         byte[] bytes;
         try
         {
-            var b64 = imageBase64.Trim();
-            var comma = b64.IndexOf(',');
-            if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
-                b64 = b64[(comma + 1)..];
-            bytes = Convert.FromBase64String(b64);
+            bytes = Convert.FromBase64String(source.Base64.Trim());
         }
         catch
         {

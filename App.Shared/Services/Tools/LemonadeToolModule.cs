@@ -8,13 +8,13 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Client-side OmniRouter-style tools that call Lemonade modality endpoints.
-/// Available when Lemonade image/TTS models are configured and the selected chat
+/// Available when Lemonade image models are configured and the selected chat
 /// model is not a server-side Omni collection (those run tools on the server).
+/// Speech generation lives in <see cref="SpeechToolModule"/>.
 /// </summary>
 public sealed class LemonadeToolModule : IToolModule
 {
     private readonly ILemonadeImageService _images;
-    private readonly ILemonadeSpeechService _speech;
     private readonly IConversationMediaBuffer _media;
     private readonly IToolConversationContext _convoCtx;
     private readonly IToolExecutionTrace _trace;
@@ -22,14 +22,12 @@ public sealed class LemonadeToolModule : IToolModule
 
     public LemonadeToolModule(
         ILemonadeImageService images,
-        ILemonadeSpeechService speech,
         IConversationMediaBuffer media,
         IToolConversationContext convoCtx,
         IToolExecutionTrace trace,
         IKeyStore keyStore)
     {
         _images = images;
-        _speech = speech;
         _media = media;
         _convoCtx = convoCtx;
         _trace = trace;
@@ -38,7 +36,7 @@ public sealed class LemonadeToolModule : IToolModule
 
     public string ModuleName => "Lemonade";
 
-    public bool IsAvailable => _images.IsGenerateAvailable || _images.IsEditAvailable || _speech.IsTtsAvailable;
+    public bool IsAvailable => _images.IsGenerateAvailable || _images.IsEditAvailable;
 
     public IReadOnlyList<AITool> GetTools()
     {
@@ -66,22 +64,11 @@ public sealed class LemonadeToolModule : IToolModule
                     Name = "lemonade_edit_image",
                     Description =
                         "Edit an existing image with Lemonade using an instruction prompt. " +
-                        "Pass the source image as base64 PNG (no data: prefix). " +
+                        "Use the chat image's generation_id from list_recent_chat_images, or omit both image arguments " +
+                        "to edit the latest uploaded or generated image in this chat. " +
+                        "Only pass image_base64 when raw base64 is explicitly available; never ask the user to paste it. " +
                         "Only works with edit-capable models (e.g. Flux-2-Klein). " +
                         "Returns a short generation_id only (image is shown automatically); use save_to_gallery to persist."
-                }));
-        }
-
-        if (_speech.IsTtsAvailable)
-        {
-            tools.Add(AIFunctionFactory.Create(TextToSpeechAsync,
-                new AIFunctionFactoryOptions
-                {
-                    Name = "lemonade_text_to_speech",
-                    Description =
-                        "Convert text to speech with Lemonade TTS (e.g. Kokoro). " +
-                        "Use when the user asks you to speak, read aloud, or produce audio. " +
-                        "Returns an HTML audio data-URI the client can play."
                 }));
         }
 
@@ -121,18 +108,25 @@ public sealed class LemonadeToolModule : IToolModule
 
     [Description("Edit an image with a text instruction using Lemonade.")]
     private async Task<string> EditImageAsync(
-        [Description("What to change in the image.")] string prompt,
-        [Description("Source image as raw base64 PNG (no data URL prefix).")] string imageBase64,
-        [Description("Optional size like 512x512.")] string? size = null)
+        [Description("What to change about the image.")] string prompt,
+        [Description("Optional generation_id from list_recent_chat_images for the image to edit. Omit to use the latest chat image.")] string? generationId = null,
+        [Description("Optional raw base64 source image (no data URL prefix). Usually omit; the tool resolves the chat image itself.")] string? imageBase64 = null,
+        [Description("Optional output size like 512x512.")] string? size = null)
     {
+        var convoId = _convoCtx.ConversationId ?? "_default";
+        var source = ChatImageResolver.Resolve(_media, convoId, imageBase64, generationId);
+        if (!string.IsNullOrWhiteSpace(source.Error) || string.IsNullOrWhiteSpace(source.Base64))
+        {
+            _trace.Record("   ❌ " + (source.Error ?? "No image source."));
+            return "Image edit failed: " + (source.Error ?? "No image source.");
+        }
+        if (!string.IsNullOrWhiteSpace(source.SourceNote))
+            _trace.Record("   🖼️ edit source: " + source.SourceNote);
+
         byte[] bytes;
         try
         {
-            var b64 = imageBase64.Trim();
-            var comma = b64.IndexOf(',');
-            if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
-                b64 = b64[(comma + 1)..];
-            bytes = Convert.FromBase64String(b64);
+            bytes = Convert.FromBase64String(source.Base64.Trim());
         }
         catch
         {
@@ -160,24 +154,6 @@ public sealed class LemonadeToolModule : IToolModule
             $"OK: image edited. generation_id={genId}. " +
             "The image is displayed to the user (do not re-output image data). " +
             $"If they asked to save it, call save_to_gallery(album_name=…, generation_id={genId}).";
-    }
-
-    [Description("Speak text using Lemonade text-to-speech.")]
-    private async Task<string> TextToSpeechAsync(
-        [Description("The text to speak aloud.")] string text,
-        [Description("Optional voice name (e.g. shimmer, af_sky).")] string? voice = null)
-    {
-        var result = await _speech.SpeakAsync(new LemonadeSpeechRequest(
-            Input: text,
-            Model: _speech.DefaultTtsModel,
-            Voice: voice ?? _speech.DefaultVoice,
-            ResponseFormat: "mp3"));
-
-        if (!result.Success || result.AudioBytes is not { Length: > 0 })
-            return "Text-to-speech failed: " + (result.Error ?? "unknown error");
-
-        var b64 = Convert.ToBase64String(result.AudioBytes);
-        return $"<audio>data:audio/mpeg;base64,{b64}</audio>";
     }
 
     private string BufferImage(string base64, string contentType, string name, string source)

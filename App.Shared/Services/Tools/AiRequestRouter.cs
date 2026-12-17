@@ -21,7 +21,7 @@ public sealed class AiRequestRouter
 
     private static readonly HashSet<string> KnownModules = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Native", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "LemonadeVideo", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent", "Skills"
+        "Native", "Cloud", "Lemonade", "Lemonade3D", "LemonadeAudio", "Speech", "LemonadeVideo", "Gallery", "Calendar", "Notes", "Pdf", "HomeAssistant", "BrowserAgent", "Skills"
     };
 
     private readonly ChatModelCatalogService _catalog;
@@ -227,11 +227,13 @@ public sealed class AiRequestRouter
         if (Has("Cloud"))
             sb.Append("Cloud: generate/edit images with the selected cloud provider (use instead of Lemonade when Cloud is listed). ");
         if (Has("Lemonade"))
-            sb.Append("Lemonade: local draw/generate images, edit images, or speak text. ");
+            sb.Append("Lemonade: local draw/generate images or edit images. ");
         if (Has("Lemonade3D"))
             sb.Append("Lemonade3D: reconstruct a 3D model (GLB) from an image in the chat. Use for 3D, mesh, GLB, or \"make this image 3D\". ");
         if (Has("LemonadeAudio"))
             sb.Append("LemonadeAudio: generate new music or sound effects (WAV). Use for songs, jingles, soundtracks, SFX, or ambience; not for playing existing music on a device. ");
+        if (Has("Speech"))
+            sb.Append("Speech: generate a spoken voiceover or narration clip from text using the selected profile voice (text_to_speech). Use for voiceovers, narration, or text-to-speech; not for songs or sound effects. ");
         if (Has("LemonadeVideo"))
             sb.Append("LemonadeVideo: generate a short video from text or animate an image. Use for video, clip, movie, animation, or \"animate this image\"; not for playing videos. ");
         if (Has("Gallery"))
@@ -292,6 +294,8 @@ public sealed class AiRequestRouter
             sb.AppendLine("Example 3D: {\"modules\":[\"Lemonade3D\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"make this image 3D\"}");
         if (Has("LemonadeAudio"))
             sb.AppendLine("Example audio: {\"modules\":[\"LemonadeAudio\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"generate a song\"}");
+        if (Has("Speech"))
+            sb.AppendLine("Example speech: {\"modules\":[\"Speech\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"generate a voiceover\"}");
         if (Has("LemonadeVideo"))
             sb.AppendLine("Example video: {\"modules\":[\"LemonadeVideo\",\"Gallery\"],\"pure_chat\":false,\"target_module\":null,\"reason\":\"animate this image\"}");
         if (Has("Skills"))

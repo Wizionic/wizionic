@@ -7,6 +7,7 @@
 @using App.Core.Chat
 @using App.Core.Lemonade
 @using App.Core.Cloud
+@using App.Core.Speech
 @using App.Core.Storage
 @using App.Core.Sync
 @using App.Core.Tools
@@ -36,7 +37,9 @@
 @inject IToolExecutionTrace ToolTrace
 @inject ILemonadeImageService LemonadeImages
 @inject ILemonadeSpeechService LemonadeSpeech
+@inject ISpeechSynthesisService SpeechSynthesis
 @inject ILemonade3DService Lemonade3D
+@inject ILemonadeVideoService LemonadeVideo
 @inject ICloudImageService CloudImages
 @inject ICloudSpeechService CloudSpeech
 @inject INoteStore NoteStore
@@ -182,17 +185,16 @@
                                                              @onclick="() => OpenImagePreview(thumbSrc, att.Name, att.DataBase64, att.ContentType)" />
                                                     }
                                                 </div>
-                                                @if ((Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
-                                                     && !string.IsNullOrWhiteSpace(att.DataBase64))
+                                                @if (!string.IsNullOrWhiteSpace(att.DataBase64))
                                                 {
-                                                    <button type="button" class="btn btn-link-style"
-                                                            style="font-size:0.7em; padding:2px 4px; align-self:center;"
-                                                            title="Reconstruct a 3D model from this image"
-                                                            aria-label="Make 3D from this image"
-                                                            @onclick="() => Open3DFromImage(att)"
-                                                            @onclick:stopPropagation>
-                                                        <i class="bi bi-box"></i> 3D
-                                                    </button>
+                                                    <ChatImageActions ShowMake3D="@(((Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0) && !string.IsNullOrWhiteSpace(att.DataBase64)))"
+                                                                      ShowEditImage="@ShowImageEditActions"
+                                                                      ShowGenerateVideo="@ShowImageVideoActions"
+                                                                      GenerateVideoDisabled="@(!CanGenerateVideoFromImage)"
+                                                                      GenerateVideoTitle="@ImageVideoActionTitle"
+                                                                      OnMake3D="() => Open3DFromImage(att)"
+                                                                      OnEditImage="() => OpenImageEditPanelFor(att)"
+                                                                      OnGenerateVideo="() => OpenVideoFromAttachment(att)" />
                                                 }
                                             }
                                             else
@@ -281,27 +283,21 @@
                                                          style="display:block; max-width:100%; height:auto; cursor:pointer;"
                                                          title="@att.Name"
                                                          @onclick="() => OpenImagePreview(botThumb, att.Name, att.DataBase64, att.ContentType)" />
-                                                    <div style="display:flex; gap:4px; padding:4px 6px; border-top:1px solid var(--cf-border); background:var(--cf-bg, #fff); flex-wrap:wrap;">
-                                                        <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
-                                                                title="Download" @onclick="() => DownloadAttachment(att)" @onclick:stopPropagation>
-                                                            <i class="bi bi-download"></i> Download
-                                                        </button>
-                                                        <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
-                                                                title="Copy image" @onclick="() => CopyAttachment(att)" @onclick:stopPropagation>
-                                                            <i class="bi bi-clipboard"></i> Copy
-                                                        </button>
-                                                        <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
-                                                                title="Save to Creations" @onclick="() => OpenSaveToGallery(att)" @onclick:stopPropagation>
-                                                            <i class="bi bi-images"></i> Save to Creations
-                                                        </button>
-                                                        @if (Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)
-                                                        {
-                                                            <button type="button" class="btn btn-link-style" style="font-size:0.75em; padding:2px 6px;"
-                                                                    title="Reconstruct a 3D model from this image with Lemonade"
-                                                                    @onclick="() => Open3DFromImage(att)" @onclick:stopPropagation>
-                                                                <i class="bi bi-box"></i> Make 3D
-                                                            </button>
-                                                        }
+                                                    <div style="padding:2px 6px; border-top:1px solid var(--cf-border); background:var(--cf-bg, #fff);">
+                                                        <ChatImageActions ShowMake3D="@(Lemonade3D.IsAvailable || KeyStore.LemonadeModels.Count > 0)"
+                                                                          ShowEditImage="@ShowImageEditActions"
+                                                                          ShowGenerateVideo="@ShowImageVideoActions"
+                                                                          GenerateVideoDisabled="@(!CanGenerateVideoFromImage)"
+                                                                          GenerateVideoTitle="@ImageVideoActionTitle"
+                                                                          ShowDownload="true"
+                                                                          ShowCopy="true"
+                                                                          ShowSaveToCreations="true"
+                                                                          OnMake3D="() => Open3DFromImage(att)"
+                                                                          OnEditImage="() => OpenImageEditPanelFor(att)"
+                                                                          OnGenerateVideo="() => OpenVideoFromAttachment(att)"
+                                                                          OnDownload="() => DownloadAttachment(att)"
+                                                                          OnCopy="() => CopyAttachment(att)"
+                                                                          OnSaveToCreations="() => OpenSaveToGallery(att)" />
                                                     </div>
                                                 }
                                                 else if (att.ContentType != null &&
@@ -569,33 +565,12 @@
                     </div>
 
                     <div class="input-toolbar">
-                        <!-- Plus menu replaced New Chat (new chat is in sidebar). Opens attach actions. -->
+                        <!-- Plus opens the file picker directly; generation dialogs live in the capabilities hub. -->
                         <div class="attach-btn-wrap">
-                            <button class="action-btn" @onclick:stopPropagation @onclick="ToggleAttachMenu" title="Attach an image, PDF, or text/code file">
+                            <button class="action-btn" @onclick:stopPropagation @onclick="TriggerFileUpload"
+                                    title="Upload an image, PDF, or text/code file" aria-label="Upload a file">
                                 <i class="bi bi-plus-circle"></i>
                             </button>
-
-                            @if (showAttachMenu)
-                            {
-                                <div class="menu-popup" style="position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; min-width: 180px;" @onclick:stopPropagation>
-                                    <div @onclick="async () => { showAttachMenu = false; await TriggerFileUpload(); }">
-                                        <i class="bi bi-upload" style="margin-right:4px;"></i> Upload a file
-                                    </div>
-                                    @if (ShowImageActions)
-                                    {
-                                        <div @onclick="() => { showAttachMenu = false; OpenImageGenPanel(); }">
-                                            <i class="bi bi-palette" style="margin-right:4px;"></i> Generate image
-                                        </div>
-                                    }
-                                    @if (ShowImageEditActions && FindLatestImageAttachment() != null)
-                                    {
-                                        <div @onclick="() => { showAttachMenu = false; OpenImageEditPanel(null); }">
-                                            <i class="bi bi-pencil-square" style="margin-right:4px;"></i> Edit last image
-                                        </div>
-                                    }
-                                </div>
-                                <div class="menu-overlay" @onclick="() => showAttachMenu = false"></div>
-                            }
                         </div>
 
                         <select @key="_modelPickerVersion" @bind="selectedModel" @bind:after="OnSelectedModelChanged" class="model-selector">
@@ -640,34 +615,59 @@
                             </button>
                         }
 
-                        @if (IsImageGenerationModel)
-                        {
-                            <i class="bi bi-palette capability-icon" title="Image generation model. Type a prompt and press send to generate."></i>
+                        @{
+                            var composerHub = ComposerHub;
                         }
-                        else if (CurrentModelInfo?.IsOmniCollection == true)
-                        {
-                            <i class="bi bi-stars capability-icon" title="Lemonade Omni collection: runs its own server-side image and speech tools. Wizionic tools client tools are disabled for this model."></i>
-                        }
-                        else if (CurrentModelSupportsTools)
-                        {
-                            <i class="bi bi-tools capability-icon" title="Tool calling available"></i>
-                        }
-                        @if (!IsImageGenerationModel && CurrentModelSupportsVision)
-                        {
-                            var visionTitle = CurrentModelInfo is { SupportsVision: true }
-                                ? "This model supports vision (images and PDFs)"
-                                : $"This model uses the vision proxy ({CurrentVisionProxyModelName}) to describe images before answering.";
-                            <i class="bi bi-image capability-icon" title="@visionTitle"></i>
-                        }
-                        @* Image / speech toolbar actions only when the selected model (or Lemonade modality) can use them *@
-                        @if (ShowImageActions)
-                        {
-                            <button type="button" class="action-btn" title="Generate image (advanced options)"
+                        <div class="attach-btn-wrap">
+                            <button type="button"
+                                    class="action-btn"
+                                    title="@composerHub.SummaryTitle"
+                                    aria-label="Profile capabilities and creation dialogs"
+                                    aria-haspopup="true"
+                                    aria-expanded="@(showComposerHub ? "true" : "false")"
                                     disabled="@isSending"
-                                    @onclick="OpenImageGenPanel">
-                                <i class="bi bi-palette"></i>
+                                    @onclick:stopPropagation
+                                    @onclick="ToggleComposerHub">
+                                <i class="bi bi-stars"></i>
                             </button>
-                        }
+                            @if (showComposerHub)
+                            {
+                                <div class="menu-popup composer-hub-menu" role="menu"
+                                     aria-label="Profile capabilities and creation dialogs"
+                                     @onclick:stopPropagation>
+                                    <div class="composer-hub-section">Profile supports</div>
+                                    @if (composerHub.Modalities.Count == 0)
+                                    {
+                                        <div class="composer-hub-empty">No extra modalities configured.</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="composer-hub-chips">
+                                            @foreach (var modality in composerHub.Modalities)
+                                            {
+                                                <span class="composer-hub-chip">@modality</span>
+                                            }
+                                        </div>
+                                    }
+                                    <div class="composer-hub-divider"></div>
+                                    <div class="composer-hub-section">Open dialog</div>
+                                    @foreach (var item in composerHub.Actions)
+                                    {
+                                        var action = item;
+                                        <button type="button"
+                                                class="composer-hub-item @(action.Enabled ? "" : "is-disabled")"
+                                                role="menuitem"
+                                                aria-disabled="@(action.Enabled ? "false" : "true")"
+                                                title="@action.Title"
+                                                @onclick="() => OnComposerDialogAction(action)">
+                                            <i class="bi @action.Icon" aria-hidden="true"></i>
+                                            <span>@action.Label</span>
+                                        </button>
+                                    }
+                                </div>
+                                <div class="menu-overlay" @onclick="CloseComposerHub"></div>
+                            }
+                        </div>
 
                         @* Right-aligned speech actions, grouped just before the send button. *@
                         <div class="input-actions-right">
@@ -1085,8 +1085,26 @@
                  && !string.IsNullOrWhiteSpace(imagePreviewBase64))
             {
                 <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);"
+                        title="Make a 3D model from this image"
                         @onclick="Open3DFromPreview">
                     <i class="bi bi-box"></i> Make 3D
+                </button>
+            }
+            @if (!string.IsNullOrWhiteSpace(imagePreviewBase64) && ShowImageEditActions)
+            {
+                <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);"
+                        title="Edit this image or generate a variation with AI"
+                        @onclick="OpenImageEditFromPreview">
+                    <i class="bi bi-magic"></i> Edit image
+                </button>
+            }
+            @if (!string.IsNullOrWhiteSpace(imagePreviewBase64) && ShowImageVideoActions)
+            {
+                <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);"
+                        title="@ImageVideoActionTitle"
+                        disabled="@(!CanGenerateVideoFromImage)"
+                        @onclick="OpenVideoFromPreview">
+                    <i class="bi bi-camera-video"></i> Generate video
                 </button>
             }
             <button type="button" class="btn btn-outline-secondary" style="background:var(--color-bg-surface);" @onclick="() => imagePreviewUrl = null">Close</button>
@@ -1258,6 +1276,13 @@
                   OnCompleted="On3DCompleted"
                   OnAddToChat="On3DAddedToChat" />
 
+<ImageVideoDialog @bind-IsVisible="showVideoDialog"
+                  SourceBase64="@videoSourceBase64"
+                  SourceContentType="@videoSourceContentType"
+                  SourceName="@videoSourceName"
+                  ConversationId="@(activeConvoId ?? "_default")"
+                  OnCompleted="OnVideoCompleted" />
+
 @code {
     string currentUser = "LocalUser";
     string selectedModel = ""; // will be set to a valid model from the current list in OnInitializedAsync
@@ -1299,6 +1324,10 @@
     string? threeDSourceBase64;
     string? threeDSourceContentType;
     string? threeDSourceName;
+    bool showVideoDialog;
+    string? videoSourceBase64;
+    string? videoSourceContentType;
+    string? videoSourceName;
 
     string? imagePreviewUrl;
     string? imagePreviewName;
@@ -1441,6 +1470,83 @@
 
     private bool ShowSpeechActions => !IsImageGenerationModel;
 
+    /// <summary>Video generation is available when any Lemonade video model is installed.</summary>
+    private bool ShowImageVideoActions => !IsImageGenerationModel && LemonadeVideo.IsAvailable;
+
+    private bool CanGenerateVideoFromImage =>
+        LemonadeVideo.IsAvailable
+        && LemonadeVideo.ModelNames.Any(m => LemonadeVideo.SupportsImageToVideo(m));
+
+    private string ImageVideoActionTitle => CanGenerateVideoFromImage
+        ? "Generate a video from this image"
+        : "No image-to-video model is installed. Install one on the Lemonade page and refresh models.";
+
+    /// <summary>Single composer hub state: supported modalities + reusable dialog actions.</summary>
+    private ChatComposerHubState ComposerHub
+    {
+        get
+        {
+            var capabilities = new ChatComposerCapabilities(
+                Tools: CurrentModelSupportsTools && CurrentModelInfo?.IsOmniCollection != true,
+                Vision: !IsImageGenerationModel && CurrentModelSupportsVision,
+                ImageGenerate: IsImageGenerationModel || ShowImageActions,
+                ImageEdit: ShowImageEditActions,
+                Model3D: Lemonade3D.IsAvailable,
+                Video: ShowImageVideoActions,
+                Audio: KeyStore.LemonadeModelSettingsList.Any(m => m.IsAudioGeneration),
+                Tts: IsTtsAvailable,
+                Stt: IsSttAvailable,
+                Omni: CurrentModelInfo?.IsOmniCollection == true);
+            var hasPendingImage = pendingFiles.Any(IsImageAttachment);
+            return ChatComposerHub.Build(
+                capabilities,
+                hasPendingImage,
+                canGenerateImage: IsImageGenerationModel || ShowImageActions,
+                canEditImage: ShowImageEditActions,
+                has3DModel: Lemonade3D.IsAvailable,
+                hasVideoModel: ShowImageVideoActions,
+                hasImageToVideoModel: CanGenerateVideoFromImage);
+        }
+    }
+
+    void ToggleComposerHub()
+    {
+        showComposerHub = !showComposerHub;
+        StateHasChanged();
+    }
+
+    void CloseComposerHub() => showComposerHub = false;
+
+    void OnComposerDialogAction(ChatComposerDialogAction action)
+    {
+        CloseComposerHub();
+        if (!action.Enabled)
+            return;
+
+        var pendingImage = pendingFiles.LastOrDefault(IsImageAttachment);
+        switch (action.Mode)
+        {
+            case ChatComposerHub.ModeEditImage:
+                if (pendingImage is not null)
+                    OpenImageEditPanel(null, pendingImage);
+                break;
+            case ChatComposerHub.ModeGenerateImage:
+                OpenImageGenPanel();
+                break;
+            case ChatComposerHub.ModeImageToVideo:
+                if (pendingImage is not null)
+                    OpenVideoFromAttachment(pendingImage);
+                break;
+            case ChatComposerHub.ModeTextToVideo:
+                OpenVideoFromTextPrompt();
+                break;
+            case ChatComposerHub.ModeImageTo3D:
+                if (pendingImage is not null)
+                    Open3DFromImage(pendingImage);
+                break;
+        }
+    }
+
     private bool UseCloudStt
     {
         get
@@ -1471,35 +1577,7 @@
         }
     }
 
-    private bool UseCloudTts
-    {
-        get
-        {
-            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
-                && CloudSpeech.IsTtsAvailable(slotPid, slotModel))
-                return true;
-            return SelectedModelSupportsTts
-                   && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
-                   && CloudSpeech.IsTtsAvailable(rawPid, rawModel);
-        }
-    }
-
-    private string? CloudTtsProviderId
-    {
-        get
-        {
-            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var slotModel)
-                && CloudSpeech.IsTtsAvailable(slotPid, slotModel))
-                return slotPid;
-            if (SelectedModelSupportsTts
-                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel)
-                && CloudSpeech.IsTtsAvailable(rawPid, rawModel))
-                return rawPid;
-            return null;
-        }
-    }
+    private bool IsTtsAvailable => SpeechSynthesis.ResolveSelection(selectedModel) is not null;
 
     private bool IsSttAvailable
     {
@@ -1523,34 +1601,6 @@
                     return CloudSpeech.IsSttAvailable(rawPid, rawModel);
                 if (ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId))
                     return LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Stt);
-            }
-
-            return false;
-        }
-    }
-
-    private bool IsTtsAvailable
-    {
-        get
-        {
-            var id = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(id, out var pid, out var modelName))
-            {
-                if (CloudSpeech.IsTtsAvailable(pid, modelName))
-                    return true;
-            }
-            else if (ModelProfileId.IsLemonadeCatalog(id))
-            {
-                if (LemonadeCatalogSupports(id, LemonadeModelRole.Tts))
-                    return true;
-            }
-
-            if (SelectedModelSupportsTts)
-            {
-                if (ModelProfileId.TryCloudProvider(EffectiveChatModelId, out var rawPid, out var rawModel))
-                    return CloudSpeech.IsTtsAvailable(rawPid, rawModel);
-                if (ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId))
-                    return LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Tts);
             }
 
             return false;
@@ -1611,23 +1661,6 @@
         }
     }
 
-    /// <summary>Cloud TTS model name for the current profile/raw selection, if any.</summary>
-    private string? EffectiveTtsModelName
-    {
-        get
-        {
-            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.TryCloudProvider(slot, out var slotPid, out var name)
-                && !string.IsNullOrWhiteSpace(name)
-                && CloudSpeech.IsTtsAvailable(slotPid, name))
-                return name;
-            if (SelectedModelSupportsTts
-                && ModelProfileId.TryCloudProvider(EffectiveChatModelId, out _, out var rawName))
-                return rawName;
-            return null;
-        }
-    }
-
     /// <summary>Lemonade STT model for the current profile/raw selection.</summary>
     private string? LemonadeSttModelName
     {
@@ -1644,25 +1677,6 @@
                 && EffectiveChatModelId.Split('/', 2) is { Length: 2 } rawParts)
                 return rawParts[1];
             return LemonadeSpeech.DefaultSttModel;
-        }
-    }
-
-    /// <summary>Lemonade TTS model for the current profile/raw selection.</summary>
-    private string? LemonadeTtsModelName
-    {
-        get
-        {
-            var slot = ModelProfileId.ResolveTtsModelId(KeyStore, selectedModel);
-            if (ModelProfileId.IsLemonadeCatalog(slot)
-                && LemonadeCatalogSupports(slot, LemonadeModelRole.Tts)
-                && slot!.Split('/', 2) is { Length: 2 } slotParts)
-                return slotParts[1];
-            if (SelectedModelSupportsTts
-                && ModelProfileId.IsLemonadeCatalog(EffectiveChatModelId)
-                && LemonadeCatalogSupports(EffectiveChatModelId, LemonadeModelRole.Tts)
-                && EffectiveChatModelId.Split('/', 2) is { Length: 2 } rawParts)
-                return rawParts[1];
-            return LemonadeSpeech.DefaultTtsModel;
         }
     }
 
@@ -1880,7 +1894,7 @@
     string _noteTargetName = "";
 
     private List<Attachment> pendingFiles = new();
-    private bool showAttachMenu = false;
+    private bool showComposerHub;
 
     private string activePopupStyle = "";
 
@@ -2339,6 +2353,7 @@
         if (string.IsNullOrEmpty(selectedModel))
             return;
 
+        showComposerHub = false;
         _autoSelectedModel = null; // explicit choice
         if (ModelProfileId.TryParsePicker(selectedModel, out var profileId))
             await KeyStore.SetActiveModelProfileIdAsync(profileId);
@@ -3212,41 +3227,18 @@
         {
             try { await JS.InvokeVoidAsync("appStopAudio"); } catch { }
 
-            string? audioB64;
-            string contentType;
-            if (UseCloudTts && CloudTtsProviderId != null)
+            var speech = await SpeechSynthesis.SynthesizeAsync(new SpeechSynthesisRequest(
+                Input: text,
+                PickerOrCatalogId: selectedModel,
+                Speed: 1.0,
+                ResponseFormat: "mp3"), ct);
+            if (!speech.Success || speech.AudioBytes is not { Length: > 0 })
             {
-                var result = await CloudSpeech.SpeakAsync(new CloudSpeechRequest(
-                    ProviderId: CloudTtsProviderId,
-                    Input: text,
-                    Model: EffectiveTtsModelName ?? CloudSpeech.DefaultTtsModel(CloudTtsProviderId),
-                    Voice: ModelProfileId.ResolveVoice(KeyStore) ?? CloudSpeech.DefaultVoice(CloudTtsProviderId),
-                    Speed: 1.0,
-                    ResponseFormat: "mp3"), ct);
-                if (!result.Success || result.AudioBytes is not { Length: > 0 })
-                {
-                    ttsStatusMessage = result.Error ?? "Text-to-speech failed.";
-                    return;
-                }
-                audioB64 = result.ToBase64();
-                contentType = result.ContentType ?? "audio/mpeg";
+                ttsStatusMessage = speech.Error ?? "Text-to-speech failed.";
+                return;
             }
-            else
-            {
-                var result = await LemonadeSpeech.SpeakAsync(new LemonadeSpeechRequest(
-                    Input: text,
-                    Model: LemonadeTtsModelName,
-                    Voice: LemonadeSpeech.DefaultVoice,
-                    Speed: 1.0,
-                    ResponseFormat: "mp3"), ct);
-                if (!result.Success || result.AudioBytes is not { Length: > 0 })
-                {
-                    ttsStatusMessage = result.Error ?? "Text-to-speech failed.";
-                    return;
-                }
-                audioB64 = result.ToBase64();
-                contentType = result.ContentType ?? "audio/mpeg";
-            }
+            var audioB64 = Convert.ToBase64String(speech.AudioBytes);
+            var contentType = AudioFileFormats.NormalizeContentType(speech.ContentType, "mp3");
 
             var playFn = waitForEnd ? "appPlayAudioBase64Wait" : "appPlayAudioBase64";
             var play = await JS.InvokeAsync<string>(playFn, audioB64, contentType);
@@ -3430,17 +3422,10 @@
         StateHasChanged();
     }
 
-    void ToggleAttachMenu()
-    {
-        showAttachMenu = !showAttachMenu;
-        StateHasChanged();
-    }
-
     async Task TriggerFileUpload()
     {
-        showAttachMenu = false;
+        showComposerHub = false;
         StateHasChanged();
-        await Task.Delay(30); // allow menu to close in render
         try
         {
             await JS.InvokeVoidAsync("eval", "document.getElementById('file-attach-input').click()");
@@ -3881,6 +3866,7 @@
         }
 
         _slashSuggestions = new();
+        showComposerHub = false;
 
         if (isSending || (string.IsNullOrWhiteSpace(currentMessage) && !pendingFiles.Any()))
             return;
@@ -4958,7 +4944,63 @@
         showImagePanel = true;
     }
 
-    void OpenImageEditPanel(int? messageIndex)
+    void OpenImageEditFromPreview()
+    {
+        if (string.IsNullOrWhiteSpace(imagePreviewBase64))
+            return;
+        var content = string.IsNullOrWhiteSpace(imagePreviewContentType) ? "image/png" : imagePreviewContentType;
+        var att = new Attachment(
+            Name: string.IsNullOrWhiteSpace(imagePreviewName) ? "chat-image.png" : imagePreviewName,
+            ContentType: content,
+            DataBase64: imagePreviewBase64,
+            Size: EstimateBase64Bytes(imagePreviewBase64));
+        imagePreviewUrl = null;
+        OpenImageEditPanel(null, att);
+    }
+
+    void OpenImageEditPanelFor(Attachment att) => OpenImageEditPanel(null, att);
+
+    void OpenVideoFromAttachment(Attachment att)
+    {
+        if (string.IsNullOrWhiteSpace(att.DataBase64))
+            return;
+        videoSourceBase64 = att.DataBase64;
+        videoSourceContentType = string.IsNullOrWhiteSpace(att.ContentType) ? "image/png" : att.ContentType;
+        videoSourceName = att.Name;
+        showVideoDialog = true;
+        StateHasChanged();
+    }
+
+    void OpenVideoFromPreview()
+    {
+        if (string.IsNullOrWhiteSpace(imagePreviewBase64))
+            return;
+        videoSourceBase64 = imagePreviewBase64;
+        videoSourceContentType = string.IsNullOrWhiteSpace(imagePreviewContentType) ? "image/png" : imagePreviewContentType;
+        videoSourceName = imagePreviewName;
+        imagePreviewUrl = null;
+        showVideoDialog = true;
+        StateHasChanged();
+    }
+
+    void OpenVideoFromTextPrompt()
+    {
+        videoSourceBase64 = null;
+        videoSourceContentType = null;
+        videoSourceName = null;
+        showVideoDialog = true;
+        StateHasChanged();
+    }
+
+    async Task OnVideoCompleted(LemonadeVideoGenerationOutcome outcome)
+    {
+        if (!outcome.Success || outcome.Bytes is not { Length: > 0 })
+            return;
+        await AppendGeneratedVideoMessageAsync(outcome);
+        StateHasChanged();
+    }
+
+    void OpenImageEditPanel(int? messageIndex, Attachment? explicitSource = null)
     {
         imagePanelUsesCloud = ModelProfileId.TryCloudProvider(EffectiveEditModelId ?? EffectiveImageModelId, out var editPid, out _);
         imagePanelCloudProviderId = imagePanelUsesCloud ? editPid : null;
@@ -4976,10 +5018,10 @@
             return;
         }
 
-        Attachment? source = null;
-        if (messageIndex is int idx && idx >= 0 && idx < messages.Count)
+        Attachment? source = explicitSource;
+        if (source is null && messageIndex is int idx && idx >= 0 && idx < messages.Count)
             source = messages[idx].Attachments?.LastOrDefault(IsImageAttachment);
-        source ??= FindLatestImageAttachment();
+        source ??= explicitSource ?? FindLatestImageAttachment();
 
         if (source == null)
         {
@@ -5266,6 +5308,60 @@
             Timestamp: now,
             Attachments: new List<Attachment> { att },
             ToolTrace: FormatDirectImageTrace(isEdit, used ?? ""),
+            ItemId: Guid.NewGuid().ToString("N"),
+            ModifiedAt: now));
+
+        RequestScrollToBottom();
+        messages[^1] = await SaveProjectOutputs(messages[^1]);
+        await SaveCurrentConvo();
+    }
+
+    async Task AppendGeneratedVideoMessageAsync(LemonadeVideoGenerationOutcome outcome)
+    {
+        if (outcome.Bytes is not { Length: > 0 })
+            return;
+
+        if (string.IsNullOrEmpty(activeConvoId))
+        {
+            activeConvoId = Guid.NewGuid().ToString("N");
+            await ConversationStore.SetLastConvoIdAsync(activeConvoId);
+        }
+
+        var now = DateTime.UtcNow;
+        var prompt = string.IsNullOrWhiteSpace(outcome.Prompt) ? "Animate this image" : outcome.Prompt.Trim();
+        var fileName = string.IsNullOrWhiteSpace(outcome.FileName)
+            ? $"lemonade-video-{now:yyyyMMdd-HHmmss}.{outcome.Extension ?? "webm"}"
+            : outcome.FileName;
+        var contentType = string.IsNullOrWhiteSpace(outcome.ContentType) ? "video/webm" : outcome.ContentType;
+        var dataBase64 = Convert.ToBase64String(outcome.Bytes);
+
+        messages.Add(new ChatMessage(
+            Role: "user",
+            Content: $"(Generate video) {prompt}",
+            Timestamp: now,
+            User: currentUser,
+            ItemId: Guid.NewGuid().ToString("N"),
+            ModifiedAt: now));
+
+        var label = (outcome.Model ?? "Lemonade").Trim();
+        var att = new Attachment(
+            fileName,
+            contentType,
+            dataBase64,
+            outcome.Bytes.LongLength,
+            outcome.GalleryAlbumId,
+            outcome.GalleryImageId);
+        var caption = $"Generated video from the uploaded image ({outcome.Duration:0.#}s).";
+        if (!string.IsNullOrWhiteSpace(outcome.SavedNote))
+            caption += "\n\n" + outcome.SavedNote;
+
+        messages.Add(new ChatMessage(
+            Role: "assistant",
+            Content: caption,
+            ModelUsed: outcome.Model,
+            Timestamp: now,
+            Attachments: new List<Attachment> { att },
+            ToolTrace: $"[{now:HH:mm:ss.fff}] 🎬 Video generate · Lemonade · {label}",
             ItemId: Guid.NewGuid().ToString("N"),
             ModifiedAt: now));
 

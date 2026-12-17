@@ -1,0 +1,279 @@
+@using App.Core.Lemonade
+@using App.Core.Storage
+@implements IDisposable
+@inject ILemonadeVideoGenerator VideoGenerator
+@inject ILemonadeVideoService Video
+@inject IKeyStore KeyStore
+
+@if (IsVisible)
+{
+    <div class="newnote-overlay" @onclick="Close">
+        <div class="newnote-modal" @onclick:stopPropagation
+             role="dialog" aria-modal="true" aria-labelledby="image-video-title"
+             style="max-width:620px;width:calc(100vw - 2rem);max-height:90vh;overflow:auto;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+                <div style="min-width:0;">
+                    <h4 id="image-video-title" style="margin:0 0 4px 0;font-size:1.1rem;">
+                        <i class="bi bi-camera-video" aria-hidden="true"></i> @(HasSource ? "Generate video from image" : "Generate video")
+                    </h4>
+                    <p style="margin:0;font-size:0.85rem;color:var(--color-text-muted);">
+                        @(HasSource
+                            ? $"Animate {(string.IsNullOrWhiteSpace(SourceName) ? "this image" : SourceName)} with Lemonade."
+                            : "Generate a short video from a text prompt with Lemonade.")
+                        Generation runs as a job and can take minutes.
+                    </p>
+                </div>
+                <button type="button" class="btn btn-link-style" @onclick="Close" title="Close" aria-label="Close" disabled="@_busy">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <div style="display:flex;gap:0.85rem;flex-wrap:wrap;margin-top:0.85rem;align-items:flex-start;">
+                <div style="flex:0 0 auto;">
+                    @if (HasSource)
+                    {
+                        <img src="@SourceDataUrl" alt="Video source"
+                             style="width:150px;height:150px;object-fit:contain;border:1px solid var(--cf-border);border-radius:8px;background:var(--cf-bg-subtle);" />
+                    }
+                </div>
+                <div style="flex:1 1 280px;min-width:240px;display:flex;flex-direction:column;gap:0.5rem;">
+                    <label style="font-size:0.8rem;margin:0;">
+                        Model
+                        <select class="form-control" @bind="_selectedModel" disabled="@_busy" style="margin-top:2px;">
+                            @foreach (var model in _models)
+                            {
+                                <option value="@model">@(Video.GetModelLabel(model) ?? model)</option>
+                            }
+                        </select>
+                    </label>
+
+                    <label style="font-size:0.8rem;margin:0;">
+                        @(HasSource ? "Motion prompt" : "Prompt")
+                        @if (HasSource)
+                        {
+                            <span style="color:var(--color-text-muted);">(optional)</span>
+                        }
+                        <textarea class="form-control" rows="2" @bind="_prompt" disabled="@_busy"
+                                  placeholder="@(HasSource ? "Describe how the image should move…" : "Describe what happens in the video…")"
+                                  style="margin-top:2px;"></textarea>
+                    </label>
+
+                    <label style="font-size:0.8rem;margin:0;max-width:9rem;">
+                        Duration (seconds)
+                        <input type="number" class="form-control" min="1" max="20" @bind="_durationSeconds"
+                               disabled="@_busy" style="margin-top:2px;" />
+                    </label>
+                </div>
+            </div>
+
+            @if (_models.Count == 0)
+            {
+                <div class="cf-info-box" style="margin-top:0.75rem;font-size:0.82rem;">
+                    @if (HasSource)
+                    {
+                        <span>
+                            No image-to-video model is available. In Lemonade, install a model labeled
+                            <strong>image-to-video</strong> (for example an LTX image-to-video model), then refresh models on the
+                            <a href="/lemonade" @onclick:stopPropagation>Lemonade page</a>.
+                        </span>
+                    }
+                    else
+                    {
+                        <span>
+                            No Lemonade video model is available. Install a model labeled <strong>video</strong>
+                            on the <a href="/lemonade" @onclick:stopPropagation>Lemonade page</a>, then refresh models.
+                        </span>
+                    }
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="setup-msg is-err" role="alert" style="margin-top:0.75rem;white-space:pre-wrap;">@_error</div>
+            }
+
+            @if (_busy || !string.IsNullOrEmpty(_progressText))
+            {
+                <div class="setup-progress" role="status" aria-live="polite" style="margin-top:0.75rem;">
+                    <div>@(_busy ? (_progressText ?? "Starting video job…") : _progressText)</div>
+                    @if (_busy)
+                    {
+                        <div class="setup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="margin-top:6px;">
+                            <div class="setup-progress-bar is-indeterminate"></div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:1rem;">
+                @if (_busy)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Cancel job</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="GenerateAsync"
+                            disabled="@(string.IsNullOrWhiteSpace(_selectedModel)
+                                        || _models.Count == 0
+                                        || (HasSource && string.IsNullOrWhiteSpace(SourceBase64))
+                                        || (!HasSource && string.IsNullOrWhiteSpace(_prompt)))">
+                        <i class="bi bi-camera-video"></i> Generate video
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
+    [Parameter] public string? SourceBase64 { get; set; }
+    [Parameter] public string? SourceContentType { get; set; }
+    [Parameter] public string? SourceName { get; set; }
+    [Parameter] public string? ConversationId { get; set; }
+    [Parameter] public EventCallback<LemonadeVideoGenerationOutcome> OnCompleted { get; set; }
+
+    private readonly List<string> _models = new();
+    private string? _selectedModel;
+    private string _prompt = "";
+    private int _durationSeconds = 4;
+    private string? _error;
+    private string? _progressText;
+    private bool _busy;
+    private bool _wasVisible;
+    private CancellationTokenSource? _cts;
+
+    private bool HasSource => !string.IsNullOrWhiteSpace(SourceBase64);
+
+    private string SourceDataUrl =>
+        string.IsNullOrWhiteSpace(SourceBase64)
+            ? ""
+            : $"data:{(string.IsNullOrWhiteSpace(SourceContentType) ? "image/png" : SourceContentType)};base64,{SourceBase64}";
+
+    protected override void OnParametersSet()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _prompt = "";
+            _durationSeconds = 4;
+            _error = null;
+            _progressText = null;
+            _busy = false;
+            LoadModels();
+        }
+        _wasVisible = IsVisible;
+    }
+
+    private void LoadModels()
+    {
+        _models.Clear();
+        _models.AddRange(HasSource
+            ? Video.ModelNames.Where(m => Video.SupportsImageToVideo(m))
+            : Video.ModelNames);
+
+        var pinned = ModelProfileId.ResolveVideoModelId(KeyStore);
+        if (!string.IsNullOrWhiteSpace(pinned) && ModelProfileId.IsLemonadeCatalog(pinned))
+            pinned = pinned.Split('/', 2) is { Length: 2 } parts ? parts[1].Trim() : null;
+
+        _selectedModel = !string.IsNullOrWhiteSpace(pinned)
+                         && _models.Any(m => m.Equals(pinned, StringComparison.OrdinalIgnoreCase))
+            ? _models.First(m => m.Equals(pinned, StringComparison.OrdinalIgnoreCase))
+            : _models.FirstOrDefault();
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_busy)
+            return;
+        if (!HasSource && string.IsNullOrWhiteSpace(_prompt))
+        {
+            _error = "Enter a prompt for the video.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_selectedModel))
+        {
+            _error = HasSource ? "Choose an image-to-video model." : "Choose a video model.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _progressText = "Starting video job…";
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+
+        var duration = Math.Clamp(_durationSeconds, 1, 20);
+        var progress = new Progress<string>(message =>
+        {
+            _progressText = message;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        LemonadeVideoGenerationOutcome outcome;
+        try
+        {
+            outcome = await VideoGenerator.GenerateAsync(new LemonadeVideoGenerationRequest(
+                ConversationId: string.IsNullOrWhiteSpace(ConversationId) ? "_default" : ConversationId,
+                Prompt: _prompt ?? "",
+                ImageBase64: SourceBase64,
+                Model: _selectedModel,
+                DurationSeconds: duration,
+                Source: "chat_image_to_video"), progress, ct);
+        }
+        catch (Exception ex)
+        {
+            outcome = LemonadeVideoGenerationOutcome.Fail(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (!outcome.Success)
+        {
+            var cancelled = outcome.Error?.Contains("cancelled", StringComparison.OrdinalIgnoreCase) == true;
+            _error = cancelled ? null : (outcome.Error ?? "Video generation failed.");
+            _progressText = cancelled ? "Video generation was cancelled." : null;
+            StateHasChanged();
+            return;
+        }
+
+        _progressText = null;
+        _error = null;
+        await OnCompleted.InvokeAsync(outcome);
+        await CloseAsync();
+    }
+
+    private void Cancel()
+    {
+        _progressText = "Cancelling video job…";
+        _cts?.Cancel();
+        StateHasChanged();
+    }
+
+    private Task Close()
+    {
+        if (_busy)
+            return Task.CompletedTask;
+        return CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _cts?.Cancel();
+        _error = null;
+        _progressText = null;
+        _wasVisible = false;
+        await IsVisibleChanged.InvokeAsync(false);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

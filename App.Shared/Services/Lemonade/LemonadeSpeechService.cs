@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using App.Core.Lemonade;
+using App.Core.Speech;
 using App.Core.Storage;
 
 namespace App.Shared.Services.Lemonade;
@@ -137,7 +138,7 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
 
         // Cap extremely long messages to avoid multi-minute waits / server limits.
         var text = request.Input.Trim();
-        const int maxChars = 4000;
+        const int maxChars = SpeechSynthesisLimits.MaxCharacters;
         if (text.Length > maxChars)
             text = text[..maxChars] + "…";
 

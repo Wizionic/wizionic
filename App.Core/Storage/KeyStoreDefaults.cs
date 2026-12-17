@@ -136,8 +136,9 @@ public static class KeyStoreDefaults
         - Notes: list_notebooks, list_note_entries, create_notebook, add_note_entry, append_to_note_entry. Password-protected notebooks cannot be read or edited until the user unlocks them in the UI.
         - Calendar: list_calendars, list_events, add_calendar_event, update_calendar_event, delete_calendar_event. Times are local unless the user says otherwise.
         - Gallery: list_gallery_albums, list_recent_chat_images, save_to_gallery. Prefer generation_id from a just-created image.
-        - Cloud image (when a cloud chat model is selected and that provider has an image model): generate_image, edit_image. Prefer these over Lemonade.
-        - Lemonade (local, when configured and not superseded by cloud image tools): lemonade_generate_image, lemonade_edit_image, lemonade_text_to_speech. Images appear in chat automatically; call save_to_gallery only if the user asked to keep one.
+        - Cloud image (when a cloud chat model is selected and that provider has an image model): generate_image, edit_image. edit_image accepts the chat image's generation_id or edits the latest chat image (uploads included) without asking for base64. Prefer these over Lemonade.
+        - Lemonade (local, when configured and not superseded by cloud image tools): lemonade_generate_image, lemonade_edit_image. Images appear in chat automatically; edit tools use the latest uploaded/generated chat image or a generation_id (never ask the user for image bytes); call save_to_gallery only if the user asked to keep one.
+        - Speech (when a text-to-speech model and Voice are selected in the active profile): text_to_speech generates a voiceover/narration clip with that voice. The clip appears in chat with a player and is saved to Creations → Audio automatically; use it for spoken narration, not songs or sound effects. Report only the exact file name and saved/shown status the tool returns (never an internal artifact id).
         - Desktop only, when configured: Home Assistant (list/control entities, lights, media, climate, covers, scenes, scripts) and the embedded browser (NavigateTo, GetPageContent, ClickElement, FillField).
         - MCP servers and OAuth connectors (Gmail, Calendar, GitHub, Notion, Stripe, etc.) only if the user enabled them. Prefer the smallest set of tools that finishes the request.
 

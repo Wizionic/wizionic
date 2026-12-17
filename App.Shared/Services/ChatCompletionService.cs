@@ -163,6 +163,9 @@ public sealed class ChatCompletionService : IChatCompletionService
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
             if (ContextualRequestRouter.MessageSuggests3DTools(lastUserMessage))
                 AppendSystemInstruction(chatHistory, Build3DSetupPrompt(isOmniCollection));
+            if (ContextualRequestRouter.MessageSuggestsSpeechTools(lastUserMessage)
+                && !ContextualRequestRouter.MessageSuggestsAudioTools(lastUserMessage))
+                AppendSystemInstruction(chatHistory, BuildSpeechSetupPrompt(isOmniCollection));
             if (ContextualRequestRouter.MessageSuggestsAudioTools(lastUserMessage))
                 AppendSystemInstruction(chatHistory, BuildAudioSetupPrompt(isOmniCollection));
             if (ContextualRequestRouter.MessageSuggestsVideoTools(lastUserMessage))
@@ -1327,9 +1330,10 @@ public sealed class ChatCompletionService : IChatCompletionService
             ["Calendar"] = "calendars, events and appointments",
             ["Gallery"] = "albums and saved or generated media",
             ["Pdf"] = "write a PDF and save it to Documents",
-            ["Lemonade"] = "local image generate/edit and text-to-speech",
+            ["Lemonade"] = "local image generate/edit",
             ["Lemonade3D"] = "turn an image into a 3D model (GLB)",
             ["LemonadeAudio"] = "generate music or a sound effect",
+            ["Speech"] = "generate a spoken voiceover or narration clip from text",
             ["LemonadeVideo"] = "generate a short video or animate an image",
             ["Cloud"] = "cloud image generate/edit",
             ["Skills"] = "create and edit skills",
@@ -1469,6 +1473,33 @@ public sealed class ChatCompletionService : IChatCompletionService
         return "The user asked for a 3D model. No Lemonade model labeled 3D is installed on this device. " +
                "Say that a 3D model (for example TRELLIS-3D) must be installed on the Lemonade page and refreshed. " +
                "Do not say Cloud images is turned off, and do not claim to have created a 3D model.";
+    }
+
+    /// <summary>
+    /// Explains voiceover setup instead of letting a text-to-speech request fall
+    /// through to music generation or a claimed inline clip.
+    /// </summary>
+    private string BuildSpeechSetupPrompt(bool isOmniCollection)
+    {
+        if (isOmniCollection)
+        {
+            return "The user asked for a voiceover or narration clip. Lemonade Omni runs server-side tools " +
+                   "and disables Wizionic client tools. Say that text-to-speech generation needs a regular " +
+                   "(non-Omni) chat model.";
+        }
+
+        if (IsModuleActive("Speech"))
+            return "";
+
+        if (!_toolGate.IsToolEnabled(BuiltinToolCatalog.Speech))
+        {
+            return "The user asked for a voiceover or narration clip. Text to speech is turned off in " +
+                   "Tools → Built-in. Say that it can be re-enabled there.";
+        }
+
+        return "The user asked for a voiceover or narration clip. No text-to-speech model is available for " +
+               "the active profile. Pick a Text-to-speech provider and Voice in Model profiles (for example " +
+               "Lemonade/Kokoro or a configured cloud TTS provider), then try again; do not claim to have generated audio.";
     }
 
     /// <summary>

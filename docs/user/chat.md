@@ -44,11 +44,25 @@ If you selected a **cloud chat** model (e.g. Grok 4.6) and asked it to draw some
 
 A **direct** image (palette, or Send with an image model selected) never goes through that tool loop. The collapse then shows a single provenance line, for example `🎨 Image generate · xAI · grok-imagine-image`. The `save_to_gallery` tool after that is a later chat turn.
 
-Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. Uploaded images get a **3D** button beside the thumbnail and in the full-size preview. The GLB opens in an interactive viewer; every generated model is also saved automatically to **Creations → 3D Models**. Creations tiles offer **Make 3D** in their ⋮ menu. You can also ask in chat — “make this image 3D” or “turn it into a 3D model” — and the same **Make it 3D** dialog opens when an image is already in the chat; compound prompts (“…and a video of it”) go to the native `lemonade_generate_3d` tool instead. See [Lemonade](/help/lemonade).
+Images from Lemonade get a **Make 3D** button when a Lemonade model with the **3D** label is installed. The GLB opens in an interactive viewer; every generated model is also saved automatically to **Creations → 3D Models**. Creations tiles offer **Make 3D** in their ⋮ menu. You can also ask in chat — “make this image 3D” or “turn it into a 3D model” — and the same **Make it 3D** dialog opens when an image is already in the chat; compound prompts (“…and a video of it”) go to the native `lemonade_generate_3d` tool instead. See [Lemonade](/help/lemonade).
+
+Uploaded images get three small icon buttons beside the thumbnail (and in the full-size preview), each with a hover tooltip:
+
+- **Cube — Make 3D** opens **Make it 3D** for that image.
+- **Wand — Edit image** opens the image editor with that image as the source, using the active profile’s image-edit model and the same prompt, steps/CFG/size/seed/upscale controls.
+- **Camera — Generate video** opens **Generate video from image** with an optional motion prompt and duration (4 seconds by default, max 20). The clip appears in chat and is saved to **Creations → Videos**.
+
+The icons only use capabilities configured for the active profile; if the installed video model cannot take a start image, the video icon is disabled with an explanatory tooltip. Natural-language requests also work without pasting base64: the Lemonade and cloud image-edit tools use the image’s `generation_id` from `list_recent_chat_images` or the latest uploaded/generated image in the chat. See [Lemonade](/help/lemonade).
+
+In the composer, a single **stars** button replaces the old palette and capability badges. Hovering shows `Profile supports: …`; clicking opens the modality chips for the active profile plus an **Open dialog** list: **Advanced image…**, **Generate video…**, and **Make 3D…**. With a pending image attached, those open the image editor with that image, image-to-video, and the 3D dialog. Without an image, **Advanced image…** opens image generation and **Generate video…** opens text-to-video; **Make 3D…** stays disabled until an image is attached. The **+** button now opens the file picker directly.
+
+Generated image messages use the same three creation icons plus **Download**, **Copy**, and **Save to Creations** as icon-only buttons with hover titles. In the full-size preview, each action is a separate text button: Download, Copy, Save to Creations, Make 3D, Edit image, Generate video, and Close.
+
+Ask for a voiceover or narration — “generate a voiceover that says …” or “use the profile voice to narrate this” — and the model calls `text_to_speech`. It uses the active profile’s **Text-to-speech** provider/model and **Voice**, appears in chat with an inline player and Download button, and is saved automatically to **Creations → Audio**. Changing the profile Voice affects only new clips. See [Lemonade](/help/lemonade).
 
 Ask for music or a sound effect — “make a 30-second synthwave theme”, “sound effect of glass shattering” — and the model calls the native Lemonade audio tools. The clip appears with an inline player and is saved automatically to **Creations → Audio**. See [Lemonade](/help/lemonade).
 
-Ask for a video — “make a 5-second video of a cat walking” or “animate this image” — and the model calls the native Lemonade video tool. The clip appears with an inline player and is saved automatically to **Creations → Videos**. See [Lemonade](/help/lemonade).
+Ask for a video — “make a 5-second video of a cat walking” or “animate this image” — and the model calls the native Lemonade video tool. Or use the video icon on an uploaded image in Chat to open **Generate video from image** directly (optional motion prompt, duration 4s default/max 20). The clip appears with an inline player and is saved automatically to **Creations → Videos**. See [Lemonade](/help/lemonade).
 
 ## PDF documents
 

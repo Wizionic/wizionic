@@ -27,6 +27,7 @@
 @using App.Core.Chat
 @using App.Core.Cloud
 @using App.Core.Lemonade
+@using App.Core.Speech
 @using App.Core.Tools
 @using App.Shared.Services
 @using App.Shared.Services.Tools
@@ -584,7 +585,7 @@
             </div>
             <div>
                 <label>Text-to-speech</label>
-                <select class="form-select form-select-sm" @bind="profileTtsDraft">
+                <select class="form-select form-select-sm" @bind="profileTtsDraft" @bind:after="OnProfileTtsChanged">
                     <option value="">— none —</option>
                     @if (ShowMissingDraft(profileTtsOptions, profileTtsDraft))
                     {
@@ -612,7 +613,36 @@
             </div>
             <div>
                 <label>Voice</label>
-                <input class="form-control form-control-sm" @bind="profileVoiceDraft" placeholder="eve" />
+                @if (profileVoiceOptions.Count > 0)
+                {
+                    <select class="form-select form-select-sm"
+                            aria-label="Profile voice"
+                            value="@profileVoiceSelect"
+                            @onchange="OnProfileVoiceSelected">
+                        <option value="" selected="@(profileVoiceSelect.Length == 0)">Default — @(string.IsNullOrWhiteSpace(profileVoiceDefault) ? "provider default" : profileVoiceDefault)</option>
+                        @foreach (var group in profileVoiceOptions.GroupBy(v => v.Group))
+                        {
+                            <optgroup label="@group.Key">
+                                @foreach (var voice in group)
+                                {
+                                    <option value="@voice.Id" selected="@(string.Equals(profileVoiceSelect, voice.Id, StringComparison.OrdinalIgnoreCase))">@voice.Label</option>
+                                }
+                            </optgroup>
+                        }
+                        <option value="@CustomProfileVoiceValue" selected="@(profileVoiceSelect == CustomProfileVoiceValue)">Custom voice…</option>
+                    </select>
+                }
+                @if (profileVoiceOptions.Count == 0 || profileVoiceCustom)
+                {
+                    <input class="form-control form-control-sm"
+                           style="@(profileVoiceOptions.Count > 0 ? "margin-top:0.35rem;" : null)"
+                           @bind="profileVoiceDraft"
+                           placeholder="@(profileVoiceOptions.Count == 0 && !string.IsNullOrWhiteSpace(profileVoiceDefault) ? $"Default — {profileVoiceDefault}" : "e.g. coral, af_sky, or a voice/style instruction")" />
+                }
+                @if (!string.IsNullOrWhiteSpace(profileVoiceHint))
+                {
+                    <div class="ollama-field-hint">@profileVoiceHint</div>
+                }
             </div>
         </div>
         @if (!string.IsNullOrEmpty(profileSaveMessage))
@@ -1273,6 +1303,12 @@
     private string profileTtsDraft = "";
     private string profileSttDraft = "";
     private string profileVoiceDraft = "";
+    private const string CustomProfileVoiceValue = "__custom__";
+    private List<SpeechVoiceOption> profileVoiceOptions = new();
+    private string profileVoiceSelect = "";
+    private string profileVoiceDefault = "";
+    private string? profileVoiceHint;
+    private bool profileVoiceCustom;
     private string profileVisionDraft = "";
     private string notesSttDraft = "";
     private List<(string Id, string Label)> profileChatOptions = new();
@@ -1648,6 +1684,121 @@
         !string.IsNullOrWhiteSpace(draft)
         && !options.Any(o => string.Equals(o.Id, draft, StringComparison.OrdinalIgnoreCase));
 
+    private void OnProfileTtsChanged() => RefreshProfileVoiceOptions();
+
+    private void RefreshProfileVoiceOptions()
+    {
+        var catalog = BuildProfileVoiceCatalog(profileTtsDraft);
+        profileVoiceOptions = catalog.Voices.ToList();
+        profileVoiceDefault = catalog.DefaultVoice ?? "";
+        profileVoiceHint = catalog.Hint;
+
+        if (profileVoiceOptions.Count == 0)
+        {
+            profileVoiceCustom = false;
+            profileVoiceSelect = "";
+            return;
+        }
+
+        var draft = (profileVoiceDraft ?? "").Trim();
+        var match = profileVoiceOptions.FirstOrDefault(v =>
+            v.Id.Equals(draft, StringComparison.OrdinalIgnoreCase));
+
+        if (draft.Length > 0 && match is null)
+        {
+            // Keep a voice that is not in the current list (custom ID or provider change).
+            profileVoiceCustom = true;
+            profileVoiceSelect = CustomProfileVoiceValue;
+            return;
+        }
+
+        profileVoiceCustom = false;
+        if (match is not null)
+            profileVoiceDraft = match.Id;
+        profileVoiceSelect = draft.Length == 0 ? "" : (match?.Id ?? draft);
+    }
+
+    private SpeechVoiceCatalogResult BuildProfileVoiceCatalog(string? slot)
+    {
+        if (string.IsNullOrWhiteSpace(slot))
+        {
+            return new SpeechVoiceCatalogResult(
+                Array.Empty<SpeechVoiceOption>(),
+                null,
+                UsesFixedList: false,
+                "Choose a Text-to-speech model to see its voice list. Voice is also used when the profile falls back to the chat model's TTS role.");
+        }
+
+        if (ModelProfileId.IsLemonadeCatalog(slot))
+        {
+            var modelName = slot.Split('/', 2) is { Length: 2 } parts ? parts[1] : null;
+            return SpeechVoiceCatalog.ForLemonade(modelName, KeyStore.LemonadeDefaultVoice);
+        }
+
+        if (ModelProfileId.TryCloudProvider(slot, out var providerId, out var cloudModelName))
+        {
+            var provider = KeyStore.GetCloudProvider(providerId);
+            if (provider is null)
+            {
+                return new SpeechVoiceCatalogResult(
+                    Array.Empty<SpeechVoiceOption>(),
+                    null,
+                    UsesFixedList: false,
+                    "Cloud provider not found. Add it under Cloud providers, then refresh models.");
+            }
+
+            string? ttsModel = cloudModelName;
+            if (string.IsNullOrWhiteSpace(ttsModel))
+            {
+                var ttsNames = provider.Models
+                    .Where(m => m.IsTts)
+                    .Select(m => m.Name)
+                    .ToList();
+                ttsModel = !string.IsNullOrWhiteSpace(provider.DefaultTtsModel)
+                           && ttsNames.Any(n => n.Equals(provider.DefaultTtsModel, StringComparison.OrdinalIgnoreCase))
+                    ? provider.DefaultTtsModel
+                    : ttsNames.FirstOrDefault();
+
+                // Provider-level OpenAI-compatible speech slots without an explicit model
+                // use the OpenAI speech defaults; show the built-in voice list.
+                if (string.IsNullOrWhiteSpace(ttsModel) && provider.HasOpenAiAudio && !provider.HasXaiTts)
+                    ttsModel = "gpt-4o-mini-tts";
+            }
+
+            var providerDefaultVoice = !string.IsNullOrWhiteSpace(provider.DefaultVoice)
+                ? provider.DefaultVoice
+                : provider.Voices.FirstOrDefault()?.VoiceId;
+            var discovered = provider.Voices.Select(v => (v.VoiceId, v.Name));
+            return SpeechVoiceCatalog.ForCloud(ttsModel, providerDefaultVoice, discovered);
+        }
+
+        return new SpeechVoiceCatalogResult(
+            Array.Empty<SpeechVoiceOption>(),
+            null,
+            UsesFixedList: false,
+            "No voice list is available for this TTS selection. Enter the voice ID or instruction your provider accepts.");
+    }
+
+    private void OnProfileVoiceSelected(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "";
+        if (value == CustomProfileVoiceValue)
+        {
+            var draft = (profileVoiceDraft ?? "").Trim();
+            var wasListed = profileVoiceOptions.Any(v =>
+                v.Id.Equals(draft, StringComparison.OrdinalIgnoreCase));
+            if (wasListed)
+                profileVoiceDraft = "";
+            profileVoiceCustom = true;
+            profileVoiceSelect = CustomProfileVoiceValue;
+            return;
+        }
+
+        profileVoiceCustom = false;
+        profileVoiceDraft = value;
+        profileVoiceSelect = value;
+    }
+
     private void LoadProfileDraft()
     {
         var p = string.IsNullOrWhiteSpace(profileEditId) ? null : KeyStore.GetModelProfile(profileEditId);
@@ -1666,6 +1817,7 @@
         profileTtsDraft = p?.TtsModelId ?? "";
         profileSttDraft = p?.SttModelId ?? "";
         profileVoiceDraft = p?.Voice ?? "";
+        RefreshProfileVoiceOptions();
         profileVisionDraft = p?.VisionProxyModelId ?? "";
         profileSaveMessage = null;
     }
@@ -1685,6 +1837,7 @@
         profileTtsDraft = "";
         profileSttDraft = "";
         profileVoiceDraft = "";
+        RefreshProfileVoiceOptions();
         profileVisionDraft = "";
         profileSaveMessage = null;
     }
