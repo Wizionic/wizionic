@@ -52,7 +52,8 @@ public interface IConversationMediaBuffer
         string? name = null,
         string? source = null,
         string? galleryAlbumId = null,
-        string? galleryImageId = null);
+        string? galleryImageId = null,
+        string? thumbnailBase64 = null);
 
     bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact);
 
@@ -104,7 +105,8 @@ public sealed record BufferedArtifact(
     string? Source,
     DateTime CreatedUtc,
     string? GalleryAlbumId = null,
-    string? GalleryImageId = null);
+    string? GalleryImageId = null,
+    string? ThumbnailBase64 = null);
 
 public sealed record BufferedArtifactSummary(
     string ArtifactId,

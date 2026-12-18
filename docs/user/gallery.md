@@ -10,7 +10,8 @@ Creations is the media library (still at `/gallery`). Albums and media live on t
 ## Basics
 
 - Create albums and save images, 3D models, audio, and video from chat (for example after Lemonade generates one).
-- **3D Models**, **Audio**, and **Videos** albums are created automatically by the Lemonade 3D, audio, and video tools. 3D tiles open the orbit viewer; audio and video tiles open an inline player.
+- **3D Models**, **Audio**, and **Videos** are hybrid views: media generated in chat appears there from that chat’s attachments while the chat exists, so deleting the chat removes unsaved items automatically. Standalone Creations video/3D dialog results and legacy saved copies stay as durable items alongside them. A video tile gets a poster preview (missing posters are extracted lazily and remembered).
+- In **3D Models**, **Audio**, or **Videos**, use a tile’s ⋮ menu → **Save to album** to materialize a durable encrypted copy in a regular album (it survives chat deletion), or **Delete from chat** to remove the item from its chat message. 3D tiles open the orbit viewer; audio and video tiles open an inline player.
 - You can protect an album with your account password the same way as a notebook.
 - Drag albums in the left list to reorder them. **My Media** stays pinned first, and the order is saved on this device.
 - Sync copies albums you choose to other signed-in devices.

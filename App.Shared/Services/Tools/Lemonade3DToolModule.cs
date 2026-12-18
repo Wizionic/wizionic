@@ -10,7 +10,8 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Native <c>lemonade_generate_3d</c> tool: reconstructs a GLB from the latest chat image.
-/// Results are buffered for the chat attachment and auto-saved to Creations → 3D Models.
+/// Results are buffered for the chat attachment and appear under Creations → 3D Models
+/// as a virtual chat item until that conversation is deleted.
 /// </summary>
 public sealed class Lemonade3DToolModule : IToolModule
 {
@@ -63,7 +64,7 @@ public sealed class Lemonade3DToolModule : IToolModule
                         "Use when the user asks to make an image 3D, create a mesh/model, or reconstruct an object. " +
                         "Uses the latest image in this conversation unless generation_id is given. " +
                         "Defaults match the Make it 3D dialog (TRELLIS resolution 512, model-default background/UV, random seed). " +
-                        "The model is shown in chat and saved to Creations → 3D Models. " +
+                        "The model is shown in chat and listed under Creations → 3D Models while this chat exists. " +
                         "Returns short ids only (never re-output model data)."
                 })
         ];
@@ -208,48 +209,16 @@ public sealed class Lemonade3DToolModule : IToolModule
             ? "model/gltf-binary"
             : result.ContentType;
 
-        string savedNote;
-        string? galleryAlbumId = null;
-        string? galleryImageId = null;
-        try
-        {
-            // WASM uses the app scope so the Gallery sync bridge is the live instance.
-            // MAUI's tool module is a singleton, so resolve the scoped gallery store in its own scope.
-            using var scope = App.Shared.Services.AppEnvironment.IsMaui
-                ? _scopeFactory.CreateScope()
-                : null;
-            var provider = scope?.ServiceProvider ?? _services;
-            var store = provider.GetRequiredService<ILemonade3DCreationStore>();
-            var saved = await store.SaveAsync(new Lemonade3DCreationRequest(
-                GlbBytes: result.Bytes,
-                FileName: fileName,
-                SourceImageBase64: source.Base64,
-                SourceContentType: source.ContentType,
-                Model: result.Model), ct);
-
-            if (saved.Success)
-            {
-                galleryAlbumId = saved.AlbumId;
-                galleryImageId = saved.ImageId;
-            }
-
-            savedNote = saved.Success
-                ? "Saved to Creations → 3D Models."
-                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
-        }
-        catch (Exception ex)
-        {
-            savedNote = "Could not save to Creations: " + ex.Message + ".";
-        }
-
+        const string savedNote = "Available in this chat and under Creations → 3D Models until this chat is deleted.";
         var artifactId = _media.AddArtifact(
             convoId,
             Convert.ToBase64String(result.Bytes),
             contentType,
             fileName,
             "lemonade_generate_3d",
-            galleryAlbumId,
-            galleryImageId);
+            null,
+            null,
+            source.Base64);
 
         _trace.Record($"   ✅ 3D model ready → artifact_id={artifactId}. {savedNote}");
         return $"OK: 3D model generated. artifact_id={artifactId}. {savedNote} " +

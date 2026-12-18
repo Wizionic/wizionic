@@ -133,6 +133,7 @@
     [Parameter] public string? SourceContentType { get; set; }
     [Parameter] public string? SourceName { get; set; }
     [Parameter] public string? ConversationId { get; set; }
+    [Parameter] public bool PersistToCreations { get; set; }
     [Parameter] public EventCallback<LemonadeVideoGenerationOutcome> OnCompleted { get; set; }
 
     private readonly List<string> _models = new();
@@ -222,7 +223,8 @@
                 ImageBase64: SourceBase64,
                 Model: _selectedModel,
                 DurationSeconds: duration,
-                Source: "chat_image_to_video"), progress, ct);
+                Source: PersistToCreations ? "gallery_make_video" : "chat_image_to_video",
+                PersistToCreations: PersistToCreations), progress, ct);
         }
         catch (Exception ex)
         {

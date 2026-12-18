@@ -114,7 +114,8 @@ public class ChatImageResolverTests
             Array.Empty<BufferedDocumentSummary>();
 
         public string AddArtifact(string conversationId, string base64, string contentType, string? name = null,
-            string? source = null, string? galleryAlbumId = null, string? galleryImageId = null) => "art_1";
+            string? source = null, string? galleryAlbumId = null, string? galleryImageId = null,
+            string? thumbnailBase64 = null) => "art_1";
 
         public bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact)
         {

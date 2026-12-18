@@ -2792,7 +2792,8 @@ public sealed class ChatCompletionService : IChatCompletionService
                 DataBase64: artifact.Base64,
                 Size: (long)(artifact.Base64.Length * 0.75),
                 GalleryAlbumId: artifact.GalleryAlbumId,
-                GalleryImageId: artifact.GalleryImageId));
+                GalleryImageId: artifact.GalleryImageId,
+                ThumbnailBase64: artifact.ThumbnailBase64));
         }
         return list;
     }

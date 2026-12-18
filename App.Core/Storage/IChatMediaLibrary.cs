@@ -23,4 +23,27 @@ public interface IChatMediaLibrary
 
     /// <summary>Count of chat images (for album list date/activity; optional).</summary>
     Task<int> CountImagesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Virtual grid rows for generated video/audio/3D chat attachments. Items have no
+    /// DataBase64; load bytes with <see cref="LoadVirtualMediaAsync"/>.
+    /// </summary>
+    Task<List<GalleryImage>> LoadVirtualMediaThumbsAsync(string kind, CancellationToken ct = default);
+
+    /// <summary>Full virtual media item (video/audio/3D) from a virtual id.</summary>
+    Task<GalleryImage?> LoadVirtualMediaAsync(string imageId, CancellationToken ct = default);
+
+    /// <summary>Remove a virtual item's attachment from its source chat message.</summary>
+    Task DeleteVirtualMediaAsync(string imageId, CancellationToken ct = default);
+
+    /// <summary>Persist a poster/thumbnail on the source chat attachment (legacy backfill).</summary>
+    Task SetVirtualMediaThumbnailAsync(string imageId, string thumbnailBase64, CancellationToken ct = default);
+
+    /// <summary>
+    /// Legacy media items were auto-saved physically with GalleryAlbumId/GalleryImageId on
+    /// their chat attachment. Copy physical thumbnails onto those attachments and return
+    /// the physical (albumId, imageId) pairs that can now be removed from the auto album.
+    /// </summary>
+    Task<IReadOnlyList<(string AlbumId, string ImageId)>> PrepareLegacyVirtualMediaAsync(
+        string kind, string albumId, CancellationToken ct = default);
 }

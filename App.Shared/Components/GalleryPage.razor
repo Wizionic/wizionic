@@ -154,7 +154,8 @@
                                  && !string.IsNullOrEmpty(lightboxBlobUrl))
                         {
                             <div class="gallery-lightbox-video">
-                                <video controls playsinline preload="metadata" src="@lightboxBlobUrl"></video>
+                                <video controls playsinline preload="metadata" src="@lightboxBlobUrl"
+                                       poster="@current?.ThumbnailUrl"></video>
                                 <div class="gallery-lightbox-audio-name">@current?.Name</div>
                             </div>
                         }
@@ -235,6 +236,13 @@
                                                 <span class="gallery-tile-play" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
                                             </div>
                                         }
+                                        else if (_virtualPosterUrls.TryGetValue(captured.Id, out var virtualPoster))
+                                        {
+                                            <div class="gallery-tile-video-poster">
+                                                <img src="@virtualPoster" alt="@captured.Name" loading="lazy" />
+                                                <span class="gallery-tile-play" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
+                                            </div>
+                                        }
                                         else if (_videoTileUrls.TryGetValue(captured.Id, out var videoTileUrl))
                                         {
                                             <div class="gallery-tile-video-poster">
@@ -258,6 +266,15 @@
                                             <span>@captured.Name</span>
                                         </div>
                                         <span class="gallery-tile-badge" title="Audio clip">Audio</span>
+                                    }
+                                    else if (IsModelAsset(captured)
+                                             && string.IsNullOrWhiteSpace(captured.ThumbnailUrl))
+                                    {
+                                        <div class="gallery-tile-video" title="@captured.Name">
+                                            <i class="bi bi-box" aria-hidden="true"></i>
+                                            <span>@captured.Name</span>
+                                        </div>
+                                        <span class="gallery-tile-badge" title="3D model">3D</span>
                                     }
                                     else
                                     {
@@ -376,6 +393,7 @@
     @if (openTileMenuId != null)
     {
         var tileIsNonImage = IsModelAsset(openTileMenuId) || IsAudioAsset(openTileMenuId) || IsVideoAsset(openTileMenuId);
+        var tileIsVirtual = ChatVirtualMedia.IsId(openTileMenuId);
         <div class="menu-popup" style="@tilePopupStyle" @onclick:stopPropagation>
             @if (!tileIsNonImage)
             {
@@ -406,11 +424,11 @@
             </div>
             <div @onclick="() => OpenMoveImageDialog(openTileMenuId)">
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-arrow-right-square"></i></button>
-                Move to album
+                @(tileIsVirtual ? "Save to album" : "Move to album")
             </div>
             <div @onclick="() => PromptDeleteImage(openTileMenuId)">
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-trash3-fill"></i></button>
-                @(IsMyMediaActive ? "Delete from chat" : "Delete")
+                @(IsMyMediaActive || tileIsVirtual ? "Delete from chat" : "Delete")
             </div>
         </div>
         <div class="menu-overlay" @onclick="CloseTileMenu"></div>
@@ -420,10 +438,12 @@
     {
         <div class="newnote-overlay" @onclick="CloseMoveDialog">
             <div class="newnote-modal move-notebook-modal" @onclick:stopPropagation>
-                <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Move to album</h4>
+                <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">@(moveDialogIsSave ? "Save to album" : "Move to album")</h4>
                 @if (moveTargetAlbums.Count == 0)
                 {
-                    <p style="font-size:0.85rem;color:var(--cf-text-muted);margin:12px 0 0 0;">No other albums available.</p>
+                    <p style="font-size:0.85rem;color:var(--cf-text-muted);margin:12px 0 0 0;">
+                        @(moveDialogIsSave ? "Create a regular album in Creations first, then save this item there." : "No other albums available.")
+                    </p>
                 }
                 else
                 {
@@ -435,6 +455,16 @@
                             <span>@t.Title</span>
                         </div>
                     }
+                }
+                @if (moveDialogIsSave)
+                {
+                    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;">
+                        <input class="newnote-input" style="flex:1;" aria-label="New album name"
+                               placeholder="New album name" @bind="moveNewAlbumTitle" @bind:event="oninput" />
+                        <button type="button" class="newnote-btn newnote-btn-primary"
+                                disabled="@string.IsNullOrWhiteSpace(moveNewAlbumTitle)"
+                                @onclick="CreateAlbumAndSaveVirtualAsync">Create &amp; save</button>
+                    </div>
                 }
                 <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
                     <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="CloseMoveDialog">Cancel</button>
@@ -584,6 +614,7 @@
                   SourceBase64="@videoSourceBase64"
                   SourceContentType="@videoSourceContentType"
                   SourceName="@videoSourceName"
+                  PersistToCreations="true"
                   OnCompleted="OnGalleryVideoCompleted" />
 
 @code {
@@ -633,6 +664,7 @@
     private bool lightboxLoading;
     private ElementReference lightboxRoot;
     private readonly Dictionary<string, string> _videoTileUrls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _virtualPosterUrls = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _videoTileLoading = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _videoTileFailed = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
@@ -652,6 +684,8 @@
     private string? pendingDeleteImageId;
 
     private bool showMoveDialog;
+    private bool moveDialogIsSave;
+    private string moveNewAlbumTitle = "";
     private string? moveImageId;
     private List<LocalAlbum> moveTargetAlbums = new();
 
@@ -745,10 +779,7 @@
             }
             if (!string.IsNullOrEmpty(activeAlbumId) && !IsActiveAlbumLocked)
             {
-                if (GalleryConstants.IsMyMediaAlbum(activeAlbumId))
-                    currentImages = await ChatMedia.LoadThumbsAsync();
-                else
-                    currentImages = await GalleryStore.LoadAlbumThumbsAsync(activeAlbumId);
+                currentImages = await LoadAlbumImagesAsync(activeAlbumId, migrateLegacyAutoAlbum: true);
                 InvalidateLiveImages();
             }
         }
@@ -854,46 +885,128 @@
             return;
         }
 
-        if (GalleryConstants.IsMyMediaAlbum(id))
-        {
-            // Virtual album: thumbs from chat attachments (pointers).
-            currentImages = await ChatMedia.LoadThumbsAsync();
-        }
-        else
-        {
-            // Thumbs only — never bind full multi-MB DataBase64 into the tile grid (freezes WASM).
-            currentImages = await GalleryStore.LoadAlbumThumbsAsync(id);
-        }
+        var autoKind = AutoMediaKindForAlbum(id);
+        currentImages = await LoadAlbumImagesAsync(id, migrateLegacyAutoAlbum: autoKind is not null);
         InvalidateLiveImages();
         StateHasChanged();
     }
 
-    /// <summary>Ensure reserved My Media meta exists (for password protection) and is listed.</summary>
+    /// <summary>
+    /// Physical album thumbs, with My Media image attachments and the dedicated
+    /// Videos/Audio/3D Models views also including virtual chat-generated media.
+    /// </summary>
+    private async Task<List<GalleryImage>> LoadAlbumImagesAsync(string id, bool migrateLegacyAutoAlbum = false)
+    {
+        if (GalleryConstants.IsMyMediaAlbum(id))
+            return await ChatMedia.LoadThumbsAsync();
+
+        var autoKind = AutoMediaKindForAlbum(id);
+        if (autoKind is not null)
+        {
+            if (migrateLegacyAutoAlbum)
+                await RemoveLegacyAutoMediaCopiesAsync(id, autoKind);
+            var physical = await GalleryStore.LoadAlbumThumbsAsync(id);
+            var virtualItems = await ChatMedia.LoadVirtualMediaThumbsAsync(autoKind);
+            return physical
+                .Where(i => i.DeletedAt is null)
+                .Concat(virtualItems)
+                .OrderByDescending(i => i.Timestamp ?? DateTime.MinValue)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        // Thumbs only — never bind full multi-MB DataBase64 into the tile grid (freezes WASM).
+        return await GalleryStore.LoadAlbumThumbsAsync(id);
+    }
+
+    /// <summary>Ensure reserved My Media + auto-generated media views exist and are listed.</summary>
     private async Task<List<LocalAlbum>> EnsureMyMediaAndLoadIndexAsync()
     {
         var list = await GalleryStore.LoadIndexAsync();
-        if (!list.Any(a => GalleryConstants.IsMyMediaAlbum(a.Id)))
+        var createdAny = false;
+        async Task EnsureAlbum(string id, string title)
         {
+            if (list.Any(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)))
+                return;
             try
             {
-                await GalleryStore.CreateAlbumAsync(
-                    GalleryConstants.MyMediaAlbumId,
-                    GalleryConstants.MyMediaAlbumTitle);
+                await GalleryStore.CreateAlbumAsync(id, title);
+                createdAny = true;
             }
             catch { /* may already exist race */ }
-            list = await GalleryStore.LoadIndexAsync();
         }
+
+        await EnsureAlbum(GalleryConstants.MyMediaAlbumId, GalleryConstants.MyMediaAlbumTitle);
+        await EnsureAlbum(LemonadeVideoCreationDefaults.AlbumId, LemonadeVideoCreationDefaults.AlbumTitle);
+        await EnsureAlbum(GeneratedAudioDefaults.AlbumId, GeneratedAudioDefaults.AlbumTitle);
+        await EnsureAlbum(Lemonade3DCreationDefaults.AlbumId, Lemonade3DCreationDefaults.AlbumTitle);
+        if (createdAny)
+            list = await GalleryStore.LoadIndexAsync();
 
         // Always show canonical title; pin sort visually even if meta is stale.
         return list
-            .Select(a => GalleryConstants.IsMyMediaAlbum(a.Id)
-                ? a with { Title = GalleryConstants.MyMediaAlbumTitle, SortOrder = -1 }
-                : a)
+            .Select(a =>
+            {
+                if (GalleryConstants.IsMyMediaAlbum(a.Id))
+                    return a with { Title = GalleryConstants.MyMediaAlbumTitle, SortOrder = -1 };
+                return a.Id switch
+                {
+                    LemonadeVideoCreationDefaults.AlbumId => a with { Title = LemonadeVideoCreationDefaults.AlbumTitle },
+                    GeneratedAudioDefaults.AlbumId => a with { Title = GeneratedAudioDefaults.AlbumTitle },
+                    Lemonade3DCreationDefaults.AlbumId => a with { Title = Lemonade3DCreationDefaults.AlbumTitle },
+                    _ => a
+                };
+            })
             .ToList();
+    }
+
+    private static string? AutoMediaKindForAlbum(string? albumId) =>
+        albumId switch
+        {
+            LemonadeVideoCreationDefaults.AlbumId => ChatVirtualMediaKinds.Video,
+            GeneratedAudioDefaults.AlbumId => ChatVirtualMediaKinds.Audio,
+            Lemonade3DCreationDefaults.AlbumId => ChatVirtualMediaKinds.Model,
+            _ => null
+        };
+
+    private static bool IsAutoMediaAlbum(string? albumId) =>
+        AutoMediaKindForAlbum(albumId) is not null;
+
+    private readonly HashSet<string> _legacyPreparedAlbums = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Videos/audio/3D generated in chat are virtual items now. Older auto-saved physical
+    /// copies are removed from the auto album once their chat attachment carries the data
+    /// (and thumbnail) that now represents them.
+    /// </summary>
+    private async Task RemoveLegacyAutoMediaCopiesAsync(string albumId, string kind)
+    {
+        if (!_legacyPreparedAlbums.Add(albumId))
+            return;
+
+        try
+        {
+            var refs = await ChatMedia.PrepareLegacyVirtualMediaAsync(kind, albumId);
+            foreach (var (refAlbumId, refImageId) in refs)
+            {
+                if (!string.Equals(refAlbumId, albumId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var now = DateTime.UtcNow;
+                await GalleryStore.SoftDeleteImageAsync(refAlbumId, refImageId);
+                SyncBridge.ScheduleAutoSyncAlbumImageDeleteAfterLocalDelete(refAlbumId, refImageId, now);
+            }
+        }
+        catch
+        {
+            // Best effort; retry next time this album opens.
+            _legacyPreparedAlbums.Remove(albumId);
+        }
     }
 
     private async Task<GalleryImage?> LoadFullImageAsync(string imageId)
     {
+        if (ChatVirtualMedia.IsId(imageId))
+            return await ChatMedia.LoadVirtualMediaAsync(imageId);
         if (IsMyMediaActive)
             return await ChatMedia.LoadImageAsync(imageId);
         if (string.IsNullOrEmpty(activeAlbumId))
@@ -931,10 +1044,7 @@
         {
             albums = await EnsureMyMediaAndLoadIndexAsync();
             if (string.Equals(activeAlbumId, result.AlbumId, StringComparison.OrdinalIgnoreCase))
-            {
-                currentImages = await GalleryStore.LoadAlbumThumbsAsync(activeAlbumId);
-                InvalidateLiveImages();
-            }
+                await LoadAlbum(activeAlbumId!);
         }
         catch
         {
@@ -1301,7 +1411,7 @@
             SyncBridge.ScheduleAutoSyncAlbumImageAfterLocalSave(activeAlbumId, img.Id);
         }
         SyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(activeAlbumId, title);
-        currentImages = await GalleryStore.LoadAlbumThumbsAsync(activeAlbumId);
+        currentImages = await LoadAlbumImagesAsync(activeAlbumId);
         InvalidateLiveImages();
         albums = await EnsureMyMediaAndLoadIndexAsync();
         StateHasChanged();
@@ -1380,10 +1490,7 @@
             albums = await EnsureMyMediaAndLoadIndexAsync();
             if (!string.IsNullOrWhiteSpace(activeAlbumId)
                 && string.Equals(activeAlbumId, outcome.GalleryAlbumId, StringComparison.OrdinalIgnoreCase))
-            {
-                currentImages = await GalleryStore.LoadAlbumThumbsAsync(activeAlbumId);
-                InvalidateLiveImages();
-            }
+                await LoadAlbum(activeAlbumId);
         }
         catch
         {
@@ -1418,9 +1525,10 @@
         if (string.IsNullOrEmpty(imageId)) return;
         pendingDeleteImageId = imageId;
         pendingDeleteAlbumId = null;
-        deleteConfirmTitle = IsMyMediaActive ? "Delete from chat" : "Delete image";
-        deleteConfirmMessage = IsMyMediaActive
-            ? "Remove this image from its chat message? It will disappear from My Media."
+        var virtualItem = ChatVirtualMedia.IsId(imageId);
+        deleteConfirmTitle = IsMyMediaActive || virtualItem ? "Delete from chat" : "Delete image";
+        deleteConfirmMessage = IsMyMediaActive || virtualItem
+            ? "Remove this generated media from its chat message? It will disappear from Creations."
             : "Remove this image from the album?";
         showDeleteConfirm = true;
     }
@@ -1454,9 +1562,12 @@
             var idx = currentImages.FindIndex(i => i.Id == id);
             if (idx >= 0)
             {
-                if (IsMyMediaActive)
+                if (IsMyMediaActive || ChatVirtualMedia.IsId(id))
                 {
-                    await ChatMedia.DeletePointerAsync(id);
+                    if (IsMyMediaActive)
+                        await ChatMedia.DeletePointerAsync(id);
+                    else
+                        await ChatMedia.DeleteVirtualMediaAsync(id);
                 }
                 else
                 {
@@ -1487,9 +1598,13 @@
         CloseTileMenu();
         if (string.IsNullOrEmpty(imageId) || string.IsNullOrEmpty(activeAlbumId)) return;
         moveImageId = imageId;
-        // Never offer My Media as a move/save target (virtual).
+        moveDialogIsSave = ChatVirtualMedia.IsId(imageId);
+        moveNewAlbumTitle = "";
+        // Never offer My Media, other virtual auto views, or the current album as a target.
         moveTargetAlbums = albums
-            .Where(a => a.Id != activeAlbumId && !GalleryConstants.IsMyMediaAlbum(a.Id))
+            .Where(a => a.Id != activeAlbumId
+                        && !GalleryConstants.IsMyMediaAlbum(a.Id)
+                        && !IsAutoMediaAlbum(a.Id))
             .OrderBy(a => a.Title)
             .ToList();
         showMoveDialog = true;
@@ -1498,14 +1613,57 @@
     private void CloseMoveDialog()
     {
         showMoveDialog = false;
+        moveDialogIsSave = false;
+        moveNewAlbumTitle = "";
         moveImageId = null;
         moveTargetAlbums = new();
+    }
+
+    private async Task CreateAlbumAndSaveVirtualAsync()
+    {
+        if (!moveDialogIsSave || string.IsNullOrWhiteSpace(moveImageId) || string.IsNullOrWhiteSpace(moveNewAlbumTitle))
+            return;
+
+        var title = moveNewAlbumTitle.Trim();
+        var existing = albums.FirstOrDefault(a =>
+            string.Equals(a.Title, title, StringComparison.OrdinalIgnoreCase));
+        if (existing != null && (GalleryConstants.IsMyMediaAlbum(existing.Id) || IsAutoMediaAlbum(existing.Id)))
+        {
+            backupStatus = "Choose a name for a regular saved-media album, not the virtual library or generated-media view.";
+            backupStatusError = true;
+            return;
+        }
+
+        var img = currentImages.FirstOrDefault(i => string.Equals(i.Id, moveImageId, StringComparison.OrdinalIgnoreCase));
+        if (img == null || !ChatVirtualMedia.IsId(img.Id))
+        {
+            CloseMoveDialog();
+            return;
+        }
+
+        var albumId = existing?.Id;
+        if (albumId is null)
+        {
+            albumId = Guid.NewGuid().ToString("N");
+            await GalleryStore.CreateAlbumAsync(albumId, title);
+            SyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(albumId, title);
+        }
+
+        var saved = await MaterializeVirtualMediaAsync(img, albumId);
+        backupStatus = saved.Ok
+            ? $"Saved a durable copy to “{title}”. It will stay after this chat is deleted."
+            : saved.Message;
+        backupStatusError = !saved.Ok;
+        albums = await EnsureMyMediaAndLoadIndexAsync();
+        CloseMoveDialog();
+        StateHasChanged();
     }
 
     private async Task ConfirmMoveImage(string targetAlbumId)
     {
         if (string.IsNullOrEmpty(moveImageId) || string.IsNullOrEmpty(activeAlbumId)
-            || GalleryConstants.IsMyMediaAlbum(targetAlbumId))
+            || GalleryConstants.IsMyMediaAlbum(targetAlbumId)
+            || IsAutoMediaAlbum(targetAlbumId))
         {
             CloseMoveDialog();
             return;
@@ -1519,7 +1677,25 @@
         }
 
         var img = currentImages[idx];
-        if (IsMyMediaActive)
+        if (ChatVirtualMedia.IsId(img.Id))
+        {
+            // Materialize a durable physical copy; the virtual chat item stays in this view
+            // until its chat is deleted, while the saved copy survives independently.
+            var saved = await MaterializeVirtualMediaAsync(img, targetAlbumId);
+            if (!saved.Ok)
+            {
+                backupStatus = saved.Message;
+                backupStatusError = true;
+                CloseMoveDialog();
+                return;
+            }
+
+            var targetTitle = albums.FirstOrDefault(a => a.Id == targetAlbumId)?.Title ?? "album";
+            SyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(targetAlbumId, targetTitle);
+            backupStatus = $"Saved a durable copy to “{targetTitle}”. It will stay after this chat is deleted.";
+            backupStatusError = false;
+        }
+        else if (IsMyMediaActive)
         {
             // Materialize into a real album, then remove the chat attachment (true move).
             var newId = await ChatMedia.CopyToAlbumAsync(img.Id, targetAlbumId);
@@ -1546,6 +1722,39 @@
         albums = await EnsureMyMediaAndLoadIndexAsync();
         CloseMoveDialog();
         StateHasChanged();
+    }
+
+    private async Task<(bool Ok, string Message)> MaterializeVirtualMediaAsync(GalleryImage virtualItem, string targetAlbumId)
+    {
+        try
+        {
+            var full = await ChatMedia.LoadVirtualMediaAsync(virtualItem.Id);
+            if (full is null || string.IsNullOrWhiteSpace(full.DataBase64))
+                return (false, "This chat item is no longer available.");
+
+            var raw = Convert.FromBase64String(full.DataBase64);
+            if (!await StorageQuota.CanAcceptBytesAsync(raw.LongLength))
+                return (false, "Not enough storage under the device limit. Raise the limit on the Sync page.");
+
+            var now = DateTime.UtcNow;
+            var newId = Guid.NewGuid().ToString("N");
+            var image = new GalleryImage(
+                Id: newId,
+                Name: full.Name,
+                ContentType: full.ContentType,
+                DataBase64: full.DataBase64,
+                Size: raw.LongLength,
+                ThumbnailBase64: full.ThumbnailBase64,
+                Timestamp: now,
+                ModifiedAt: now);
+            await GalleryStore.UpsertImageAsync(targetAlbumId, image);
+            SyncBridge.ScheduleAutoSyncAlbumImageAfterLocalSave(targetAlbumId, newId);
+            return (true, "Saved.");
+        }
+        catch (Exception ex)
+        {
+            return (false, "Could not save the item: " + ex.Message);
+        }
     }
 
     private async Task OpenAddFromChat()
@@ -1824,11 +2033,7 @@
             {
                 unlockedAlbumIds.Add(albumId);
                 if (shouldLoad)
-                {
-                    activeAlbumId = albumId;
-                    currentImages = await GalleryStore.LoadAlbumThumbsAsync(albumId);
-                    InvalidateLiveImages();
-                }
+                    await LoadAlbum(albumId);
             }
 
             StateHasChanged();
@@ -2064,6 +2269,7 @@
             try { await JS.InvokeVoidAsync("galleryRevokeObjectUrl", url); } catch { /* ignore */ }
         }
         _videoTileUrls.Clear();
+        _virtualPosterUrls.Clear();
         _videoTileLoading.Clear();
         _videoTileFailed.Clear();
     }
@@ -2074,11 +2280,14 @@
             return;
 
         var candidates = new List<GalleryImage>();
-        foreach (var image in LiveImages.Where(i => IsVideoAsset(i) && string.IsNullOrWhiteSpace(i.ThumbnailUrl)).Take(6))
+        foreach (var image in LiveImages.Where(i => IsVideoAsset(i)
+                     && string.IsNullOrWhiteSpace(i.ThumbnailUrl)
+                     && !_virtualPosterUrls.ContainsKey(i.Id)
+                     && !_videoTileUrls.ContainsKey(i.Id)
+                     && !_videoTileFailed.Contains(i.Id)
+                     && !_videoTileLoading.Contains(i.Id)).Take(6))
         {
-            if (_videoTileUrls.ContainsKey(image.Id)
-                || _videoTileFailed.Contains(image.Id)
-                || !_videoTileLoading.Add(image.Id))
+            if (!_videoTileLoading.Add(image.Id))
                 continue;
             candidates.Add(image);
         }
@@ -2093,7 +2302,60 @@
                 break;
             try
             {
-                var url = await GalleryStore.CreateDisplayUrlAsync(activeAlbumId, image.Id);
+                var full = await LoadFullImageAsync(image.Id);
+                string? poster = null;
+                if (full != null && !string.IsNullOrWhiteSpace(full.DataBase64))
+                {
+                    try
+                    {
+                        poster = await JS.InvokeAsync<string?>(
+                            "galleryVideoPosterFromBase64", full.DataBase64, full.ContentType, 480);
+                    }
+                    catch { /* try live preview */ }
+                }
+
+                if (!string.IsNullOrWhiteSpace(poster))
+                {
+                    var isVirtual = ChatVirtualMedia.IsId(image.Id);
+                    var dataUrl = "data:image/jpeg;base64," + poster;
+                    _virtualPosterUrls[image.Id] = dataUrl;
+                    if (isVirtual)
+                    {
+                        try { await ChatMedia.SetVirtualMediaThumbnailAsync(image.Id, poster); } catch { /* tile still shows poster */ }
+                    }
+                    else if (full != null && !string.IsNullOrEmpty(activeAlbumId))
+                    {
+                        try
+                        {
+                            await GalleryStore.UpsertImageAsync(
+                                activeAlbumId, full with { ThumbnailBase64 = poster, ModifiedAt = DateTime.UtcNow });
+                            SyncBridge.ScheduleAutoSyncAlbumImageAfterLocalSave(activeAlbumId, image.Id);
+                        }
+                        catch { /* keep the in-memory poster for this view */ }
+                    }
+
+                    var idx = currentImages.FindIndex(i => string.Equals(i.Id, image.Id, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0)
+                        currentImages[idx] = currentImages[idx] with { ThumbnailBase64 = poster };
+                    InvalidateLiveImages();
+                    changed = true;
+                    continue;
+                }
+
+                string? url = null;
+                if (ChatVirtualMedia.IsId(image.Id))
+                {
+                    if (full != null && !string.IsNullOrWhiteSpace(full.DataBase64))
+                    {
+                        url = await JS.InvokeAsync<string?>(
+                            "galleryObjectUrlFromBase64", full.DataBase64, full.ContentType);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(activeAlbumId))
+                {
+                    url = await GalleryStore.CreateDisplayUrlAsync(activeAlbumId, image.Id);
+                }
+
                 if (string.IsNullOrWhiteSpace(url))
                 {
                     _videoTileFailed.Add(image.Id);
