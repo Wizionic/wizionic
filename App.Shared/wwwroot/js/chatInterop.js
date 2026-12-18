@@ -196,27 +196,6 @@ window.setupChatEnterToSend = function (textareaEl) {
     });
 };
 
-window.initWasmSidebarForViewport = function () {
-    if (!window.isMobileViewport()) return false;
-    window.toggleWasmSidebar(true);
-    return true;
-};
-
-window.toggleWasmSidebar = function (collapsed) {
-    const pageEl = document.querySelector('.page');
-    const sidebar = document.querySelector('.sidebar');
-    const mainEl = document.querySelector('main');
-    if (pageEl) {
-        if (collapsed) {
-            pageEl.classList.add('sidebar-collapsed');
-        } else {
-            pageEl.classList.remove('sidebar-collapsed');
-        }
-    }
-    if (sidebar) sidebar.style.display = '';
-    if (mainEl) mainEl.style.marginLeft = '';
-};
-
 window.setupChatImagePaste = function (dotnetHelper, textareaEl) {
     if (!textareaEl || !dotnetHelper) return;
 

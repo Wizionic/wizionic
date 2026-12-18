@@ -706,7 +706,8 @@
 
         try
         {
-            if (SidebarState.IsCollapsed)
+            // Desktop keeps the saved sidebar state; mobile opens the notes sidebar.
+            if (!AppEnvironment.IsMauiDesktop && SidebarState.IsCollapsed)
             {
                 await SidebarState.SetCollapsedAsync(false, JS);
                 StateHasChanged();
@@ -977,7 +978,7 @@
 
         CancelEdit();
         ChatPanel.IsOpen = true;
-        if (AppEnvironment.IsMaui)
+        if (AppEnvironment.IsMaui && !AppEnvironment.IsMauiDesktop)
         {
             try { await SidebarState.SetCollapsedAsync(false, JS); }
             catch { /* sidebar init may be unavailable */ }
