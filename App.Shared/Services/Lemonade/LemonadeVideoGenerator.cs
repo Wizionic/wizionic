@@ -123,40 +123,51 @@ public sealed class LemonadeVideoGenerator : ILemonadeVideoGenerator
 
         try
         {
-            var store = provider.GetRequiredService<ILemonadeVideoCreationStore>();
-            var saved = await store.SaveAsync(new LemonadeVideoCreationRequest(
-                VideoBytes: bytes,
-                FileName: fileName,
-                ContentType: contentType,
-                Model: result.Model,
-                Prompt: prompt,
-                Duration: actualDuration,
-                ThumbnailBase64: poster), ct);
-
-            if (saved.Success)
+            if (request.PersistToCreations)
             {
-                galleryAlbumId = saved.AlbumId;
-                galleryImageId = saved.ImageId;
-            }
+                var store = provider.GetRequiredService<ILemonadeVideoCreationStore>();
+                var saved = await store.SaveAsync(new LemonadeVideoCreationRequest(
+                    VideoBytes: bytes,
+                    FileName: fileName,
+                    ContentType: contentType,
+                    Model: result.Model,
+                    Prompt: prompt,
+                    Duration: actualDuration,
+                    ThumbnailBase64: poster), ct);
 
-            savedNote = saved.Success
-                ? "Saved to Creations → Videos."
-                : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
+                if (saved.Success)
+                {
+                    galleryAlbumId = saved.AlbumId;
+                    galleryImageId = saved.ImageId;
+                }
+
+                savedNote = saved.Success
+                    ? "Saved to Creations → Videos."
+                    : "Could not save to Creations: " + (saved.Error ?? "unknown error") + ".";
+            }
+            else
+            {
+                savedNote = "Available in this chat and under Creations → Videos until the chat is deleted.";
+            }
         }
         catch (Exception ex)
         {
             savedNote = "Could not save to Creations: " + ex.Message + ".";
         }
 
-        var convoId = string.IsNullOrWhiteSpace(request.ConversationId) ? "_default" : request.ConversationId;
-        var artifactId = _media.AddArtifact(
-            convoId,
-            Convert.ToBase64String(bytes),
-            contentType,
-            fileName,
-            request.Source,
-            galleryAlbumId,
-            galleryImageId);
+        string? artifactId = null;
+        if (!request.PersistToCreations && !string.IsNullOrWhiteSpace(request.ConversationId))
+        {
+            artifactId = _media.AddArtifact(
+                request.ConversationId,
+                Convert.ToBase64String(bytes),
+                contentType,
+                fileName,
+                request.Source,
+                galleryAlbumId,
+                galleryImageId,
+                poster);
+        }
 
         return new LemonadeVideoGenerationOutcome(
             true,
@@ -171,6 +182,7 @@ public sealed class LemonadeVideoGenerator : ILemonadeVideoGenerator
             SavedNote: savedNote,
             ArtifactId: artifactId,
             GalleryAlbumId: galleryAlbumId,
-            GalleryImageId: galleryImageId);
+            GalleryImageId: galleryImageId,
+            ThumbnailBase64: poster);
     }
 }

@@ -8,8 +8,9 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Provider-neutral <c>text_to_speech</c> tool. Uses the active model profile's
-/// Text-to-speech provider/model and Voice (Lemonade or cloud), saves the clip to
-/// Creations → Audio, and attaches it to chat as a download/play artifact.
+/// Text-to-speech provider/model and Voice (Lemonade or cloud), attaches the clip
+/// to chat as a download/play artifact, and lists it in virtual Creations → Audio
+/// while the chat exists (Save to album materializes a durable copy).
 /// </summary>
 public sealed class SpeechToolModule : IToolModule
 {
@@ -54,7 +55,7 @@ public sealed class SpeechToolModule : IToolModule
                     Description =
                         "Generate a spoken voiceover or narration audio clip from text using the voice selected " +
                         "in the active model profile. The clip is shown in chat with a player and download button " +
-                        "and saved to Creations → Audio. Use for voiceovers, narration, or text-to-speech; " +
+                        "and listed under Creations → Audio while this chat exists. Use for voiceovers, narration, or text-to-speech; " +
                         "not for songs or sound effects. Reports the real file name and saved status " +
                         "(never re-output audio data); report that exact file name when describing the saved file."
                 })

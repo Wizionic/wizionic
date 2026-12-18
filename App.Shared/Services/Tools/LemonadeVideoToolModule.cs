@@ -8,7 +8,7 @@ namespace App.Shared.Services.Tools;
 
 /// <summary>
 /// Native <c>lemonade_generate_video</c> tool. Resolves the source image (or text
-/// prompt), then delegates job start/poll/save/delivery to <see cref="ILemonadeVideoGenerator"/>.
+/// prompt), then delegates job start/poll/poster/attachment delivery to <see cref="ILemonadeVideoGenerator"/>.
 /// </summary>
 public sealed class LemonadeVideoToolModule : IToolModule
 {
@@ -54,7 +54,7 @@ public sealed class LemonadeVideoToolModule : IToolModule
                         "Generate a short video locally with Lemonade. Use for text-to-video or to animate an image. " +
                         "For “animate this image”, pass use_latest_image=true or the image's generation_id; " +
                         "for text-to-video, leave both empty. Generation runs as a job and can take minutes. " +
-                        "The clip is shown in chat and saved to Creations → Videos. " +
+                        "The clip is shown in chat and listed under Creations → Videos while this chat exists. " +
                         "Returns a short artifact_id only (never re-output video data)."
                 })
         ];
@@ -158,7 +158,8 @@ public sealed class LemonadeVideoToolModule : IToolModule
             Steps: steps,
             Seed: seed,
             OutputFormat: outputFormat,
-            Source: "lemonade_generate_video"), progress, ct);
+            Source: "lemonade_generate_video",
+            PersistToCreations: false), progress, ct);
 
         if (!outcome.Success)
         {

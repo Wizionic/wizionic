@@ -27,7 +27,7 @@ The **Lemonade 3D** card turns image-to-3D on or off independently of Lemonade i
 
 The **Lemonade audio** card does the same for music and sound effects. It appears as **Needs setup** until an audio-generation model (ACE-Step-Music or ThinkSound-SFX) is installed.
 
-The **Text to speech** card generates voiceover and narration clips from text using the active profile’s Text-to-speech provider, model, and Voice. It appears as **Needs setup** until a TTS provider/model is available. Clips are shown in chat with a player and saved to **Creations → Audio**.
+The **Text to speech** card generates voiceover and narration clips from text using the active profile’s Text-to-speech provider, model, and Voice. It appears as **Needs setup** until a TTS provider/model is available. Clips are shown in chat and listed under **Creations → Audio** while that chat exists; use **Save to album** in Creations to keep a durable copy.
 
 The **Lemonade video** card handles text-to-video and image-to-video. It appears as **Needs setup** until a Lemonade model labeled Video is installed.
 

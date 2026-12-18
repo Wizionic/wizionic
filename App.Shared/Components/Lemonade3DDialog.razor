@@ -219,8 +219,10 @@
     [Parameter] public EventCallback<Lemonade3DResult> OnAddToChat { get; set; }
     [Parameter] public EventCallback<Lemonade3DCreationResult> OnSaved { get; set; }
     [Parameter] public EventCallback<Lemonade3DRunInfo> OnCompleted { get; set; }
-    /// <summary>Hide Add to chat where the host already records the result (project chats).</summary>
+    /// <summary>Hide Add to chat where the host records the result automatically (ChatPage).</summary>
     [Parameter] public bool ShowAddToChat { get; set; } = true;
+    /// <summary>Chat dialogs store the model as a chat attachment (virtual 3D view). Standalone Gallery dialogs save physically.</summary>
+    [Parameter] public bool PersistToCreations { get; set; } = true;
 
     private readonly List<LemonadeModelSettings> _models = new();
     private string? _selectedModel;
@@ -379,8 +381,17 @@
             _result = result;
             _resultBase64 = result.ToBase64();
             _resultFileName = ResultFileName;
-            _progressText = "Saving to Gallery…";
-            await SaveToGalleryAsync(result);
+            if (PersistToCreations)
+            {
+                _progressText = "Saving to Gallery…";
+                await SaveToGalleryAsync(result);
+            }
+            else
+            {
+                _lastSaved = null;
+                _savedToGallery = false;
+                _saveError = null;
+            }
             _stopwatch.Stop();
             await OnCompleted.InvokeAsync(BuildRunInfo(result));
         }
@@ -511,9 +522,11 @@
 
         sb.AppendLine(
             $"Output: {fileName} ({FormatSize(result.Bytes?.LongLength ?? 0)}, {_stopwatch.Elapsed:m\\:ss})");
-        sb.AppendLine(_savedToGallery
-            ? "Saved: Creations → 3D Models"
-            : string.IsNullOrWhiteSpace(_saveError) ? "Not saved to Creations" : "Save failed: " + _saveError);
+        sb.AppendLine(!PersistToCreations
+            ? "Stored: in this chat (Creations → 3D Models shows it while the chat exists)"
+            : _savedToGallery
+                ? "Saved: Creations → 3D Models"
+                : string.IsNullOrWhiteSpace(_saveError) ? "Not saved to Creations" : "Save failed: " + _saveError);
 
         return new Lemonade3DRunInfo(result, fileName, sb.ToString().TrimEnd(), _stopwatch.Elapsed, _lastSaved);
     }

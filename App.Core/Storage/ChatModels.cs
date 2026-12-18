@@ -104,11 +104,24 @@ public record Attachment(
     string DataBase64,
     long Size,
     string? GalleryAlbumId = null,
-    string? GalleryImageId = null)
+    string? GalleryImageId = null,
+    string? ThumbnailBase64 = null)
 {
     public string? DataUrl => ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
         ? $"data:{ContentType};base64,{DataBase64}"
         : null;
+
+    public string? ThumbnailUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(ThumbnailBase64))
+                return DataUrl;
+            var mime = GalleryImage.SniffImageMime(ThumbnailBase64)
+                       ?? (ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ? ContentType : "image/jpeg");
+            return $"data:{mime};base64,{ThumbnailBase64}";
+        }
+    }
 }
 
 public record ChatMessage(

@@ -136,20 +136,35 @@ public partial class ChatPage
         var albumId = att.GalleryAlbumId;
         var imageId = att.GalleryImageId;
 
+        var projectAlbumName = string.IsNullOrWhiteSpace(ProjectName) ? "Project images" : ProjectName.Trim();
         if (string.IsNullOrWhiteSpace(albumId) || string.IsNullOrWhiteSpace(imageId))
         {
-            if (att.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+            var isImage = att.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
+            var isMedia = isImage
+                          || att.ContentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true
+                          || att.ContentType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
+                          || att.ContentType?.StartsWith("model/", StringComparison.OrdinalIgnoreCase) == true;
+            if (!isMedia)
                 return false;
 
-            var raw = Convert.FromBase64String(att.DataBase64);
-            var albumName = string.IsNullOrWhiteSpace(ProjectName) ? "Project images" : ProjectName.Trim();
-            var saved = await GallerySaveHelper.SaveImageWithIdsAsync(
-                GalleryStore, GallerySyncBridge, StorageQuota, albumName, raw, att.ContentType, att.Name);
-            if (!saved.Ok || string.IsNullOrWhiteSpace(saved.AlbumId) || string.IsNullOrWhiteSpace(saved.ImageId))
-                return false;
-
-            albumId = saved.AlbumId;
-            imageId = saved.ImageId;
+            if (isImage)
+            {
+                var raw = Convert.FromBase64String(att.DataBase64);
+                var saved = await GallerySaveHelper.SaveImageWithIdsAsync(
+                    GalleryStore, GallerySyncBridge, StorageQuota, projectAlbumName, raw, att.ContentType, att.Name);
+                if (!saved.Ok || string.IsNullOrWhiteSpace(saved.AlbumId) || string.IsNullOrWhiteSpace(saved.ImageId))
+                    return false;
+                albumId = saved.AlbumId;
+                imageId = saved.ImageId;
+            }
+            else
+            {
+                var saved = await SaveMediaAttachmentToAlbumAsync(att, projectAlbumName);
+                if (saved.AlbumId is null || saved.ImageId is null)
+                    return false;
+                albumId = saved.AlbumId;
+                imageId = saved.ImageId;
+            }
         }
 
         var mime = string.IsNullOrWhiteSpace(att.ContentType) ? "application/octet-stream" : att.ContentType;
@@ -160,6 +175,53 @@ public partial class ChatPage
         SyncService.ScheduleProjectSync();
         if (!_pageDisposed) await OnMediaOutput.InvokeAsync(link);
         return true;
+    }
+
+    /// <summary>
+    /// Materialize a generated media attachment into a physical Creations album when a
+    /// project needs a durable :m: link (chat-generated audio/video/3D are otherwise virtual).
+    /// </summary>
+    private async Task<(string? AlbumId, string? ImageId, string? Error)> SaveMediaAttachmentToAlbumAsync(
+        Attachment att, string albumQuery)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(att.DataBase64))
+                return (null, null, "Attachment has no data.");
+
+            var raw = Convert.FromBase64String(att.DataBase64);
+            if (!await StorageQuota.CanAcceptBytesAsync(raw.LongLength))
+                return (null, null, "Not enough storage under the device limit.");
+
+            var albums = await GalleryStore.LoadIndexAsync();
+            var (albumId, albumTitle, created) = GallerySaveHelper.ResolveOrCreateAlbum(albums, albumQuery);
+            if (created)
+            {
+                await GalleryStore.CreateAlbumAsync(albumId, albumTitle);
+                GallerySyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(albumId, albumTitle);
+            }
+
+            var now = DateTime.UtcNow;
+            var imageId = Guid.NewGuid().ToString("N");
+            var contentType = string.IsNullOrWhiteSpace(att.ContentType) ? "application/octet-stream" : att.ContentType;
+            var gi = new GalleryImage(
+                Id: imageId,
+                Name: string.IsNullOrWhiteSpace(att.Name) ? $"generated-{now:yyyyMMdd-HHmmss}" : att.Name,
+                ContentType: contentType,
+                DataBase64: att.DataBase64,
+                Size: raw.LongLength,
+                ThumbnailBase64: att.ThumbnailBase64,
+                Timestamp: now,
+                ModifiedAt: now);
+            await GalleryStore.UpsertImageAsync(albumId, gi);
+            GallerySyncBridge.ScheduleAutoSyncAlbumImageAfterLocalSave(albumId, imageId);
+            GallerySyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(albumId, albumTitle);
+            return (albumId, imageId, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, null, ex.Message);
+        }
     }
 
     /// <summary>After a UI "Add to notes" save in a project chat, link the note into the project.</summary>
@@ -235,7 +297,6 @@ public partial class ChatPage
         new(StringComparer.OrdinalIgnoreCase);
 
     private bool _threeDDialogOpening;
-    private Lemonade3DRunInfo? _last3DRun;
 
     private static string ProjectOutputIcon(ProjectSource file)
     {
@@ -532,16 +593,20 @@ public partial class ChatPage
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>
-    /// The Make it 3D dialog saved a model. In a project chat, add it to the transcript and
-    /// Files (as a Creations link) with the provenance trace rather than leaving it only in
-    /// Creations.
+    /// The Make it 3D dialog finished. Add the model to the transcript automatically with
+    /// its provenance trace; in a project chat SaveProjectOutputs materializes and links
+    /// it from the project's Creations album, otherwise it stays a virtual chat item.
     /// </summary>
     private async Task On3DCompleted(Lemonade3DRunInfo run)
     {
-        _last3DRun = run;
-
-        if (ProjectId == null || run.Result.Bytes is not { Length: > 0 })
+        if (run.Result.Bytes is not { Length: > 0 })
             return;
+
+        if (string.IsNullOrEmpty(activeConvoId))
+        {
+            activeConvoId = Guid.NewGuid().ToString("N");
+            await ConversationStore.SetLastConvoIdAsync(activeConvoId);
+        }
 
         var now = DateTime.UtcNow;
         var contentType = string.IsNullOrWhiteSpace(run.Result.ContentType)
@@ -553,7 +618,8 @@ public partial class ChatPage
             Convert.ToBase64String(run.Result.Bytes),
             run.Result.Bytes.LongLength,
             run.Saved?.AlbumId,
-            run.Saved?.ImageId);
+            run.Saved?.ImageId,
+            threeDSourceBase64);
 
         messages.Add(new ChatMessage(
             Role: "assistant",

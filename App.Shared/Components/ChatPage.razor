@@ -1300,9 +1300,9 @@
                   SourceBase64="@threeDSourceBase64"
                   SourceContentType="@threeDSourceContentType"
                   SourceName="@threeDSourceName"
-                  ShowAddToChat="@(ProjectId == null)"
-                  OnCompleted="On3DCompleted"
-                  OnAddToChat="On3DAddedToChat" />
+                  PersistToCreations="false"
+                  ShowAddToChat="false"
+                  OnCompleted="On3DCompleted" />
 
 <ImageVideoDialog @bind-IsVisible="showVideoDialog"
                   SourceBase64="@videoSourceBase64"
@@ -4646,52 +4646,6 @@
         show3DDialog = true;
     }
 
-    async Task On3DAddedToChat(Lemonade3DResult result)
-    {
-        if (!result.Success || result.Bytes is not { Length: > 0 })
-            return;
-
-        // Projects already add the result (with the run trace) when the dialog saves.
-        if (ProjectId != null)
-            return;
-
-        if (string.IsNullOrEmpty(activeConvoId))
-        {
-            activeConvoId = Guid.NewGuid().ToString();
-            await ConversationStore.SetLastConvoIdAsync(activeConvoId);
-        }
-
-        var run = _last3DRun;
-        var now = DateTime.UtcNow;
-        var extension = string.IsNullOrWhiteSpace(result.Extension) ? "glb" : result.Extension;
-        var name = run?.FileName ?? $"lemonade-3d-{now:yyyyMMdd-HHmmss}.{extension}";
-        var contentType = string.IsNullOrWhiteSpace(result.ContentType)
-            ? "model/gltf-binary"
-            : result.ContentType;
-        var attachment = new Attachment(
-            name,
-            contentType,
-            Convert.ToBase64String(result.Bytes),
-            result.Bytes.LongLength,
-            run?.Saved?.AlbumId,
-            run?.Saved?.ImageId);
-
-        messages.Add(new ChatMessage(
-            Role: "assistant",
-            Content: $"3D model generated with {result.Model ?? "Lemonade"}. Drag to orbit; download the GLB to open it in a 3D viewer.",
-            ModelUsed: result.Model,
-            Timestamp: now,
-            Attachments: new List<Attachment> { attachment },
-            ToolTrace: run?.Trace ?? "🍋 lemonade_3d_generate",
-            ItemId: Guid.NewGuid().ToString("N"),
-            ModifiedAt: now));
-
-        RequestScrollToBottom();
-        messages[^1] = await SaveProjectOutputs(messages[^1]);
-        await SaveCurrentConvo();
-        StateHasChanged();
-    }
-
     static string LibraryKey(Attachment att) => att.Name + "|" + att.Size;
 
     async Task SavePdfToLibrary(Attachment att)
@@ -5378,7 +5332,8 @@
             dataBase64,
             outcome.Bytes.LongLength,
             outcome.GalleryAlbumId,
-            outcome.GalleryImageId);
+            outcome.GalleryImageId,
+            outcome.ThumbnailBase64);
         var caption = $"Generated video from the uploaded image ({outcome.Duration:0.#}s).";
         if (!string.IsNullOrWhiteSpace(outcome.SavedNote))
             caption += "\n\n" + outcome.SavedNote;

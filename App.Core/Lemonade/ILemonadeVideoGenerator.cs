@@ -1,9 +1,10 @@
 namespace App.Core.Lemonade;
 
 /// <summary>
-/// Starts a Lemonade video job, polls it, buffers the finished clip for the chat
-/// player, and auto-saves it to Creations → Videos. Shared by the
-/// <c>lemonade_generate_video</c> chat tool and the image-to-video dialog.
+/// Starts a Lemonade video job, polls it, captures a poster thumbnail, buffers the
+/// finished clip for the chat attachment, and optionally saves it physically to
+/// Creations → Videos (standalone Gallery dialog / Make Video).
+/// Shared by the <c>lemonade_generate_video</c> chat tool, chat dialogs, and Gallery.
 /// </summary>
 public interface ILemonadeVideoGenerator
 {
@@ -26,7 +27,8 @@ public sealed record LemonadeVideoGenerationRequest(
     int? Steps = null,
     long? Seed = null,
     string? OutputFormat = null,
-    string Source = "lemonade_generate_video");
+    string Source = "lemonade_generate_video",
+    bool PersistToCreations = false);
 
 public sealed record LemonadeVideoGenerationOutcome(
     bool Success,
@@ -42,7 +44,8 @@ public sealed record LemonadeVideoGenerationOutcome(
     string? SavedNote = null,
     string? ArtifactId = null,
     string? GalleryAlbumId = null,
-    string? GalleryImageId = null)
+    string? GalleryImageId = null,
+    string? ThumbnailBase64 = null)
 {
     public static LemonadeVideoGenerationOutcome Fail(string error) => new(false, Error: error);
 }

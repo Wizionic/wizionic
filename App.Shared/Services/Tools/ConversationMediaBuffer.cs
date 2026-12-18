@@ -88,8 +88,9 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
         string? name = null,
         string? source = null,
         string? galleryAlbumId = null,
-        string? galleryImageId = null) =>
-        _artifacts.Add(conversationId, base64, contentType, name, source, galleryAlbumId, galleryImageId);
+        string? galleryImageId = null,
+        string? thumbnailBase64 = null) =>
+        _artifacts.Add(conversationId, base64, contentType, name, source, galleryAlbumId, galleryImageId, thumbnailBase64);
 
     public bool TryGetArtifact(string conversationId, string artifactId, out BufferedArtifact? artifact)
     {
@@ -98,7 +99,7 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
             return false;
         artifact = new BufferedArtifact(
             e.Id, e.Base64, e.ContentType, e.Name, e.Source, e.CreatedUtc,
-            e.GalleryAlbumId, e.GalleryImageId);
+            e.GalleryAlbumId, e.GalleryImageId, e.ThumbnailBase64);
         return true;
     }
 
@@ -141,7 +142,8 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
             string? Source,
             DateTime CreatedUtc,
             string? GalleryAlbumId = null,
-            string? GalleryImageId = null);
+            string? GalleryImageId = null,
+            string? ThumbnailBase64 = null);
 
         public string Add(
             string conversationId,
@@ -150,7 +152,8 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
             string? name,
             string? source,
             string? galleryAlbumId = null,
-            string? galleryImageId = null)
+            string? galleryImageId = null,
+            string? thumbnailBase64 = null)
         {
             if (string.IsNullOrWhiteSpace(conversationId))
                 conversationId = "_default";
@@ -159,7 +162,8 @@ public sealed class ConversationMediaBuffer : IConversationMediaBuffer
 
             var id = _idPrefix + Guid.NewGuid().ToString("N")[..6];
             var ct = string.IsNullOrWhiteSpace(contentType) ? _defaultContentType : contentType;
-            var entry = new Entry(id, base64, ct, name, source, DateTime.UtcNow, galleryAlbumId, galleryImageId);
+            var entry = new Entry(id, base64, ct, name, source, DateTime.UtcNow,
+                galleryAlbumId, galleryImageId, thumbnailBase64);
 
             lock (_gate)
             {
