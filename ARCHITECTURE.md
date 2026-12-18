@@ -160,6 +160,7 @@ Wizionic treats **two local OpenAI-compatible servers** as first-class peers. Bo
 ### Dual config UI
 
 - Separate base URL (and optional Lemonade API key) fields; **Refresh models** per section.
+- A blank Lemonade base URL means **not configured** (`IKeyStore.IsLemonadeConfigured`). `LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl` preserves blank instead of falling back to the default, services call `RequireBaseUrl` to fail clearly, the preview pane shows a placeholder, and settings sync never repopulates a cleared URL from a peer.
 - Per-model: label, context size, chat, tools, vision (Ollama); Lemonade/cloud also store image/edit/TTS/STT and, for Omni collections, the concrete component targets.
 - Pointing the **Ollama** base URL at Lemonade is supported: list + context use OpenAI-compatible endpoints when Ollama `/api/tags` / `/api/show` are missing.
 - Browser HTTPS → local HTTP is **mixed content**; prefer MAUI, or set CORS origins (`OLLAMA_ORIGINS`, `LEMONADE_ALLOWED_ORIGINS`) and avoid mixed content on the public site.
@@ -1079,7 +1080,7 @@ Color themes are shared across WASM and MAUI via `ThemeService` + `ThemeBootstra
 
 **Auto-hide nav** (all shells): `autoHide` nav pref (right-click the nav bar, or Settings → Appearance). `navLayoutInterop.js` slides the bar off-screen, reclaims its space via `--app-nav-height`/`--app-nav-width`, and reveals it as an overlay on edge hover, keyboard focus, or a touch handle pill.
 
-**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), and hides the workspace sidebar once the content beside it would drop below ~520px (sidebar width + 520; ~770px with the default sidebar). The automatic hide is transient and never replaces the saved expanded/collapsed choice; widening restores that choice. `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
+**Sidebar chrome** (all shells): `sidebarInterop.js` owns a drag-resizable sidebar width (`--sidebar-width`, persisted per user, 180–420px, double-click resets), and hides the workspace sidebar once the content beside it would drop below ~520px (sidebar width + 520; ~770px with the default sidebar). The automatic hide is transient and never replaces the saved expanded/collapsed choice; widening restores that choice. On desktop (`AppEnvironment.IsMauiDesktop`), navigating to Chat, Notes, or Projects never overrides the saved sidebar state; mobile keeps panel-driven open/close behavior. `scrollbarInterop.js` marks active scrollers so the thin trackless scrollbars reveal on hover or during touch scrolls.
 
 **Desktop asset cache:** MAUI Windows persists WebView2 under `%LOCALAPPDATA%\Wizionic\userdata\WebView2`, so unversioned shared JS/CSS can survive an in-place update. `MauiShell` deletes the WebView2 HTTP/code cache once per app version/build **before any WebView starts** (cookies, local storage, and IndexedDB stay intact), so the first navigation loads the new sidebar/theme scripts without a reload.
 
