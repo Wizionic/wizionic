@@ -35,6 +35,13 @@ public interface IGalleryStore
     Task UpsertImageAsync(string albumId, GalleryImage image, CancellationToken ct = default);
 
     /// <summary>
+    /// Metadata-only rename for one album image. Updates the display/file name, last-updated
+    /// time, and sync fingerprint without re-encrypting the media bytes. Returns false when the
+    /// album or image is missing/deleted locally.
+    /// </summary>
+    Task<bool> RenameImageAsync(string albumId, string imageId, string name, CancellationToken ct = default);
+
+    /// <summary>
     /// Fast local upload path: encrypt + store from raw bytes (WASM does thumb/encrypt in JS).
     /// Returns meta-only GalleryImage (empty DataBase64) for UI binding.
     /// </summary>

@@ -488,6 +488,58 @@ public class WasmGalleryStore : IGalleryStore
             ct);
     }
 
+    public async Task<bool> RenameImageAsync(string albumId, string imageId, string name, CancellationToken ct = default)
+    {
+        if (GalleryConstants.IsMyMediaAlbum(albumId))
+            throw new InvalidOperationException("My Media is a virtual album; images cannot be renamed directly.");
+
+        var ns = GetPrefix();
+        var metas = await GetImageMetasForAlbumAsync(albumId);
+        var meta = metas.FirstOrDefault(m => string.Equals(m.id, imageId, StringComparison.OrdinalIgnoreCase));
+        if (meta == null || !string.IsNullOrEmpty(meta.deletedAt))
+            return false;
+
+        var img = await LoadImageAsync(albumId, imageId, ct);
+        if (img == null || img.DeletedAt.HasValue)
+            return false;
+
+        var now = DateTime.UtcNow;
+        var renamed = img with { Name = name, ModifiedAt = now };
+        var fp = ImageFp(albumId, renamed);
+
+        await _js.InvokeVoidAsync("idbPutAlbumImageMeta", new
+        {
+            key = meta.key,
+            id = meta.id,
+            albumId = meta.albumId,
+            @namespace = meta.@namespace,
+            name,
+            contentType = meta.contentType,
+            size = meta.size,
+            width = meta.width,
+            height = meta.height,
+            lastUpdated = now.ToString("o"),
+            contentFingerprint = fp,
+            deletedAt = meta.deletedAt ?? "",
+            sortOrder = meta.sortOrder ?? 0,
+            thumbnailBase64 = meta.thumbnailBase64
+        });
+
+        var album = await GetAlbumMetaAsync(albumId);
+        if (album != null && string.IsNullOrEmpty(album.deletedAt))
+        {
+            await PersistAlbumMetaAsync(
+                albumId,
+                album.title,
+                album.isPasswordProtected == true,
+                album.protectionChangedTicks ?? 0,
+                album.sortOrder ?? 0,
+                null,
+                ct);
+        }
+        return true;
+    }
+
     private sealed class IngestUploadResult
     {
         public int width { get; set; }
@@ -522,8 +574,8 @@ public class WasmGalleryStore : IGalleryStore
 
         var size = ingest?.size > 0 ? ingest.size : rawBytes.LongLength;
         var fp = !string.IsNullOrEmpty(ingest?.contentSha256Base64)
-            ? SyncFingerprint.ForAlbumImageHash(albumId, imageId, size, ingest!.contentSha256Base64!)
-            : SyncFingerprint.ForAlbumImageRaw(albumId, imageId, size, rawBytes);
+            ? SyncFingerprint.ForAlbumImageHash(albumId, imageId, size, ingest!.contentSha256Base64!, name)
+            : SyncFingerprint.ForAlbumImageRaw(albumId, imageId, size, rawBytes, name);
 
         var existing = (await GetImageMetasForAlbumAsync(albumId))
             .FirstOrDefault(m => string.Equals(m.id, imageId, StringComparison.OrdinalIgnoreCase));

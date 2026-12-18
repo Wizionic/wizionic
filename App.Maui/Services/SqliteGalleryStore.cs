@@ -419,6 +419,39 @@ public class SqliteGalleryStore : IGalleryStore
             albumId, album.Title, album.IsPasswordProtected, album.ProtectionChangedTicks, album.SortOrder, null, ct);
     }
 
+    public async Task<bool> RenameImageAsync(string albumId, string imageId, string name, CancellationToken ct = default)
+    {
+        if (GalleryConstants.IsMyMediaAlbum(albumId))
+            throw new InvalidOperationException("My Media is a virtual album; images cannot be renamed directly.");
+
+        var ns = GetPrefix();
+        var meta = await _db.GetAlbumImageMetaAsync(ns, albumId, imageId, ct);
+        if (meta == null || !string.IsNullOrEmpty(meta.DeletedAt))
+            return false;
+
+        var img = await LoadImageAsync(albumId, imageId, ct);
+        if (img == null || img.DeletedAt.HasValue)
+            return false;
+
+        var now = DateTime.UtcNow;
+        var renamed = img with { Name = name, ModifiedAt = now };
+        var fp = ImageFp(albumId, renamed);
+        await _db.UpsertAlbumImageMetaAsync(meta with
+        {
+            Name = name,
+            LastUpdated = now.ToString("o"),
+            ContentFingerprint = fp
+        }, ct);
+
+        var album = await _db.GetAlbumMetaByIdAsync(ns, albumId, ct);
+        if (album != null && string.IsNullOrEmpty(album.DeletedAt))
+        {
+            await PersistAlbumMetaAsync(
+                albumId, album.Title, album.IsPasswordProtected, album.ProtectionChangedTicks, album.SortOrder, null, ct);
+        }
+        return true;
+    }
+
     public async Task<GalleryImage> UpsertImageFromRawBytesAsync(
         string albumId,
         string imageId,

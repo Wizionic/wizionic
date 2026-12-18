@@ -18,6 +18,7 @@
 @inject IGalleryStore GalleryStore
 @inject IConversationStore ConversationStore
 @inject IChatMediaLibrary ChatMedia
+@inject MediaRenameService MediaRename
 @inject IAuthService AuthService
 @inject IGallerySyncBridge SyncBridge
 @inject IStorageQuotaService StorageQuota
@@ -126,6 +127,12 @@
                         <span style="font-size:0.9rem; color:var(--cf-text-muted);">
                             @(current?.Name ?? "Photo") @(live.Count > 0 ? $"({Math.Max(idx, 0) + 1} / {live.Count})" : "")
                         </span>
+                        <button type="button" class="menu-button"
+                                title="Rename file"
+                                aria-label="Rename @(current?.Name ?? "file")"
+                                @onclick="() => OpenRenameImageDialog(lightboxImageId)">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </button>
                     </div>
                     <div class="gallery-lightbox-stage">
                         <button type="button" class="gallery-nav-btn gallery-nav-btn--prev" disabled="@(idx <= 0)" @onclick="LightboxPrev" title="Previous">
@@ -418,6 +425,10 @@
                     Make Video
                 </div>
             }
+            <div @onclick="() => OpenRenameImageDialog(openTileMenuId)">
+                <button type="button" class="menu-button"><i class="cf-icon bi bi-pencil"></i></button>
+                Rename…
+            </div>
             <div @onclick="() => DownloadImage(openTileMenuId)">
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-download"></i></button>
                 Download
@@ -551,14 +562,25 @@
         <div class="newnote-overlay" @onclick="CancelNameDialog">
             <div class="newnote-modal" @onclick:stopPropagation>
                 <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">
-                    @(nameDialogMode == NameDialogMode.Create ? "New Album" : "Rename Album")
+                    @(nameDialogMode switch
+                    {
+                        NameDialogMode.Create => "New Album",
+                        NameDialogMode.Rename => "Rename Album",
+                        _ => "Rename file"
+                    })
                 </h4>
                 <input type="text"
                        @bind="nameDialogTitle"
                        @bind:event="oninput"
-                       placeholder="Album name..."
+                       maxlength="240"
+                       aria-label="@(nameDialogMode == NameDialogMode.RenameItem ? "File name" : "Album name")"
+                       placeholder="@(nameDialogMode == NameDialogMode.RenameItem ? "File name..." : "Album name...")"
                        class="newnote-input"
                        @onkeydown="NameDialogKeyHandler" />
+                @if (!string.IsNullOrWhiteSpace(nameDialogError))
+                {
+                    <p style="margin:8px 0 0 0;font-size:0.82rem;color:var(--cf-error-fg, #c00);" role="alert">@nameDialogError</p>
+                }
                 <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
                     <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="CancelNameDialog">Cancel</button>
                     <button type="button" class="newnote-btn newnote-btn-primary" @onclick="ConfirmNameDialog" disabled="@(string.IsNullOrWhiteSpace(nameDialogTitle))">
@@ -672,10 +694,13 @@
     private enum LayoutMode { Masonry, Square }
     private LayoutMode layoutMode = LayoutMode.Masonry;
 
-    private enum NameDialogMode { None, Create, Rename }
+    private enum NameDialogMode { None, Create, Rename, RenameItem }
     private NameDialogMode nameDialogMode = NameDialogMode.None;
     private string? nameDialogAlbumId;
+    private string? renameImageId;
+    private string renameImageOriginalName = "";
     private string nameDialogTitle = "";
+    private string? nameDialogError;
 
     private bool showDeleteConfirm;
     private string deleteConfirmTitle = "";
@@ -1883,7 +1908,10 @@
     {
         nameDialogMode = NameDialogMode.Create;
         nameDialogAlbumId = null;
+        renameImageId = null;
+        renameImageOriginalName = "";
         nameDialogTitle = "";
+        nameDialogError = null;
     }
 
     private void OpenRenameDialog(string? albumId)
@@ -1892,22 +1920,76 @@
         if (string.IsNullOrEmpty(albumId)) return;
         nameDialogMode = NameDialogMode.Rename;
         nameDialogAlbumId = albumId;
+        renameImageId = null;
+        renameImageOriginalName = "";
         nameDialogTitle = albums.FirstOrDefault(a => a.Id == albumId)?.Title ?? "";
+        nameDialogError = null;
+    }
+
+    private void OpenRenameImageDialog(string? imageId)
+    {
+        CloseTileMenu();
+        if (string.IsNullOrEmpty(imageId) || string.IsNullOrEmpty(activeAlbumId))
+            return;
+        var img = currentImages.FirstOrDefault(i =>
+            string.Equals(i.Id, imageId, StringComparison.OrdinalIgnoreCase));
+        if (img is null)
+            return;
+
+        nameDialogMode = NameDialogMode.RenameItem;
+        nameDialogAlbumId = null;
+        renameImageId = img.Id;
+        renameImageOriginalName = img.Name;
+        nameDialogTitle = img.Name;
+        nameDialogError = null;
     }
 
     private void CancelNameDialog()
     {
         nameDialogMode = NameDialogMode.None;
         nameDialogAlbumId = null;
+        renameImageId = null;
+        renameImageOriginalName = "";
         nameDialogTitle = "";
+        nameDialogError = null;
     }
 
     private async Task ConfirmNameDialog()
     {
         if (nameDialogMode == NameDialogMode.Create)
             await ConfirmCreateAlbum();
-        else
+        else if (nameDialogMode == NameDialogMode.Rename)
             await ConfirmRename();
+        else if (nameDialogMode == NameDialogMode.RenameItem)
+            await ConfirmRenameImage();
+    }
+
+    private async Task ConfirmRenameImage()
+    {
+        if (string.IsNullOrEmpty(renameImageId) || string.IsNullOrEmpty(activeAlbumId))
+            return;
+        nameDialogError = null;
+        var imageId = renameImageId;
+        var result = await MediaRename.RenameCreationsItemAsync(
+            activeAlbumId,
+            imageId,
+            nameDialogTitle,
+            renameImageOriginalName);
+        if (!result.Ok)
+        {
+            nameDialogError = result.Message;
+            return;
+        }
+
+        CancelNameDialog();
+        var idx = currentImages.FindIndex(i =>
+            string.Equals(i.Id, imageId, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+            currentImages[idx] = currentImages[idx] with { Name = result.Name };
+        InvalidateLiveImages();
+        backupStatus = $"Renamed to “{result.Name}”.";
+        backupStatusError = false;
+        StateHasChanged();
     }
 
     private async Task ConfirmCreateAlbum()
