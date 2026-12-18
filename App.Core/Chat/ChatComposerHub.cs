@@ -39,6 +39,9 @@ public static class ChatComposerHub
     public const string ModeImageToVideo = "image-to-video";
     public const string ModeTextToVideo = "text-to-video";
     public const string ModeImageTo3D = "image-to-3d";
+    public const string ModeTextToSpeech = "text-to-speech";
+    public const string ModeGenerateMusic = "generate-music";
+    public const string ModeGenerateSfx = "generate-sfx";
 
     public static ChatComposerHubState Build(
         ChatComposerCapabilities capabilities,
@@ -127,6 +130,39 @@ public static class ChatComposerHub
                     ? "Make a 3D model from the attached image"
                     : "No Lemonade 3D model is installed. Install one on the Lemonade page and refresh models.");
 
-        return new ChatComposerHubState(summary, modalities, [imageAction, videoAction, threeDAction]);
+        var ttsAction = new ChatComposerDialogAction(
+            "tts",
+            "Text to speech…",
+            "bi-mic",
+            ModeTextToSpeech,
+            capabilities.Tts,
+            capabilities.Tts
+                ? "Generate a voiceover from text using the active profile's voice"
+                : "No text-to-speech model is configured for this profile.");
+
+        var musicAction = new ChatComposerDialogAction(
+            "music",
+            "Generate music…",
+            "bi-music-note-beamed",
+            ModeGenerateMusic,
+            capabilities.Audio,
+            capabilities.Audio
+                ? "Generate a music track locally with Lemonade"
+                : "No Lemonade audio-generation model is installed. Install one on the Lemonade page and refresh models.");
+
+        var sfxAction = new ChatComposerDialogAction(
+            "sfx",
+            "Generate sound effect…",
+            "bi-soundwave",
+            ModeGenerateSfx,
+            capabilities.Audio,
+            capabilities.Audio
+                ? "Generate a short sound effect locally with Lemonade"
+                : "No Lemonade audio-generation model is installed. Install one on the Lemonade page and refresh models.");
+
+        return new ChatComposerHubState(
+            summary,
+            modalities,
+            [imageAction, videoAction, threeDAction, ttsAction, musicAction, sfxAction]);
     }
 }

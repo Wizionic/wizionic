@@ -1311,6 +1311,14 @@
                   ConversationId="@(activeConvoId ?? "_default")"
                   OnCompleted="OnVideoCompleted" />
 
+<TextToSpeechDialog @bind-IsVisible="showTtsDialog"
+                    ModelId="@selectedModel"
+                    OnCompleted="OnGeneratedAudioCompleted" />
+
+<AudioGenerationDialog @bind-IsVisible="showAudioDialog"
+                       InitialMode="@audioDialogMode"
+                       OnCompleted="OnGeneratedAudioCompleted" />
+
 @code {
     string currentUser = "LocalUser";
     string selectedModel = ""; // will be set to a valid model from the current list in OnInitializedAsync
@@ -1356,6 +1364,9 @@
     string? videoSourceBase64;
     string? videoSourceContentType;
     string? videoSourceName;
+    bool showTtsDialog;
+    bool showAudioDialog;
+    string audioDialogMode = GeneratedAudioClipKinds.Music;
 
     string? imagePreviewUrl;
     string? imagePreviewName;
@@ -1571,6 +1582,17 @@
             case ChatComposerHub.ModeImageTo3D:
                 if (pendingImage is not null)
                     Open3DFromImage(pendingImage);
+                break;
+            case ChatComposerHub.ModeTextToSpeech:
+                showTtsDialog = true;
+                break;
+            case ChatComposerHub.ModeGenerateMusic:
+                audioDialogMode = GeneratedAudioClipKinds.Music;
+                showAudioDialog = true;
+                break;
+            case ChatComposerHub.ModeGenerateSfx:
+                audioDialogMode = GeneratedAudioClipKinds.Sfx;
+                showAudioDialog = true;
                 break;
         }
     }
@@ -5345,6 +5367,74 @@
             Timestamp: now,
             Attachments: new List<Attachment> { att },
             ToolTrace: $"[{now:HH:mm:ss.fff}] 🎬 Video generate · Lemonade · {label}",
+            ItemId: Guid.NewGuid().ToString("N"),
+            ModifiedAt: now));
+
+        RequestScrollToBottom();
+        messages[^1] = await SaveProjectOutputs(messages[^1]);
+        await SaveCurrentConvo();
+    }
+
+    async Task OnGeneratedAudioCompleted(GeneratedAudioClip clip)
+    {
+        await AppendGeneratedAudioMessageAsync(clip);
+        StateHasChanged();
+    }
+
+    async Task AppendGeneratedAudioMessageAsync(GeneratedAudioClip clip)
+    {
+        if (clip.Bytes is not { Length: > 0 })
+            return;
+
+        if (string.IsNullOrEmpty(activeConvoId))
+        {
+            activeConvoId = Guid.NewGuid().ToString("N");
+            await ConversationStore.SetLastConvoIdAsync(activeConvoId);
+        }
+
+        var now = DateTime.UtcNow;
+        var kind = string.IsNullOrWhiteSpace(clip.Kind) ? GeneratedAudioClipKinds.Speech : clip.Kind;
+        var prompt = string.IsNullOrWhiteSpace(clip.Prompt) ? "" : clip.Prompt.Trim();
+        var isSpeech = string.Equals(kind, GeneratedAudioClipKinds.Speech, StringComparison.OrdinalIgnoreCase);
+        var isMusic = string.Equals(kind, GeneratedAudioClipKinds.Music, StringComparison.OrdinalIgnoreCase);
+        var userLine = isSpeech
+            ? $"(Text to speech) {prompt}"
+            : isMusic
+                ? $"(Generate music) {prompt}"
+                : $"(Generate sound effect) {prompt}";
+        var model = string.IsNullOrWhiteSpace(clip.Model) ? "Lemonade" : clip.Model.Trim();
+        var caption = isSpeech
+            ? $"Generated voiceover with {model}."
+            : $"Generated {(isMusic ? "music" : "sound effect")} ({clip.DurationSeconds:0.#}s) with {model}.";
+        caption += "\n\nAvailable in this chat and under Creations → Audio until this chat is deleted.";
+        var icon = isSpeech ? "🗣️" : isMusic ? "🎵" : "🔊";
+        var traceLabel = isSpeech ? "Text to speech" : isMusic ? "Generate music" : "Generate sound effect";
+
+        messages.Add(new ChatMessage(
+            Role: "user",
+            Content: userLine.TrimEnd(),
+            Timestamp: now,
+            User: currentUser,
+            ItemId: Guid.NewGuid().ToString("N"),
+            ModifiedAt: now));
+
+        var contentType = string.IsNullOrWhiteSpace(clip.ContentType) ? "audio/wav" : clip.ContentType;
+        var fileName = string.IsNullOrWhiteSpace(clip.FileName)
+            ? $"generated-audio-{now:yyyyMMdd-HHmmss}.{AudioFileFormats.ExtensionForContentType(contentType, "wav")}"
+            : clip.FileName;
+        var att = new Attachment(
+            fileName,
+            contentType,
+            Convert.ToBase64String(clip.Bytes),
+            clip.Bytes.LongLength);
+
+        messages.Add(new ChatMessage(
+            Role: "assistant",
+            Content: caption,
+            ModelUsed: clip.Model,
+            Timestamp: now,
+            Attachments: new List<Attachment> { att },
+            ToolTrace: $"[{now:HH:mm:ss.fff}] {icon} {traceLabel} · {model}",
             ItemId: Guid.NewGuid().ToString("N"),
             ModifiedAt: now));
 

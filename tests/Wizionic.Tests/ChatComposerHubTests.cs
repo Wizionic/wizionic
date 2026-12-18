@@ -57,7 +57,7 @@ public class ChatComposerHubTests
     }
 
     [Fact]
-    public void Pending_image_switches_the_three_dialogs_to_source_image_modes()
+    public void Pending_image_switches_the_source_image_dialogs()
     {
         var state = ChatComposerHub.Build(RichProfile, hasPendingImage: true,
             canGenerateImage: true, canEditImage: true, has3DModel: true,
@@ -76,6 +76,34 @@ public class ChatComposerHubTests
     }
 
     [Fact]
+    public void Audio_and_text_to_speech_actions_follow_profile_capabilities()
+    {
+        var state = ChatComposerHub.Build(RichProfile, hasPendingImage: false,
+            canGenerateImage: true, canEditImage: true, has3DModel: true,
+            hasVideoModel: true, hasImageToVideoModel: true);
+
+        var tts = state.Actions.Single(a => a.Id == "tts");
+        var music = state.Actions.Single(a => a.Id == "music");
+        var sfx = state.Actions.Single(a => a.Id == "sfx");
+        Assert.True(tts.Enabled);
+        Assert.Equal(ChatComposerHub.ModeTextToSpeech, tts.Mode);
+        Assert.True(music.Enabled);
+        Assert.Equal(ChatComposerHub.ModeGenerateMusic, music.Mode);
+        Assert.True(sfx.Enabled);
+        Assert.Equal(ChatComposerHub.ModeGenerateSfx, sfx.Mode);
+
+        var none = ChatComposerHub.Build(RichProfile with { Tts = false, Audio = false },
+            hasPendingImage: false,
+            canGenerateImage: true, canEditImage: true, has3DModel: true,
+            hasVideoModel: true, hasImageToVideoModel: true);
+        Assert.False(none.Actions.Single(a => a.Id == "tts").Enabled);
+        Assert.Contains("No text-to-speech model", none.Actions.Single(a => a.Id == "tts").Title);
+        Assert.False(none.Actions.Single(a => a.Id == "music").Enabled);
+        Assert.False(none.Actions.Single(a => a.Id == "sfx").Enabled);
+        Assert.Contains("No Lemonade audio-generation model", none.Actions.Single(a => a.Id == "music").Title);
+    }
+
+    [Fact]
     public void Missing_models_disable_the_dependent_actions_with_explanations()
     {
         var state = ChatComposerHub.Build(new ChatComposerCapabilities(
@@ -89,6 +117,9 @@ public class ChatComposerHubTests
         Assert.Contains("No image-edit model", state.Actions[0].Title);
         Assert.Contains("No image-to-video model", state.Actions[1].Title);
         Assert.Contains("No Lemonade 3D model", state.Actions[2].Title);
+        Assert.Contains("No text-to-speech model", state.Actions[3].Title);
+        Assert.Contains("No Lemonade audio-generation model", state.Actions[4].Title);
+        Assert.Contains("No Lemonade audio-generation model", state.Actions[5].Title);
     }
 
     [Fact]
