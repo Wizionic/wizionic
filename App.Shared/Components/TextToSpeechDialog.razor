@@ -1,0 +1,260 @@
+@using App.Core.Speech
+@implements IDisposable
+@inject ISpeechSynthesisService SpeechSynthesis
+
+@if (IsVisible)
+{
+    <div class="newnote-overlay" @onclick="Close">
+        <div class="newnote-modal" @onclick:stopPropagation
+             role="dialog" aria-modal="true" aria-labelledby="tts-dialog-title"
+             style="max-width:620px;width:calc(100vw - 2rem);max-height:90vh;overflow:auto;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+                <div style="min-width:0;">
+                    <h4 id="tts-dialog-title" style="margin:0 0 4px 0;font-size:1.1rem;">
+                        <i class="bi bi-mic" aria-hidden="true"></i> Text to speech
+                    </h4>
+                    <p style="margin:0;font-size:0.85rem;color:var(--color-text-muted);">
+                        Turn text into a voiceover clip using the active profile’s Text-to-speech model and Voice.
+                    </p>
+                </div>
+                <button type="button" class="btn btn-link-style" @onclick="Close" title="Close" aria-label="Close" disabled="@_busy">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            @if (_selection is null)
+            {
+                <div class="cf-info-box" style="margin-top:0.85rem;font-size:0.82rem;">
+                    No text-to-speech model is configured for the active profile. Pick a Text-to-speech provider
+                    under Model profiles (or install a Lemonade TTS model), then try again.
+                </div>
+            }
+            else
+            {
+                <div class="cf-info-box" style="margin-top:0.85rem;font-size:0.8rem;">
+                    <i class="bi bi-volume-up" aria-hidden="true"></i>
+                    Using <strong>@_selection.Label</strong>
+                </div>
+            }
+
+            <label style="font-size:0.8rem;margin:0.85rem 0 0 0;display:block;">
+                Text
+                <textarea class="form-control" rows="5" maxlength="@SpeechSynthesisLimits.MaxCharacters"
+                          @bind="_text" @bind:event="oninput" disabled="@_busy"
+                          placeholder="Type the narration or voiceover text…"
+                          style="margin-top:2px;resize:vertical;"></textarea>
+            </label>
+            <div style="display:flex;justify-content:space-between;gap:0.75rem;margin-top:0.25rem;font-size:0.72rem;color:var(--cf-text-muted);">
+                <span>Uses the profile Voice; change it in Model profiles.</span>
+                <span aria-live="polite">@_text.Length / @SpeechSynthesisLimits.MaxCharacters</span>
+            </div>
+
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;margin-top:0.75rem;">
+                <label style="font-size:0.8rem;margin:0;max-width:12rem;">
+                    Speed (0.5–2.0)
+                    <input type="number" class="form-control" min="0.5" max="2.0" step="0.05"
+                           @bind="_speed" disabled="@_busy" style="margin-top:2px;" />
+                </label>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="setup-msg is-err" role="alert" style="margin-top:0.75rem;white-space:pre-wrap;">@_error</div>
+            }
+
+            @if (_busy || !string.IsNullOrEmpty(_progressText))
+            {
+                <div class="setup-progress" role="status" aria-live="polite" style="margin-top:0.75rem;">
+                    <div>@(_busy ? "Generating speech…" : _progressText)</div>
+                    @if (_busy)
+                    {
+                        <div class="setup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="margin-top:6px;">
+                            <div class="setup-progress-bar is-indeterminate"></div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:1rem;">
+                @if (_busy)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Cancel voiceover</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="GenerateAsync"
+                            disabled="@(_selection is null
+                                        || string.IsNullOrWhiteSpace(_text)
+                                        || _text.Trim().Length > SpeechSynthesisLimits.MaxCharacters)">
+                        <i class="bi bi-mic"></i> Generate speech
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
+    /// <summary>Optional chat picker/catalog id used to resolve the active profile's TTS selection.</summary>
+    [Parameter] public string? ModelId { get; set; }
+    [Parameter] public EventCallback<GeneratedAudioClip> OnCompleted { get; set; }
+
+    private SpeechSynthesisSelection? _selection;
+    private string _text = "";
+    private double _speed = 1.0;
+    private string? _error;
+    private string? _progressText;
+    private bool _busy;
+    private bool _wasVisible;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnParametersSet()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _text = "";
+            _speed = 1.0;
+            _error = null;
+            _progressText = null;
+            _busy = false;
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
+            _selection = SpeechSynthesis.ResolveSelection(ModelId);
+        }
+        _wasVisible = IsVisible;
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_busy)
+            return;
+        if (_selection is null)
+        {
+            _error = "No text-to-speech model is configured for the active profile.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_text))
+        {
+            _error = "Enter the text to speak.";
+            return;
+        }
+
+        var input = _text.Trim();
+        if (input.Length > SpeechSynthesisLimits.MaxCharacters)
+        {
+            _error = $"That narration is too long for one clip (limit about {SpeechSynthesisLimits.MaxCharacters} characters).";
+            return;
+        }
+
+        var speed = Math.Clamp(_speed <= 0 ? 1.0 : _speed, 0.5, 2.0);
+        _speed = speed;
+
+        _busy = true;
+        _error = null;
+        _progressText = "Generating speech…";
+        _cts?.Cancel();
+        _cts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        var wasCancelled = false;
+
+        SpeechSynthesisResult result;
+        try
+        {
+            result = await SpeechSynthesis.SynthesizeAsync(new SpeechSynthesisRequest(
+                Input: input,
+                Selection: _selection,
+                Speed: speed,
+                ResponseFormat: "wav"), cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            wasCancelled = true;
+            result = SpeechSynthesisResult.Fail("Text-to-speech was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            result = SpeechSynthesisResult.Fail(ex.Message);
+        }
+        finally
+        {
+            wasCancelled = wasCancelled || cts.IsCancellationRequested;
+            _busy = false;
+            if (ReferenceEquals(_cts, cts))
+                _cts = null;
+            cts.Dispose();
+        }
+
+        if (wasCancelled
+            || (result.Error?.Contains("cancelled", StringComparison.OrdinalIgnoreCase) == true))
+        {
+            _error = null;
+            _progressText = "Text-to-speech was cancelled.";
+            return;
+        }
+
+        if (!result.Success || result.AudioBytes is not { Length: > 0 })
+        {
+            _error = result.Error ?? "Text-to-speech failed.";
+            _progressText = null;
+            return;
+        }
+
+        var contentType = AudioFileFormats.NormalizeContentType(result.ContentType, "wav");
+        var fileName = AudioFileFormats.BuildVoiceoverFileName(
+            result.Voice ?? _selection.Voice,
+            result.Model ?? _selection.Model,
+            contentType,
+            DateTime.UtcNow);
+
+        _progressText = null;
+        _error = null;
+        var clip = new GeneratedAudioClip(
+            Bytes: result.AudioBytes,
+            ContentType: contentType,
+            FileName: fileName,
+            Kind: GeneratedAudioClipKinds.Speech,
+            Prompt: input,
+            Model: result.Model ?? _selection.Model,
+            Provider: result.Provider ?? _selection.Provider,
+            Voice: result.Voice ?? _selection.Voice);
+
+        await OnCompleted.InvokeAsync(clip);
+        await CloseAsync();
+    }
+
+    private void Cancel()
+    {
+        if (!_busy)
+            return;
+        _progressText = "Cancelling voiceover…";
+        _cts?.Cancel();
+        StateHasChanged();
+    }
+
+    private Task Close()
+    {
+        if (_busy)
+            return Task.CompletedTask;
+        return CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _cts?.Cancel();
+        _error = null;
+        _progressText = null;
+        _wasVisible = false;
+        await IsVisibleChanged.InvokeAsync(false);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

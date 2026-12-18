@@ -1,0 +1,427 @@
+@using App.Core.Lemonade
+@using App.Core.Speech
+@implements IDisposable
+@inject ILemonadeAudioService Audio
+
+@if (IsVisible)
+{
+    var isMusic = IsMusic;
+    <div class="newnote-overlay" @onclick="Close">
+        <div class="newnote-modal" @onclick:stopPropagation
+             role="dialog" aria-modal="true" aria-labelledby="audio-generation-title"
+             style="max-width:680px;width:calc(100vw - 2rem);max-height:90vh;overflow:auto;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+                <div style="min-width:0;">
+                    <h4 id="audio-generation-title" style="margin:0 0 4px 0;font-size:1.1rem;">
+                        <i class="bi @(isMusic ? "bi-music-note-beamed" : "bi-soundwave")" aria-hidden="true"></i>
+                        @(isMusic ? "Generate music" : "Generate sound effect")
+                    </h4>
+                    <p style="margin:0;font-size:0.85rem;color:var(--color-text-muted);">
+                        @(isMusic
+                            ? "Create a music track locally with Lemonade (ACE-Step)."
+                            : "Create a short sound effect locally with Lemonade (ThinkSound).")
+                    </p>
+                </div>
+                <button type="button" class="btn btn-link-style" @onclick="Close" title="Close" aria-label="Close" disabled="@_busy">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.85rem;" role="group" aria-label="Audio type">
+                <button type="button" class="btn @(isMusic ? "btn-primary" : "btn-outline-secondary")"
+                        aria-pressed="@(isMusic ? "true" : "false")"
+                        disabled="@_busy"
+                        @onclick="() => SetMode(GeneratedAudioClipKinds.Music)">
+                    <i class="bi bi-music-note-beamed" aria-hidden="true"></i> Music
+                </button>
+                <button type="button" class="btn @(!isMusic ? "btn-primary" : "btn-outline-secondary")"
+                        aria-pressed="@(!isMusic ? "true" : "false")"
+                        disabled="@_busy"
+                        @onclick="() => SetMode(GeneratedAudioClipKinds.Sfx)">
+                    <i class="bi bi-soundwave" aria-hidden="true"></i> Sound effect
+                </button>
+            </div>
+
+            @if (_models.Count == 0)
+            {
+                <div class="cf-info-box" style="margin-top:0.85rem;font-size:0.82rem;">
+                    No Lemonade audio-generation model is available. Install a model labeled
+                    <strong>audio-generation</strong> (for example ACE-Step-Music or ThinkSound-SFX) on the
+                    <a href="/lemonade" @onclick:stopPropagation>Lemonade page</a>, then refresh models.
+                </div>
+            }
+            else
+            {
+                <div style="display:flex;gap:0.7rem;flex-wrap:wrap;align-items:flex-end;margin-top:0.85rem;">
+                    <label style="font-size:0.8rem;margin:0;flex:1 1 220px;">
+                        Model
+                        <select class="form-control" @bind="_selectedModel" disabled="@_busy" style="margin-top:2px;">
+                            @foreach (var model in _models)
+                            {
+                                <option value="@model">@(Audio.GetModelLabel(model) ?? model)</option>
+                            }
+                        </select>
+                    </label>
+                    <label style="font-size:0.8rem;margin:0;max-width:12rem;">
+                        Duration (seconds, @(isMusic ? "3–180" : "1–30"))
+                        <input type="number" class="form-control"
+                               min="@(isMusic ? 3 : 1)" max="@(isMusic ? 180 : 30)"
+                               @bind="_durationSeconds" disabled="@_busy" style="margin-top:2px;" />
+                    </label>
+                </div>
+
+                @if (isMusic && !Audio.HasMusicModel)
+                {
+                    <div class="cf-info-box" style="margin-top:0.55rem;font-size:0.78rem;">
+                        No dedicated music model is installed, so the fallback audio model is being used.
+                        Install ACE-Step-Music on the Lemonade page for better music results.
+                    </div>
+                }
+                else if (!isMusic && !Audio.HasSfxModel)
+                {
+                    <div class="cf-info-box" style="margin-top:0.55rem;font-size:0.78rem;">
+                        No dedicated sound-effect model is installed, so the fallback audio model is being used.
+                        Install ThinkSound-SFX on the Lemonade page for better sound effects.
+                    </div>
+                }
+            }
+
+            <label style="font-size:0.8rem;margin:0.75rem 0 0 0;display:block;">
+                @(isMusic ? "Style description" : "Sound description")
+                <textarea class="form-control" rows="2" @bind="_prompt" @bind:event="oninput" disabled="@_busy"
+                          placeholder="@(isMusic
+                              ? "warm acoustic folk ballad, fingerpicked guitar, gentle female vocals"
+                              : "glass shattering on a stone floor")"
+                          style="margin-top:2px;resize:vertical;"></textarea>
+            </label>
+
+            @if (isMusic)
+            {
+                <label style="font-size:0.8rem;margin:0.75rem 0 0 0;display:block;">
+                    Lyrics <span style="color:var(--cf-text-muted);">(optional — leave blank for instrumental)</span>
+                    <textarea class="form-control" rows="3" @bind="_lyrics" disabled="@_busy"
+                              placeholder="[verse]&#10;…&#10;[chorus]&#10;…"
+                              style="margin-top:2px;resize:vertical;"></textarea>
+                </label>
+                <div style="display:flex;gap:0.7rem;flex-wrap:wrap;align-items:flex-end;margin-top:0.65rem;">
+                    <label style="font-size:0.8rem;margin:0;max-width:12rem;">
+                        Vocal language <span style="color:var(--cf-text-muted);">(optional)</span>
+                        <input type="text" class="form-control" maxlength="20" @bind="_vocalLanguage"
+                               disabled="@_busy" placeholder="en" style="margin-top:2px;" />
+                    </label>
+                </div>
+            }
+
+            <details style="font-size:0.82rem;margin-top:0.75rem;">
+                <summary style="cursor:pointer;color:var(--cf-text-muted);">Advanced options</summary>
+                <div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin-top:0.5rem;">
+                    <label style="flex:1 1 120px;">
+                        Steps
+                        <input type="number" class="form-control" min="1" step="1" @bind="_stepsText"
+                               disabled="@_busy" placeholder="model default" style="margin-top:2px;" />
+                    </label>
+                    @if (!isMusic)
+                    {
+                        <label style="flex:1 1 120px;">
+                            CFG
+                            <input type="number" class="form-control" min="0" step="0.1" @bind="_cfgText"
+                                   disabled="@_busy" placeholder="model default" style="margin-top:2px;" />
+                        </label>
+                    }
+                    <label style="flex:1 1 120px;">
+                        Seed
+                        <input type="text" class="form-control" @bind="_seedText" disabled="@_busy"
+                               placeholder="random" style="margin-top:2px;" />
+                    </label>
+                </div>
+            </details>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="setup-msg is-err" role="alert" style="margin-top:0.75rem;white-space:pre-wrap;">@_error</div>
+            }
+
+            @if (_busy || !string.IsNullOrEmpty(_progressText))
+            {
+                <div class="setup-progress" role="status" aria-live="polite" style="margin-top:0.75rem;">
+                    <div>@(_busy ? (_progressText ?? "Generating audio…") : _progressText)</div>
+                    @if (_busy)
+                    {
+                        <div class="setup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="margin-top:6px;">
+                            <div class="setup-progress-bar is-indeterminate"></div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:1rem;">
+                @if (_busy)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Cancel job</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="GenerateAsync"
+                            disabled="@(_models.Count == 0
+                                        || string.IsNullOrWhiteSpace(_selectedModel)
+                                        || string.IsNullOrWhiteSpace(_prompt))">
+                        <i class="bi @(isMusic ? "bi-music-note-beamed" : "bi-soundwave")"></i>
+                        @(isMusic ? "Generate music" : "Generate sound effect")
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
+    /// <summary>Preferred starting mode: <see cref="GeneratedAudioClipKinds.Music"/> or Sfx.</summary>
+    [Parameter] public string InitialMode { get; set; } = GeneratedAudioClipKinds.Music;
+    [Parameter] public EventCallback<GeneratedAudioClip> OnCompleted { get; set; }
+
+    private readonly List<string> _models = new();
+    private string _mode = GeneratedAudioClipKinds.Music;
+    private string? _selectedModel;
+    private string _prompt = "";
+    private string _lyrics = "";
+    private string _vocalLanguage = "";
+    private int _durationSeconds = 30;
+    private string _stepsText = "";
+    private string _cfgText = "";
+    private string _seedText = "";
+    private string? _error;
+    private string? _progressText;
+    private bool _busy;
+    private bool _wasVisible;
+    private CancellationTokenSource? _cts;
+
+    private bool IsMusic => !string.Equals(_mode, GeneratedAudioClipKinds.Sfx, StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnParametersSet()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _mode = string.Equals(InitialMode, GeneratedAudioClipKinds.Sfx, StringComparison.OrdinalIgnoreCase)
+                ? GeneratedAudioClipKinds.Sfx
+                : GeneratedAudioClipKinds.Music;
+            _prompt = "";
+            _lyrics = "";
+            _vocalLanguage = "";
+            _durationSeconds = IsMusic ? 30 : 5;
+            _stepsText = "";
+            _cfgText = "";
+            _seedText = "";
+            _error = null;
+            _progressText = null;
+            _busy = false;
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
+            LoadModels();
+        }
+        _wasVisible = IsVisible;
+    }
+
+    private void LoadModels()
+    {
+        _models.Clear();
+        _models.AddRange(Audio.ModelNames);
+        var preferred = IsMusic ? Audio.DefaultMusicModel : Audio.DefaultSfxModel;
+        _selectedModel = !string.IsNullOrWhiteSpace(preferred)
+                         && _models.Any(m => m.Equals(preferred, StringComparison.OrdinalIgnoreCase))
+            ? _models.First(m => m.Equals(preferred, StringComparison.OrdinalIgnoreCase))
+            : _models.FirstOrDefault();
+    }
+
+    private void SetMode(string mode)
+    {
+        if (_busy || string.Equals(_mode, mode, StringComparison.OrdinalIgnoreCase))
+            return;
+        _mode = string.Equals(mode, GeneratedAudioClipKinds.Sfx, StringComparison.OrdinalIgnoreCase)
+            ? GeneratedAudioClipKinds.Sfx
+            : GeneratedAudioClipKinds.Music;
+        _durationSeconds = IsMusic ? 30 : 5;
+        _error = null;
+        _progressText = null;
+        LoadModels();
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_busy)
+            return;
+        if (string.IsNullOrWhiteSpace(_prompt))
+        {
+            _error = IsMusic
+                ? "Enter a style description for the music."
+                : "Enter a description for the sound effect.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_selectedModel))
+        {
+            _error = "No Lemonade audio-generation model is available.";
+            return;
+        }
+
+        var duration = IsMusic
+            ? Math.Clamp(_durationSeconds, 3, 180)
+            : Math.Clamp(_durationSeconds, 1, 30);
+        _durationSeconds = duration;
+
+        int? steps = null;
+        if (!string.IsNullOrWhiteSpace(_stepsText))
+        {
+            if (!int.TryParse(_stepsText.Trim(), out var parsedSteps) || parsedSteps <= 0)
+            {
+                _error = "Steps must be a positive whole number.";
+                return;
+            }
+            steps = parsedSteps;
+        }
+
+        double? cfg = null;
+        if (!IsMusic && !string.IsNullOrWhiteSpace(_cfgText))
+        {
+            if (!double.TryParse(_cfgText.Trim(), out var parsedCfg) || parsedCfg <= 0)
+            {
+                _error = "CFG must be a positive number.";
+                return;
+            }
+            cfg = parsedCfg;
+        }
+
+        long? seed = null;
+        if (!string.IsNullOrWhiteSpace(_seedText))
+        {
+            if (!long.TryParse(_seedText.Trim(), out var parsedSeed))
+            {
+                _error = "Seed must be a whole number.";
+                return;
+            }
+            seed = parsedSeed;
+        }
+
+        var isMusic = IsMusic;
+        var prompt = _prompt.Trim();
+        var lyrics = isMusic && !string.IsNullOrWhiteSpace(_lyrics) ? _lyrics.Trim() : null;
+        var vocalLanguage = isMusic && !string.IsNullOrWhiteSpace(_vocalLanguage) ? _vocalLanguage.Trim() : null;
+        var selectedModel = _selectedModel!;
+
+        _busy = true;
+        _error = null;
+        _progressText = "Starting audio generation…";
+        _cts?.Cancel();
+        _cts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        var wasCancelled = false;
+
+        var progress = new Progress<string>(message =>
+        {
+            _progressText = message;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        LemonadeAudioResult result;
+        try
+        {
+            result = await Audio.GenerateAsync(new LemonadeAudioRequest(
+                Prompt: prompt,
+                Model: selectedModel,
+                Lyrics: lyrics,
+                VocalLanguage: vocalLanguage,
+                Duration: duration,
+                Steps: steps,
+                Cfg: cfg,
+                Seed: seed,
+                ResponseFormat: "wav"), progress, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            wasCancelled = true;
+            result = LemonadeAudioResult.Fail("Audio generation was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            result = LemonadeAudioResult.Fail(ex.Message);
+        }
+        finally
+        {
+            wasCancelled = wasCancelled || cts.IsCancellationRequested;
+            _busy = false;
+            if (ReferenceEquals(_cts, cts))
+                _cts = null;
+            cts.Dispose();
+        }
+
+        if (wasCancelled
+            || (result.Error?.Contains("cancelled", StringComparison.OrdinalIgnoreCase) == true))
+        {
+            _error = null;
+            _progressText = "Audio generation was cancelled.";
+            return;
+        }
+
+        if (!result.Success || result.AudioBytes is not { Length: > 0 })
+        {
+            _error = result.Error ?? "Audio generation failed.";
+            _progressText = null;
+            return;
+        }
+
+        var contentType = AudioFileFormats.NormalizeContentType(
+            string.IsNullOrWhiteSpace(result.ContentType) ? "audio/wav" : result.ContentType, "wav");
+        var extension = AudioFileFormats.ExtensionForContentType(contentType, "wav");
+        var kind = isMusic ? GeneratedAudioClipKinds.Music : GeneratedAudioClipKinds.Sfx;
+        var fileName = $"lemonade-{kind}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.{extension}";
+
+        _progressText = null;
+        _error = null;
+        var clip = new GeneratedAudioClip(
+            Bytes: result.AudioBytes,
+            ContentType: contentType,
+            FileName: fileName,
+            Kind: kind,
+            Prompt: prompt,
+            Model: result.Model ?? selectedModel,
+            Provider: "Lemonade",
+            DurationSeconds: duration);
+
+        await OnCompleted.InvokeAsync(clip);
+        await CloseAsync();
+    }
+
+    private void Cancel()
+    {
+        if (!_busy)
+            return;
+        _progressText = "Cancelling audio job…";
+        _cts?.Cancel();
+        StateHasChanged();
+    }
+
+    private Task Close()
+    {
+        if (_busy)
+            return Task.CompletedTask;
+        return CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _cts?.Cancel();
+        _error = null;
+        _progressText = null;
+        _wasVisible = false;
+        await IsVisibleChanged.InvokeAsync(false);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

@@ -62,6 +62,7 @@ builder.Services.AddSingleton<App.Core.Help.IHelpOverlay>(sp => sp.GetRequiredSe
 builder.Services.AddSingleton<App.Core.Help.IHelpIndex, App.Shared.Services.Help.MemoryHelpIndex>();
 builder.Services.AddScoped<App.Shared.Services.Help.HelpEmbeddingClient>();
 builder.Services.AddScoped<App.Core.Storage.ProjectStore>();
+builder.Services.AddScoped<App.Shared.Services.MediaRenameService>();
 builder.Services.AddScoped<App.Shared.Services.ProjectRetrieval>();
 builder.Services.AddScoped<App.Core.Help.IHelpAskService, App.Shared.Services.Help.HelpAskService>();
 builder.Services.AddScoped<ChatModelCatalogService>();

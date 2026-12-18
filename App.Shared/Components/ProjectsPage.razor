@@ -19,6 +19,7 @@
 @inject App.Shared.Services.Projects.IProjectSearchService ProjectSearch
 @inject IGalleryStore GalleryStore
 @inject IChatMediaLibrary ChatMedia
+@inject MediaRenameService MediaRename
 @inject ILemonade3DService Lemonade3D
 @inject ISyncService Sync
 @inject IAuthService Auth
@@ -246,6 +247,12 @@
                  <span class="project-row-meta">Linked from Creations · @MediaLabel(ml.Link.Mime)</span>
                 <time class="project-row-date" datetime="@WhenIso(ml.Link.CreatedTicks, ml.Row.CreatedUtc)" title="Linked on">@WhenLabel(ml.Link.CreatedTicks, ml.Row.CreatedUtc)</time>
                 <div class="project-row-actions">
+                  @if(renameMediaId==ml.Row.Id){
+                    <input class="project-inline-input" aria-label="New filename" maxlength="240" @bind="renameMediaText" @bind:event="oninput" @onkeydown="e=>MediaRenameKeyHandler(e,ml.Row)"/>
+                    <button type="button" class="project-icon-btn" title="Save filename" aria-label="Save filename" @onclick="()=>RenameLinkedMedia(ml.Row,ml.Link)"><i class="bi bi-check2"></i></button>
+                  } else {
+                    <button type="button" class="project-icon-btn" title="Rename file" aria-label="Rename @ml.Link.Title" @onclick="()=>{renameMediaId=ml.Row.Id;renameMediaText=ml.Link.Title;}"><i class="bi bi-pencil"></i></button>
+                  }
                   <button type="button" class="project-icon-btn danger" title="Unlink media" aria-label="Unlink @ml.Link.Title" @onclick="()=>UnlinkMedia(ml.Row)"><i class="bi bi-link-45deg"></i></button>
                 </div>
               </article>
@@ -655,7 +662,7 @@
     private SkillRunLog? LastRunForSkill(string skillId) =>
         projectSkillRuns.FirstOrDefault(l =>
             string.Equals(l.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
-    ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow="";
+    ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow=""; string? renameMediaId; string renameMediaText="";
     Preview? preview; ChatPage? chatView;
     ProjectNotePreview? notePanel; string? notePreviewId, notePreviewEntryId; string notePreviewTitle="";
     ElementReference previewResizer, previewPane;
@@ -696,7 +703,7 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;openChatMenuId=null;chatMenuStyle="";chatRenameId=null;chatRenameTitle="";_savedChatIds.Clear();await ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];renameMediaId=null;renameMediaText="";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;openChatMenuId=null;chatMenuStyle="";chatRenameId=null;chatRenameTitle="";_savedChatIds.Clear();await ClosePreview();
         if(owner==null)return;
         await LoadProjectOrderAsync();
         try
@@ -911,7 +918,7 @@
             .ToList();}
     async Task Select(string? id, string? preferredChat=null)
     {
-        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;CloseChatMenu();CancelChatRename();
+        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;renameMediaId=null;renameMediaText="";draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;CloseChatMenu();CancelChatRename();
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -1046,6 +1053,22 @@
     async Task<Preview> AddFile(string id,IBrowserFile b){var mime=Mime(b.Name);using var s=b.OpenReadStream(ProjectStore.MaxSize);using var mem=new MemoryStream();await s.CopyToAsync(mem);var bytes=mem.ToArray();var f=await Store.AddFileAsync(id,b.Name,mime,bytes);return new(f.Name,mime,bytes,Id:f.Id);}
     Task Upload(InputFileChangeEventArgs e)=>Guard(async()=>{var id=project!;if(!await CommitNoteAsync())return;notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;foreach(var b in e.GetMultipleFiles(20)){var selected=await AddFile(id,b);Sync.ScheduleProjectSync();if(project==id)preview=selected;await Refresh();}});
     Task Rename(ProjectFile f)=>Guard(async()=>{if(string.IsNullOrWhiteSpace(renameText))return;await Store.SaveAsync(f.Id,renameText.Trim(),f with{Name=renameText.Trim()});rename=null;Sync.ScheduleProjectSync();await Refresh();});
+    Task RenameLinkedMedia(LibraryDocument row, ProjectMediaLink link)=>Guard(async()=>{
+        if(string.IsNullOrWhiteSpace(renameMediaText))return;
+        var result=await MediaRename.RenameCreationsItemAsync(link.AlbumId,link.ImageId,renameMediaText,link.Title);
+        if(!result.Ok){status=result.Message;return;}
+        renameMediaId=null;renameMediaText="";
+        status=result.Message;
+        await Refresh();
+        await InvokeAsync(StateHasChanged);
+    });
+    async Task MediaRenameKeyHandler(KeyboardEventArgs e, LibraryDocument row)
+    {
+        if(e.Key=="Escape"){renameMediaId=null;renameMediaText="";return;}
+        if(e.Key!="Enter"||string.IsNullOrWhiteSpace(renameMediaText))return;
+        var ml=mediaLinks.FirstOrDefault(m=>m.Row.Id==row.Id);
+        if(ml.Link is not null)await RenameLinkedMedia(ml.Row,ml.Link);
+    }
     Task Delete(ProjectFile f)=>Guard(async()=>{if(!await JS.InvokeAsync<bool>("confirm",$"Delete {f.Name} from this project and its synced devices?"))return;await Store.RemoveFileAsync(f);Sync.ScheduleProjectSync();await Refresh();});
     int viewRequest;
     Task View(ProjectFile f,int page=1)=>Guard(async()=>{var request=++viewRequest;var id=project;var bytes=await Store.BytesAsync(f);if(request!=viewRequest||id!=project)return;if(bytes==null){status="Waiting for file parts from a synced device.";return;}await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(f.Name,f.Mime,bytes,page,f.Id);draft=null;});

@@ -358,24 +358,69 @@ public sealed class ChatMediaLibrary : IChatMediaLibrary
     public Task SetVirtualMediaThumbnailAsync(string imageId, string thumbnailBase64, CancellationToken ct = default) =>
         MutateVirtualMediaAsync(imageId, (att, _) => (att with { ThumbnailBase64 = thumbnailBase64 }, false), ct);
 
-    private async Task MutateVirtualMediaAsync(
-        string imageId,
-        Func<Attachment, int, (Attachment? Replacement, bool Remove)?> mutate,
-        CancellationToken ct)
+    public async Task<bool> RenameMediaAsync(string imageId, string newName, CancellationToken ct = default)
     {
-        if (!ChatVirtualMedia.TryParseId(imageId, out var kind, out var convoId, out var itemId, out var targetOrdinal))
-            return;
+        if (ChatVirtualMedia.IsId(imageId))
+        {
+            return await MutateVirtualMediaAsync(
+                imageId,
+                (att, _) => (att with { Name = newName }, false),
+                ct);
+        }
+
+        if (!TryParseId(imageId, out var convoId, out var itemId, out var attIndex))
+            return false;
 
         var msgs = await _conversations.LoadConversationAsync(convoId, ct);
         var msgIndex = msgs.FindIndex(m =>
             m.DeletedAt is null
             && MessageMatchesItemId(m, itemId));
         if (msgIndex < 0)
-            return;
+            return false;
 
         var msg = msgs[msgIndex];
         if (msg.Attachments == null || msg.Attachments.Count == 0)
-            return;
+            return false;
+
+        var imageOrdinal = -1;
+        for (var i = 0; i < msg.Attachments.Count; i++)
+        {
+            if (!IsImageAttachment(msg.Attachments[i]))
+                continue;
+            imageOrdinal++;
+            if (imageOrdinal != attIndex)
+                continue;
+
+            var list = msg.Attachments.ToList();
+            list[i] = list[i] with { Name = newName };
+            msgs[msgIndex] = msg with { Attachments = list };
+            await _conversations.SaveConversationAsync(convoId, msgs, ct);
+            var index = await _conversations.LoadIndexAsync(ct);
+            await _conversations.UpdateIndexAfterSaveAsync(convoId, msgs, index, ct);
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task<bool> MutateVirtualMediaAsync(
+        string imageId,
+        Func<Attachment, int, (Attachment? Replacement, bool Remove)?> mutate,
+        CancellationToken ct)
+    {
+        if (!ChatVirtualMedia.TryParseId(imageId, out var kind, out var convoId, out var itemId, out var targetOrdinal))
+            return false;
+
+        var msgs = await _conversations.LoadConversationAsync(convoId, ct);
+        var msgIndex = msgs.FindIndex(m =>
+            m.DeletedAt is null
+            && MessageMatchesItemId(m, itemId));
+        if (msgIndex < 0)
+            return false;
+
+        var msg = msgs[msgIndex];
+        if (msg.Attachments == null || msg.Attachments.Count == 0)
+            return false;
 
         var list = msg.Attachments.ToList();
         var ordinal = 0;
@@ -389,14 +434,14 @@ public sealed class ChatMediaLibrary : IChatMediaLibrary
 
             var action = mutate(att, i);
             if (action is null)
-                return;
+                return false;
             var removed = action.Value.Remove;
             if (removed)
                 list.RemoveAt(i);
             else if (action.Value.Replacement is { } replacement)
                 list[i] = replacement;
 
-            // Caching a poster/thumbnail is metadata only: keep the original message time
+            // Caching a poster/thumbnail or renaming is metadata only: keep the original message time
             // so media views do not reorder old clips as if they were newly generated.
             msgs[msgIndex] = msg with
             {
@@ -406,8 +451,10 @@ public sealed class ChatMediaLibrary : IChatMediaLibrary
             await _conversations.SaveConversationAsync(convoId, msgs, ct);
             var index = await _conversations.LoadIndexAsync(ct);
             await _conversations.UpdateIndexAfterSaveAsync(convoId, msgs, index, ct);
-            return;
+            return true;
         }
+
+        return false;
     }
 
     public async Task<IReadOnlyList<(string AlbumId, string ImageId)>> PrepareLegacyVirtualMediaAsync(

@@ -112,13 +112,14 @@ public static class SyncFingerprint
     public static string ForAlbumImage(string albumId, GalleryImage image)
     {
         // Prefer content hash when full bytes are present (avoids multi-MB JSON serialization).
+        // Include the display name so a metadata-only rename changes the sync fingerprint.
         if (!string.IsNullOrEmpty(image.DataBase64))
         {
             try
             {
                 var raw = Convert.FromBase64String(image.DataBase64);
                 var size = image.Size > 0 ? image.Size : raw.LongLength;
-                return ForAlbumImageRaw(albumId, image.Id, size, raw);
+                return ForAlbumImageRaw(albumId, image.Id, size, raw, image.Name);
             }
             catch
             {
@@ -130,15 +131,17 @@ public static class SyncFingerprint
         return Compute(GalleryImageSyncPayload.Serialize(albumId, GalleryImageSyncPayload.WithoutThumbnail(image)));
     }
 
-    /// <summary>Stable fingerprint from raw image bytes (SHA-256). Matches WASM galleryIngestUpload.</summary>
-    public static string ForAlbumImageRaw(string albumId, string imageId, long size, byte[] rawBytes)
+    /// <summary>Stable fingerprint from raw image bytes + name (SHA-256). Matches WASM galleryIngestUpload.</summary>
+    public static string ForAlbumImageRaw(
+        string albumId, string imageId, long size, byte[] rawBytes, string? name = null)
     {
         var hash = System.Security.Cryptography.SHA256.HashData(rawBytes);
-        return ForAlbumImageHash(albumId, imageId, size, Convert.ToBase64String(hash));
+        return ForAlbumImageHash(albumId, imageId, size, Convert.ToBase64String(hash), name);
     }
 
-    public static string ForAlbumImageHash(string albumId, string imageId, long size, string contentSha256Base64) =>
-        Compute($"img|{albumId}|{imageId}|{size}|{contentSha256Base64}");
+    public static string ForAlbumImageHash(
+        string albumId, string imageId, long size, string contentSha256Base64, string? name = null) =>
+        Compute($"img|{albumId}|{imageId}|{size}|{contentSha256Base64}|{name ?? ""}");
 
     public static string ForBookmark(BrowserBookmark bookmark) =>
         Compute(BookmarkSyncPayload.Serialize(bookmark));

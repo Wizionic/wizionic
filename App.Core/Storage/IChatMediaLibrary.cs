@@ -36,6 +36,13 @@ public interface IChatMediaLibrary
     /// <summary>Remove a virtual item's attachment from its source chat message.</summary>
     Task DeleteVirtualMediaAsync(string imageId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Rename a virtual item by id: either a My Media chat image (<c>chat|...</c>) or
+    /// a generated video/audio/3D attachment (<c>chat-media|...</c>). Updates the source
+    /// message attachment name and returns false when the item is missing.
+    /// </summary>
+    Task<bool> RenameMediaAsync(string imageId, string newName, CancellationToken ct = default);
+
     /// <summary>Persist a poster/thumbnail on the source chat attachment (legacy backfill).</summary>
     Task SetVirtualMediaThumbnailAsync(string imageId, string thumbnailBase64, CancellationToken ct = default);
 
