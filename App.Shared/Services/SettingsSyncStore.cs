@@ -492,10 +492,13 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
 
         var localUrl = NormalizeLemonadeUrl(_keys.LemonadeBaseUrl);
         var incomingUrl = NormalizeLemonadeUrl(dto.BaseUrl);
-        var adoptUrl = !string.IsNullOrWhiteSpace(dto.BaseUrl)
-                       && ShouldAdoptSyncedUrl(dto.BaseUrl, _keys.LemonadeBaseUrl, IsLocalLemonadeUrl);
+        // A cleared local Base URL stays cleared: a peer must not repopulate it.
+        // Malformed peer URLs normalize to blank and are ignored.
+        var adoptUrl = _keys.IsLemonadeConfigured
+                       && !string.IsNullOrWhiteSpace(incomingUrl)
+                       && ShouldAdoptSyncedUrl(incomingUrl, _keys.LemonadeBaseUrl, IsLocalLemonadeUrl);
         if (adoptUrl)
-            await _keys.SetLemonadeBaseUrlAsync(dto.BaseUrl!, ct);
+            await _keys.SetLemonadeBaseUrlAsync(incomingUrl, ct);
 
         var effectiveUrl = adoptUrl ? incomingUrl : localUrl;
         var sameServer = !string.IsNullOrEmpty(incomingUrl)
@@ -577,7 +580,7 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
 
     private static bool IsLocalLemonadeUrl(string? url)
     {
-        var value = LemonadeModelCatalogResolver.NormalizeBaseUrl(url);
+        var value = LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(url);
         return string.Equals(value, "http://localhost:13305", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "http://127.0.0.1:13305", StringComparison.OrdinalIgnoreCase);
     }
@@ -586,7 +589,7 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
         (url ?? "").Trim().TrimEnd('/');
 
     private static string NormalizeLemonadeUrl(string? url) =>
-        LemonadeModelCatalogResolver.NormalizeBaseUrl(url);
+        LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(url);
 
     /// <summary>Non-empty incoming wins; otherwise keep local. Used for additive settings sync.</summary>
     private static string Merge(string? incoming, string? local) =>

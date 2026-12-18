@@ -86,7 +86,7 @@ public sealed class Lemonade3DService : ILemonade3DService
         if (format != "glb" && !SupportsGeometryExport(model))
             format = "glb";
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/3d/generations";
 
         var body = new Dictionary<string, object?>

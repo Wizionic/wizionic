@@ -44,6 +44,9 @@ public sealed class ChatModelCatalogService : IChatModelCatalog
 
         if (modelId.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase))
         {
+            if (!_keyStore.IsLemonadeConfigured)
+                throw new InvalidOperationException(
+                    "Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
             var lemonadeModel = modelId.Split('/', 2)[1];
             var baseUrl = _keyStore.LemonadeBaseUrl.TrimEnd('/') + "/v1/";
             var lemonadeKey = string.IsNullOrWhiteSpace(_keyStore.LemonadeApiKey)
@@ -125,7 +128,11 @@ public sealed class ChatModelCatalogService : IChatModelCatalog
                 KnowledgeCutoff: settings.KnowledgeCutoff));
         }
 
-        foreach (var settings in _keyStore.LemonadeModelSettingsList)
+        // Unconfigured Lemonade has no server to call; keep its cached models out of the picker.
+        IReadOnlyList<LemonadeModelSettings> lemonadeModels = _keyStore.IsLemonadeConfigured
+            ? _keyStore.LemonadeModelSettingsList
+            : Array.Empty<LemonadeModelSettings>();
+        foreach (var settings in lemonadeModels)
         {
             var label = string.IsNullOrWhiteSpace(settings.Label) ? settings.Name : settings.Label;
 

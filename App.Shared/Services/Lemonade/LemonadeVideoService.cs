@@ -102,7 +102,7 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
                 $"Lemonade model “{model}” is not a video model. Choose a model labeled video.");
         }
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/videos";
 
         var body = new Dictionary<string, object?>
@@ -188,7 +188,7 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
         if (string.IsNullOrWhiteSpace(id))
             return new LemonadeVideoStatus("", "failed", Error: "Video job id is required.");
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/videos/" + Uri.EscapeDataString(id);
 
         try
@@ -314,7 +314,7 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
         if (string.IsNullOrWhiteSpace(id))
             return;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/videos/" + Uri.EscapeDataString(id) + "/cancel";
         using var req = LemonadeModelCatalogResolver.CreateRequest(HttpMethod.Post, url, _keyStore.LemonadeApiKey);
         using var resp = await SharedHttp.SendAsync(req, ct);
@@ -326,7 +326,7 @@ public sealed class LemonadeVideoService : ILemonadeVideoService
         LemonadeVideoStatus status,
         CancellationToken ct)
     {
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/videos/" + Uri.EscapeDataString(id) + "/content";
 
         using var req = LemonadeModelCatalogResolver.CreateRequest(HttpMethod.Get, url, _keyStore.LemonadeApiKey);

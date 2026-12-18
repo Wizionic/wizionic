@@ -5,7 +5,8 @@ public interface ILemonadeInstallService
     bool IsSupported { get; }
 
     /// <summary>
-    /// True when Lemonade is already on this PC (running process, API on :13305, CLI, or install folder).
+    /// True when Lemonade is already on this PC (running process, CLI executable, or app
+    /// executable on disk). A leftover settings folder is not an installation.
     /// When true, <see cref="InstallServerAsync"/> must not re-download/reinstall the MSI.
     /// </summary>
     bool IsInstalled { get; }

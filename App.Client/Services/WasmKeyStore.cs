@@ -1310,13 +1310,18 @@ public class WasmKeyStore : IKeyStore
     // --- Lemonade ---
 
     public string LemonadeBaseUrl =>
-        LemonadeModelCatalogResolver.NormalizeBaseUrl(_lemonadeConfig.BaseUrl);
+        LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(_lemonadeConfig.BaseUrl);
+
+    public bool IsLemonadeConfigured =>
+        !string.IsNullOrWhiteSpace(LemonadeBaseUrl);
 
     public string? LemonadeApiKey =>
         string.IsNullOrWhiteSpace(_lemonadeConfig.ApiKey) ? null : _lemonadeConfig.ApiKey.Trim();
 
     public string LemonadeChatEndpoint =>
-        LemonadeBaseUrl.TrimEnd('/') + "/v1/chat/completions";
+        string.IsNullOrWhiteSpace(LemonadeBaseUrl)
+            ? ""
+            : LemonadeBaseUrl.TrimEnd('/') + "/v1/chat/completions";
 
     public List<string> LemonadeModels =>
         GetLemonadeModelSettingsMap().Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
@@ -1355,9 +1360,10 @@ public class WasmKeyStore : IKeyStore
 
     public async Task SetLemonadeBaseUrlAsync(string baseUrl, CancellationToken ct = default)
     {
+        // Blank clears the URL (not configured); non-blank is normalized as usual.
         _lemonadeConfig = _lemonadeConfig with
         {
-            BaseUrl = LemonadeModelCatalogResolver.NormalizeBaseUrl(baseUrl)
+            BaseUrl = LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(baseUrl)
         };
         await SaveLemonadeConfigAsync(ct);
     }
@@ -1497,6 +1503,10 @@ public class WasmKeyStore : IKeyStore
             };
         }
 
+        if (string.IsNullOrWhiteSpace(LemonadeBaseUrl))
+            throw new InvalidOperationException(
+                "Lemonade is not configured. Enter a Base URL first.");
+
         try
         {
             var discovered = await LemonadeModelCatalogResolver.FetchModelsAsync(
@@ -1604,7 +1614,8 @@ public class WasmKeyStore : IKeyStore
 
     private static LemonadeConfig MigrateLemonadeConfig(LemonadeConfig loaded)
     {
-        var baseUrl = LemonadeModelCatalogResolver.NormalizeBaseUrl(loaded.BaseUrl);
+        // Preserve a cleared (blank) Base URL; normalize non-blank values as usual.
+        var baseUrl = LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(loaded.BaseUrl);
         if (loaded.ModelSettings is { Count: > 0 })
             return loaded with { BaseUrl = baseUrl };
 

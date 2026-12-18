@@ -316,6 +316,8 @@
     {
         if (_refreshingModels)
             return;
+        if (!KeyStore.IsLemonadeConfigured)
+            return;
 
         _refreshingModels = true;
         try

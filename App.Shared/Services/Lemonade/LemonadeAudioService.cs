@@ -108,7 +108,7 @@ public sealed class LemonadeAudioService : ILemonadeAudioService
         var settings = _keyStore.GetLemonadeModelSettings(model);
         var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(settings, LemonadeModelRole.Audio) ?? model;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/audio/generations";
 
         var body = new Dictionary<string, object?>

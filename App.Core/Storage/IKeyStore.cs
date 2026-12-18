@@ -144,7 +144,13 @@ public interface IKeyStore
     Task RefreshOllamaModelsFromServerAsync(HttpClient http, string? baseUrl = null, CancellationToken ct = default);
 
     // --- Lemonade (parallel local AI server; independent of Ollama) ---
+    /// <summary>
+    /// Lemonade server origin. Returns <c>""</c> when the user cleared the Base URL
+    /// (not configured); otherwise the normalized URL (default <c>http://localhost:13305</c>).
+    /// </summary>
     string LemonadeBaseUrl { get; }
+    /// <summary>False when the Base URL was cleared, so Lemonade features stay off.</summary>
+    bool IsLemonadeConfigured { get; }
     string? LemonadeApiKey { get; }
     string LemonadeChatEndpoint { get; }
     List<string> LemonadeModels { get; }
@@ -156,6 +162,7 @@ public interface IKeyStore
     string? LemonadeDefaultTtsModel { get; }
     string? LemonadeDefaultSttModel { get; }
     string? LemonadeDefaultVoice { get; }
+    /// <summary>Save the Lemonade Base URL. A blank/whitespace value clears it (not configured).</summary>
     Task SetLemonadeBaseUrlAsync(string baseUrl, CancellationToken ct = default);
     Task SetLemonadeApiKeyAsync(string? apiKey, CancellationToken ct = default);
     Task SetLemonadeModalityDefaultsAsync(
