@@ -3937,13 +3937,6 @@
             return;
         }
 
-        // A bare "make this image 3D" opens the Make it 3D dialog instead of sending a chat turn.
-        // Compound prompts (audio/video/image creation) and prompts with no source image still go
-        // to the model so the native tool can chain steps.
-        if (!currentMessage.TrimStart().StartsWith("/", StringComparison.Ordinal)
-            && await TryOpen3DDialogForRequestAsync(currentMessage.Trim()))
-            return;
-
         isSending = true;
         _sendCts?.Cancel();
         _sendCts?.Dispose();

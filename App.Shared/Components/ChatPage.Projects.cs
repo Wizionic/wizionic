@@ -296,8 +296,6 @@ public partial class ChatPage
     private readonly Dictionary<string, ProjectMediaState> _projectMedia =
         new(StringComparer.OrdinalIgnoreCase);
 
-    private bool _threeDDialogOpening;
-
     private static string ProjectOutputIcon(ProjectSource file)
     {
         if (file.FileId.Contains(":n:", StringComparison.Ordinal))
@@ -477,120 +475,6 @@ public partial class ChatPage
             }
         }
     }
-
-    // --- Make it 3D dialog-first ---------------------------------------------
-
-    /// <summary>
-    /// A chat message that just asks for a 3D model opens the Make it 3D dialog when a source
-    /// image is already in the conversation. Returns false to keep the normal model/tool path
-    /// (compound requests, no image, or no 3D model installed).
-    /// </summary>
-    private async Task<bool> TryOpen3DDialogForRequestAsync(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message)
-            || !ContextualRequestRouter.MessageSuggests3DTools(message))
-            return false;
-
-        // Compound asks ("…and a video", "…and a song", "generate an image and make it 3D")
-        // still run through the model so it can chain the tools. Saying "this image" or
-        // "the image" is a reference to an existing image, not a new image request.
-        if (ContextualRequestRouter.MessageSuggestsAudioTools(message)
-            || ContextualRequestRouter.MessageSuggestsVideoTools(message)
-            || RequestsNewImage(message))
-            return false;
-
-        // The dialog always writes a GLB; format-specific exports stay on the tool.
-        if (System.Text.RegularExpressions.Regex.IsMatch(message, @"\b(stl|obj)\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-            return false;
-
-        if (!Lemonade3D.IsAvailable && KeyStore.LemonadeModels.Count == 0)
-            return false;
-
-        if (_threeDDialogOpening)
-            return false;
-
-        _threeDDialogOpening = true;
-        try
-        {
-            var source = await Resolve3DSourceAsync();
-            if (source is null || string.IsNullOrWhiteSpace(source.DataBase64))
-                return false;
-
-            threeDSourceBase64 = source.DataBase64;
-            threeDSourceContentType = string.IsNullOrWhiteSpace(source.ContentType) ? "image/png" : source.ContentType;
-            threeDSourceName = source.Name;
-            show3DDialog = true;
-
-            try { await JS.InvokeVoidAsync("resetChatTextarea", messageTextarea); } catch { }
-            SetAttachStatus(
-                "Opened Make it 3D for " + (string.IsNullOrWhiteSpace(source.Name) ? "the latest image" : source.Name) + ".",
-                isError: false);
-            StateHasChanged();
-            return true;
-        }
-        finally
-        {
-            _threeDDialogOpening = false;
-        }
-    }
-
-    /// <summary>Newest image in the composer/transcript, then the newest Creations media link.</summary>
-    private async Task<Attachment?> Resolve3DSourceAsync()
-    {
-        var pending = pendingFiles.LastOrDefault(IsImageAttachment);
-        if (pending != null)
-            return pending;
-
-        for (var i = messages.Count - 1; i >= 0; i--)
-        {
-            var attachment = messages[i].Attachments?.LastOrDefault(IsImageAttachment);
-            if (attachment != null)
-                return attachment;
-        }
-
-        // Project chats replace generated attachments with Creations links.
-        for (var i = messages.Count - 1; i >= 0; i--)
-        {
-            var outputs = messages[i].ProjectOutputs;
-            if (outputs is null)
-                continue;
-
-            for (var j = outputs.Count - 1; j >= 0; j--)
-            {
-                if (!outputs[j].FileId.Contains(":m:", StringComparison.Ordinal))
-                    continue;
-
-                var linked = await ResolveProjectMediaAttachmentAsync(outputs[j]);
-                if (linked != null && IsImageAttachment(linked))
-                    return linked;
-            }
-        }
-
-        if (MediaBuffer.TryGetLatestImage(activeConvoId ?? "_default", out var buffered) && buffered != null)
-        {
-            return new Attachment(
-                string.IsNullOrWhiteSpace(buffered.Name) ? "generated-image.png" : buffered.Name,
-                buffered.ContentType,
-                buffered.Base64,
-                (long)(buffered.Base64.Length * 3L / 4L));
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// True when the prompt asks for a brand-new image, so a 3D request in the same
-    /// sentence must stay on the model/tool path. References like "this image" are not.
-    /// </summary>
-    private static bool RequestsNewImage(string message) =>
-        System.Text.RegularExpressions.Regex.IsMatch(
-            message, @"\b(draw|paint|illustrate|sketch)\b",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-        || System.Text.RegularExpressions.Regex.IsMatch(
-            message,
-            @"\b(generate|create|make|render)\b[^.\n]{0,24}?\b(a|an|some|new)\s+(image|picture|photo|illustration|drawing|artwork)\b",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>
     /// The Make it 3D dialog finished. Add the model to the transcript automatically with

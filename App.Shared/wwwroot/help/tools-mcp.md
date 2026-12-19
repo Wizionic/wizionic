@@ -23,7 +23,7 @@ When listed for a chat, the model may call web search, URL summarize, time, weat
 
 Groups that are **Auto** are not all sent every turn. If a turn needs one that was not loaded, the model can load it by name instead of answering that the capability is missing; the tool trace shows the load.
 
-The **Lemonade 3D** card turns image-to-3D on or off independently of Lemonade image tools and **Text to speech**. It appears as **Needs setup** until a Lemonade model labeled 3D is installed. A request such as “make this image 3D” routes to that tool instead of image generation.
+The **Lemonade 3D** card turns image-to-3D on or off independently of Lemonade image tools and **Text to speech**. It appears as **Needs setup** until a Lemonade model labeled 3D is installed. A request such as “make this image 3D” routes to that tool instead of image generation. Typed 3D requests are sent as normal chat turns; use the **Make 3D** buttons or **stars → Make 3D…** to open the Make it 3D dialog with its model and options.
 
 The **Lemonade audio** card does the same for music and sound effects. It appears as **Needs setup** until an audio-generation model (ACE-Step-Music or ThinkSound-SFX) is installed.
 
