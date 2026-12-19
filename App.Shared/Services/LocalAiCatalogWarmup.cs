@@ -68,7 +68,7 @@ public sealed class LocalAiCatalogWarmup
             await _keyStore.AdoptGuestLocalAiConfigAsync();
             await _keyStore.LoadAsync();
 
-            var lemonadeNeeded = _lemonade.IsSupported && _lemonade.IsInstalled;
+            var lemonadeNeeded = _lemonade.IsSupported && _lemonade.IsInstalled && _keyStore.IsLemonadeConfigured;
             var ollamaNeeded = _ollama.IsSupported && _ollama.IsInstalled;
             var lemonadeOk = !lemonadeNeeded;
             var ollamaOk = !ollamaNeeded;

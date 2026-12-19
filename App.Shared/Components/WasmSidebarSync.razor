@@ -59,7 +59,9 @@
             ? true
             : await JS.InvokeAsync<bool>("appSidebar.getCollapsed");
 
-        SidebarState.SetCollapsedSilently(collapsed);
+        // Notify pages/topbar when the restored preference differs so server-rendered sidebar classes
+        // (and the MAUI topbar icon) match the state applied to the DOM below.
+        SidebarState.IsCollapsed = collapsed;
         await JS.InvokeVoidAsync("appSidebar.setCollapsed", collapsed, new { source = "WasmSidebarSync.reload", skipNotify = true });
     }
 

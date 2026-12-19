@@ -49,7 +49,14 @@ public static class LemonadeModelCatalogResolver
         if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            url = "http://" + url.TrimStart('/');
+            // Repair a scheme missing its slashes ("http:host:port", "http:/host:port") instead of
+            // prepending a second scheme, which used to produce "http://http:..." (invalid port).
+            if (url.StartsWith("http:", StringComparison.OrdinalIgnoreCase))
+                url = "http://" + url["http:".Length..].TrimStart('/');
+            else if (url.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
+                url = "https://" + url["https:".Length..].TrimStart('/');
+            else
+                url = "http://" + url.TrimStart('/');
         }
 
         // Accept users pasting /v1 or /api/v1; store the server origin only.
@@ -59,6 +66,58 @@ public static class LemonadeModelCatalogResolver
             url = url[..^"/v1".Length].TrimEnd('/');
 
         return string.IsNullOrWhiteSpace(url) ? "http://localhost:13305" : url;
+    }
+
+    /// <summary>
+    /// True for an absolute http(s) URL with a host and a valid port. Guards native WebView
+    /// navigation and normalization from malformed values such as "http://http:host:1335".
+    /// </summary>
+    public static bool IsValidBaseUrl(string? baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return false;
+
+        return Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && !string.IsNullOrWhiteSpace(uri.Host);
+    }
+
+    /// <summary>
+    /// True when a Lemonade Base URL is set and valid. A blank, whitespace, or malformed value
+    /// means "not configured"; it must never silently fall back to the default localhost URL.
+    /// </summary>
+    public static bool IsConfigured(string? baseUrl) => IsValidBaseUrl(NormalizeOptionalBaseUrl(baseUrl));
+
+    /// <summary>
+    /// Like <see cref="NormalizeBaseUrl"/> but keeps a blank <em>or malformed</em> value blank
+    /// instead of falling back to the default. A cleared/invalid Base URL stays unconfigured.
+    /// </summary>
+    public static string NormalizeOptionalBaseUrl(string? baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return "";
+
+        var normalized = NormalizeBaseUrl(baseUrl);
+        return IsValidBaseUrl(normalized) ? normalized : "";
+    }
+
+    /// <summary>
+    /// Normalized origin, or a clear error when Lemonade has no valid Base URL configured. Use
+    /// this at call sites that must not talk to a server (instead of <see cref="NormalizeBaseUrl"/>,
+    /// which would fall back to localhost).
+    /// </summary>
+    public static string RequireBaseUrl(string? baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            throw new InvalidOperationException(
+                "Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
+
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (!IsValidBaseUrl(normalized))
+            throw new InvalidOperationException(
+                "Lemonade Base URL is not valid. Open the Lemonade page and enter a URL like http://localhost:13305.");
+
+        return normalized;
     }
 
     public static string OpenAiV1Base(string baseUrl) =>

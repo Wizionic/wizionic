@@ -334,6 +334,9 @@ public sealed class HelpEmbeddingClient
             return (_keys.OllamaBaseUrl.TrimEnd('/') + "/v1/", "ollama", modelId.Split('/', 2)[1]);
         if (modelId.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase))
         {
+            if (!_keys.IsLemonadeConfigured)
+                throw new InvalidOperationException(
+                    "Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
             var key = string.IsNullOrWhiteSpace(_keys.LemonadeApiKey) ? "lemonade" : _keys.LemonadeApiKey;
             return (_keys.LemonadeBaseUrl.TrimEnd('/') + "/v1/", key, modelId.Split('/', 2)[1]);
         }

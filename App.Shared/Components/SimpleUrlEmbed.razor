@@ -19,6 +19,10 @@
         {
             <div class="simple-url-embed-placeholder">No URL</div>
         }
+        else if (!IsAbsoluteHttpUrl(NormalizedUrl))
+        {
+            <div class="simple-url-embed-placeholder">Invalid URL</div>
+        }
     </div>
 }
 else if (!AllowIframe || !CanUseIframe)
@@ -108,13 +112,17 @@ else
         }
     }
 
+    private static bool IsAbsoluteHttpUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var target)
+        && (target.Scheme == Uri.UriSchemeHttp || target.Scheme == Uri.UriSchemeHttps);
+
     protected override async Task OnParametersSetAsync()
     {
         if (!UseNativeOverlay)
             return;
 
         var url = NormalizedUrl;
-        if (url == "about:blank")
+        if (url == "about:blank" || !IsAbsoluteHttpUrl(url))
         {
             EmbedOverlay.Hide(this);
             _lastShownUrl = "";

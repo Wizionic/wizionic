@@ -36,8 +36,9 @@ public class MauiSidebarState : ISidebarState
 
         try
         {
-            // Prefix is set by ThemeBootstrap / NavLayoutBootstrap for the current auth user.
-            await js.InvokeVoidAsync("toggleWasmSidebar", ct, collapsed);
+            // Persist and apply through the shared sidebar module (not the old DOM-only alias).
+            await js.InvokeVoidAsync("appSidebar.setCollapsed", ct, collapsed,
+                new { source = "MauiSidebarState.SetCollapsedAsync" });
         }
         catch (Exception ex)
         {

@@ -123,10 +123,9 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
         return d switch
         {
             LemonadeDetection.NotFound => "Not detected.",
-            LemonadeDetection.ServerResponding => "Lemonade server is responding on port 13305.",
             LemonadeDetection.ProcessRunning => "Lemonade process is running (lemonade-app / lemonade.exe / Lemonade Server).",
             LemonadeDetection.CliOnDisk => $"Lemonade CLI found at {ResolveLemonadeCli()}.",
-            LemonadeDetection.InstallFolder => "Lemonade install folder found on disk.",
+            LemonadeDetection.AppOnDisk => $"Lemonade app found at {FindLemonadeAppExe()}.",
             _ => "Lemonade appears to be installed."
         };
     }
@@ -146,8 +145,7 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
                 var detail = GetInstalledStatusDescription();
                 progress?.Report($"Skipping reinstall — {detail}");
                 _logger.LogInformation("[Lemonade] Skipping install; detection={Detection} detail={Detail}", detection, detail);
-                if (detection is not LemonadeDetection.ServerResponding)
-                    await TryEnsureServerRunningAsync(progress, cancellationToken);
+                await TryEnsureServerRunningAsync(progress, cancellationToken);
                 if (OperatingSystem.IsWindows())
                     await EnsureVcRedistWindowsAsync(progress, cancellationToken);
                 return LemonadeInstallResult.Ok($"Lemonade already installed ({detail}). Skipped reinstall.");
@@ -463,10 +461,9 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
     private enum LemonadeDetection
     {
         NotFound = 0,
-        ServerResponding,
         ProcessRunning,
         CliOnDisk,
-        InstallFolder
+        AppOnDisk
     }
 
     private LemonadeDetection DetectInstallation()
@@ -476,11 +473,13 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
         if (IsLemonadeProcessRunning())
             return LemonadeDetection.ProcessRunning;
 
+        // Only count a real executable. A leftover settings folder (e.g. the
+        // uninstaller's %APPDATA%\lemonade\app_settings.json) is not an install.
         if (ResolveLemonadeCli() is not null)
             return LemonadeDetection.CliOnDisk;
 
-        if (FindInstallFolders().Any())
-            return LemonadeDetection.InstallFolder;
+        if (FindLemonadeAppExe() is not null)
+            return LemonadeDetection.AppOnDisk;
 
         return LemonadeDetection.NotFound;
     }
@@ -750,15 +749,6 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
         return null;
     }
 
-    private static IEnumerable<string> FindInstallFolders()
-    {
-        foreach (var dir in EnumerateInstallDirs())
-        {
-            if (Directory.Exists(dir))
-                yield return dir;
-        }
-    }
-
     private static IEnumerable<string> EnumerateInstallDirs()
     {
         if (OperatingSystem.IsLinux())
@@ -775,13 +765,13 @@ public sealed class LemonadeInstallService : ILemonadeInstallService
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
+        // %APPDATA%\lemonade is only the app settings folder (app_settings.json); it is
+        // left behind by the uninstaller and must not count as an installation.
         yield return Path.Combine(local, "lemonade_server");
         yield return Path.Combine(local, "lemonade");
         yield return Path.Combine(local, "Programs", "lemonade");
         yield return Path.Combine(local, "Programs", "Lemonade");
-        yield return Path.Combine(roaming, "lemonade");
         yield return Path.Combine(pf, "Lemonade");
         yield return Path.Combine(pf, "Lemonade Server");
         yield return Path.Combine(pf86, "Lemonade");

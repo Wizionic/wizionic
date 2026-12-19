@@ -79,7 +79,7 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
         var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
             _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Stt) ?? model;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/audio/transcriptions";
 
         try
@@ -154,7 +154,7 @@ public sealed class LemonadeSpeechService : ILemonadeSpeechService
         var format = string.IsNullOrWhiteSpace(request.ResponseFormat) ? "mp3" : request.ResponseFormat.Trim().ToLowerInvariant();
         var speed = request.Speed <= 0 ? 1.0 : request.Speed;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/audio/speech";
 
         var body = new Dictionary<string, object?>

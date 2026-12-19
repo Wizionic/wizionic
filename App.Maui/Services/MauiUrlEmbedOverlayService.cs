@@ -49,6 +49,16 @@ public sealed class MauiUrlEmbedOverlayService : IUrlEmbedOverlay
             && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             url = "http://" + url;
 
+        // The native WebView parses Source with new Uri(..., Absolute); an invalid URL such as
+        // "http://http:host:1335" throws UriFormatException and crashes the WinUI dispatcher.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed)
+            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
+        {
+            Console.WriteLine($"[UrlEmbed] ignoring invalid URL: {url}");
+            Hide(owner);
+            return;
+        }
+
         MainThread.BeginInvokeOnMainThread(() =>
         {
             if (_webView == null)

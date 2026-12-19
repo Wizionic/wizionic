@@ -127,6 +127,7 @@ public sealed class NullKeyStore : IKeyStore
         Task.CompletedTask;
 
     public string LemonadeBaseUrl => "http://localhost:13305";
+    public bool IsLemonadeConfigured => true;
     public string? LemonadeApiKey => null;
     public string LemonadeChatEndpoint => LemonadeBaseUrl.TrimEnd('/') + "/v1/chat/completions";
     public List<string> LemonadeModels => new();

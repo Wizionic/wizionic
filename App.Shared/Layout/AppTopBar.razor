@@ -542,16 +542,21 @@
         {
             ChatPanel.IsOpen = true;
             Nav.NavigateTo("/chat");
-            if (AppEnvironment.IsMaui)
+            // Mobile opens the sidebar with the chat panel; desktop keeps the saved sidebar state.
+            if (AppEnvironment.IsMaui && !AppEnvironment.IsMauiDesktop)
                 await SidebarState.SetCollapsedAsync(false, JS);
             return;
         }
 
         ChatPanel.Toggle();
-        if (ChatPanel.IsOpen && AppEnvironment.IsMaui)
-            await SidebarState.SetCollapsedAsync(false, JS);
-        else if (!ChatPanel.IsOpen)
-            await SidebarState.SetCollapsedAsync(true, JS);
+        // Desktop keeps the saved sidebar preference when the chat panel toggles.
+        if (!AppEnvironment.IsMauiDesktop)
+        {
+            if (ChatPanel.IsOpen && AppEnvironment.IsMaui)
+                await SidebarState.SetCollapsedAsync(false, JS);
+            else if (!ChatPanel.IsOpen)
+                await SidebarState.SetCollapsedAsync(true, JS);
+        }
     }
 
     private async Task ToggleNotes()
@@ -563,7 +568,9 @@
         if (!IsOnNotesPage())
             Nav.NavigateTo("/notes");
 
-        await SidebarState.SetCollapsedAsync(false, JS);
+        // Mobile opens the sidebar with Notes; desktop keeps the saved sidebar state.
+        if (!AppEnvironment.IsMauiDesktop)
+            await SidebarState.SetCollapsedAsync(false, JS);
     }
 
     private async Task ToggleGallery()

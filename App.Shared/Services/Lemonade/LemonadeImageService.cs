@@ -89,7 +89,7 @@ public sealed class LemonadeImageService : ILemonadeImageService
         var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
             _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Image) ?? model;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/images/generations";
 
         var body = new Dictionary<string, object?>
@@ -154,7 +154,7 @@ public sealed class LemonadeImageService : ILemonadeImageService
         var endpointModel = LemonadeModelCatalogResolver.ResolveTargetModel(
             _keyStore.GetLemonadeModelSettings(model), LemonadeModelRole.Edit) ?? model;
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/images/edits";
 
         try
@@ -216,7 +216,7 @@ public sealed class LemonadeImageService : ILemonadeImageService
         if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
             b64 = b64[(comma + 1)..];
 
-        var origin = LemonadeModelCatalogResolver.NormalizeBaseUrl(_keyStore.LemonadeBaseUrl);
+        var origin = LemonadeModelCatalogResolver.RequireBaseUrl(_keyStore.LemonadeBaseUrl);
         var url = origin + "/v1/images/upscale";
         var body = new Dictionary<string, object?>
         {

@@ -3163,6 +3163,12 @@ public sealed class ChatCompletionService : IChatCompletionService
         if (!modelId.StartsWith("lemonade/", StringComparison.OrdinalIgnoreCase))
             return;
 
+        if (!_keyStore.IsLemonadeConfigured)
+        {
+            _trace.Record("⚠️ Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
+            return;
+        }
+
         var name = modelId.Split('/', 2)[1];
         if (string.IsNullOrWhiteSpace(name))
             return;

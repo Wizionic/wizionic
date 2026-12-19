@@ -3464,10 +3464,15 @@
 
     private async Task OnChatPanelChangedAsync()
     {
-        if (ChatPanel.IsOpen && AppEnvironment.IsMaui)
-            await SidebarState.SetCollapsedAsync(false, JS);
-        else if (!ChatPanel.IsOpen && !SidebarState.IsCollapsed)
-            await SidebarState.SetCollapsedAsync(true, JS);
+        // Desktop keeps the saved sidebar preference when the chat panel toggles.
+        // Mobile opens/closes the sidebar with the chat panel.
+        if (!AppEnvironment.IsMauiDesktop)
+        {
+            if (ChatPanel.IsOpen && AppEnvironment.IsMaui)
+                await SidebarState.SetCollapsedAsync(false, JS);
+            else if (!ChatPanel.IsOpen && !SidebarState.IsCollapsed)
+                await SidebarState.SetCollapsedAsync(true, JS);
+        }
 
         StateHasChanged();
     }

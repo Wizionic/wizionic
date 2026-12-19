@@ -73,6 +73,7 @@
             <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem;">
                 <button type="button" @onclick="TestLemonadeConnection" class="btn btn-outline-secondary">Save and Test</button>
                 <button type="button" @onclick="RefreshLemonadeModels" class="btn btn-outline-primary">Refresh Models from Lemonade</button>
+                <button type="button" @onclick="ClearLemonadeBaseUrl" class="btn btn-outline-secondary">Clear Base URL</button>
             </div>
             @if (!string.IsNullOrEmpty(lemonadeHealthSummary))
             {
@@ -289,7 +290,21 @@
         {
             <!-- Right: Lemonade UI embed (desktop only — mobile WebViews get sent to the store) -->
             <div class="lemonade-embed-pane">
-                @if (CanEmbedLocalServer)
+                @if (string.IsNullOrWhiteSpace(embedUrl))
+                {
+                    <div class="lemonade-embed-fallback">
+                        <p><strong>Lemonade is not configured.</strong></p>
+                        <p>Enter a Base URL on the left to preview the Lemonade server UI here.</p>
+                    </div>
+                }
+                else if (!LemonadeModelCatalogResolver.IsValidBaseUrl(embedUrl))
+                {
+                    <div class="lemonade-embed-fallback">
+                        <p><strong>Lemonade Base URL is not valid.</strong></p>
+                        <p>Enter a full URL like <code>http://localhost:13305</code> on the left.</p>
+                    </div>
+                }
+                else if (CanEmbedLocalServer)
                 {
                     <div class="lemonade-embed-frame-wrap">
                         <SimpleUrlEmbed @key="embedKey" Url="@embedUrl" Title="Lemonade Server UI" />
@@ -321,7 +336,7 @@
 <HelpOverlayHost />
 
 @code {
-    string lemonadeBaseUrl = "http://localhost:13305";
+    string lemonadeBaseUrl = "";
     string lemonadeApiKey = "";
     List<LemonadeModelSettings> lemonadeModelSettings = new();
     string newLemonadeModel = "";
@@ -342,7 +357,7 @@
 
     /// <summary>Bump to force iframe reload.</summary>
     int embedKey;
-    string embedUrl = "http://localhost:13305";
+    string embedUrl = "";
 
     ElementReference lemonadeConfigPane;
     ElementReference lemonadeResizer;
@@ -372,13 +387,15 @@
         {
             if (HideLemonadeUiEmbed)
                 return false;
-            if (AppEnvironment.IsMaui)
-                return true;
+            // Validate before the MAUI shortcut: the native WebView throws (and crashes the app)
+            // on a malformed URL such as "http://http:host:1335".
             if (!Uri.TryCreate(embedUrl, UriKind.Absolute, out var target)
                 || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps))
             {
                 return false;
             }
+            if (AppEnvironment.IsMaui)
+                return true;
 
             var pageHttps = Nav.BaseUri.StartsWith("https:", StringComparison.OrdinalIgnoreCase);
             // HTTPS page + HTTP target = mixed content (blank iframe / browser block). Stay on-page with fallback UI.
@@ -494,7 +511,7 @@
 
     void SyncEmbedUrl()
     {
-        embedUrl = LemonadeModelCatalogResolver.NormalizeBaseUrl(lemonadeBaseUrl);
+        embedUrl = LemonadeModelCatalogResolver.NormalizeOptionalBaseUrl(lemonadeBaseUrl);
     }
 
     void ReloadEmbed()
@@ -581,8 +598,30 @@
         return value.ToString();
     }
 
+    /// <summary>Blank is allowed (clears the URL); a non-blank value must be a valid http(s) URL.</summary>
+    static bool TryValidateLemonadeBaseUrlInput(string? input, out string validationError)
+    {
+        validationError = "";
+        if (string.IsNullOrWhiteSpace(input))
+            return true;
+
+        var normalized = LemonadeModelCatalogResolver.NormalizeBaseUrl(input);
+        if (LemonadeModelCatalogResolver.IsValidBaseUrl(normalized))
+            return true;
+
+        validationError = "Enter a valid Base URL, for example http://localhost:13305.";
+        return false;
+    }
+
     async Task TestLemonadeConnection()
     {
+        if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+        {
+            lemonadeHealthSummary = null;
+            await ShowPageFeedbackAsync(validationError, isError: true);
+            return;
+        }
+
         try
         {
             await KeyStore.SetLemonadeBaseUrlAsync(lemonadeBaseUrl);
@@ -593,6 +632,12 @@
             _apiKeyDirty = false;
             SyncEmbedUrl();
             ReloadEmbed();
+            if (string.IsNullOrWhiteSpace(lemonadeBaseUrl))
+            {
+                lemonadeHealthSummary = null;
+                await ShowPageFeedbackAsync("Lemonade Base URL cleared — not configured.", isError: false);
+                return;
+            }
             var health = await LemonadeModelCatalogResolver.FetchHealthAsync(
                 Http, KeyStore.LemonadeBaseUrl, KeyStore.LemonadeApiKey);
             lemonadeHealthSummary = health == null
@@ -612,10 +657,39 @@
         }
     }
 
+    async Task ClearLemonadeBaseUrl()
+    {
+        try
+        {
+            lemonadeBaseUrl = "";
+            await KeyStore.SetLemonadeBaseUrlAsync("");
+            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
+            _urlDirty = false;
+            _apiKeyDirty = false;
+            lemonadeHealthSummary = null;
+            ReloadEmbed();
+            await ShowPageFeedbackAsync("Lemonade Base URL cleared. Enter a URL to connect.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            await ShowPageFeedbackAsync($"Could not clear the Base URL: {ex.Message}", isError: true);
+        }
+    }
+
     async Task RefreshLemonadeModels()
     {
         try
         {
+            if (string.IsNullOrWhiteSpace(lemonadeBaseUrl))
+            {
+                await ShowPageFeedbackAsync("Enter a Lemonade Base URL first.", isError: true);
+                return;
+            }
+            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            {
+                await ShowPageFeedbackAsync(validationError, isError: true);
+                return;
+            }
             await KeyStore.RefreshLemonadeModelsFromServerAsync(Http, lemonadeBaseUrl, lemonadeApiKey);
             await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Lemonade);
             lemonadeBaseUrl = KeyStore.LemonadeBaseUrl;
@@ -653,6 +727,11 @@
     {
         try
         {
+            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            {
+                await ShowPageFeedbackAsync(validationError, isError: true);
+                return;
+            }
             await KeyStore.SetLemonadeBaseUrlAsync(lemonadeBaseUrl);
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await KeyStore.AddLemonadeModelAsync(newLemonadeModel);
@@ -687,6 +766,11 @@
         if (lemonadeEditDraft == null) return;
         try
         {
+            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            {
+                await ShowSaveFeedbackAsync(validationError, isError: true);
+                return;
+            }
             await KeyStore.SetLemonadeBaseUrlAsync(lemonadeBaseUrl);
             await KeyStore.SetLemonadeApiKeyAsync(lemonadeApiKey);
             await KeyStore.SaveLemonadeModelSettingsAsync(lemonadeEditDraft);
@@ -696,18 +780,25 @@
             var ctxNote = "";
             if (lemonadeEditDraft.IsChatEligible && lemonadeEditDraft.ContextSize > 0)
             {
-                try
+                if (string.IsNullOrWhiteSpace(lemonadeBaseUrl))
                 {
-                    var err = await LemonadeModelCatalogResolver.SaveCtxSizeOptionAsync(
-                        Http, lemonadeBaseUrl, lemonadeApiKey,
-                        lemonadeEditDraft.Name, lemonadeEditDraft.ContextSize);
-                    ctxNote = string.IsNullOrWhiteSpace(err)
-                        ? " Context size saved to Lemonade."
-                        : $" Lemonade did not store ctx_size ({err}). Chat will still try to load with it.";
+                    ctxNote = " Lemonade is not configured, so the context size was not saved to the server.";
                 }
-                catch (Exception ex)
+                else
                 {
-                    ctxNote = $" Lemonade was not reachable to store ctx_size ({ex.Message}).";
+                    try
+                    {
+                        var err = await LemonadeModelCatalogResolver.SaveCtxSizeOptionAsync(
+                            Http, lemonadeBaseUrl, lemonadeApiKey,
+                            lemonadeEditDraft.Name, lemonadeEditDraft.ContextSize);
+                        ctxNote = string.IsNullOrWhiteSpace(err)
+                            ? " Context size saved to Lemonade."
+                            : $" Lemonade did not store ctx_size ({err}). Chat will still try to load with it.";
+                    }
+                    catch (Exception ex)
+                    {
+                        ctxNote = $" Lemonade was not reachable to store ctx_size ({ex.Message}).";
+                    }
                 }
             }
             ReloadAll();
