@@ -135,7 +135,8 @@ public sealed class ContextualRequestRouter : IRequestRouter
             if (speechIntent && Has("Speech")) modules.Add("Speech");
             if (videoIntent && Has("LemonadeVideo")) modules.Add("LemonadeVideo");
             // "create an image and make it 3D" also needs the image module for the source.
-            if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery"))
+            if (MessageSuggestsImageTools(message) && AddImageModule(modules, Has) && Has("Gallery")
+                && !modules.Contains("Gallery", StringComparer.OrdinalIgnoreCase))
                 modules.Add("Gallery");
 
             return Has("Lemonade3D")
@@ -669,19 +670,32 @@ public sealed class ContextualRequestRouter : IRequestRouter
     /// Image generate/edit tools only from the selected <b>profile</b> slots.
     /// A raw model in the picker does not inherit Imagine or Lemonade image tools.
     /// </summary>
+    /// <summary>
+    /// A prompt that asks to transform an existing chat image using wording like
+    /// "starting from this flat face" or "make ... for this image".
+    /// </summary>
+    private static bool EditsReferencedChatImage(string lowerMessage)
+    {
+        if (!Regex.IsMatch(lowerMessage,
+                @"\b(this|the|my|uploaded|attached)\s+(?:\w+\s+){0,3}(image|picture|photo|photograph|face|character|portrait|avatar)\b"))
+            return false;
+
+        return Regex.IsMatch(lowerMessage,
+            @"\b(edit|change|modify|turn|convert|transform|redraw|restyle|replace|update|fix|improve|add|remove|place|put|set|give|keep|starting from|start from|based on|from|make|create|generate|draw|render)\b");
+    }
+
     private bool AddImageModule(List<string> modules, Func<string, bool> has)
     {
         var imageId = ModelProfileId.ResolveImageModelId(_keyStore);
-        if (string.IsNullOrWhiteSpace(imageId))
-            return false;
-
-        if (ModelProfileId.TryCloudProvider(imageId, out _, out _) && has("Cloud"))
+        var editId = ModelProfileId.ResolveEditModelId(_keyStore);
+        if ((ModelProfileId.TryCloudProvider(imageId, out _, out _)
+             || ModelProfileId.TryCloudProvider(editId, out _, out _)) && has("Cloud"))
         {
             modules.Add("Cloud");
             return true;
         }
 
-        if (ModelProfileId.IsLemonadeCatalog(imageId) && has("Lemonade"))
+        if ((ModelProfileId.IsLemonadeCatalog(imageId) || ModelProfileId.IsLemonadeCatalog(editId)) && has("Lemonade"))
         {
             modules.Add("Lemonade");
             return true;
@@ -700,6 +714,9 @@ public sealed class ContextualRequestRouter : IRequestRouter
             return false;
 
         var m = message.ToLowerInvariant();
+
+        if (EditsReferencedChatImage(m))
+            return true;
 
         if (m.Contains("generate") && (m.Contains("image") || m.Contains("picture") || m.Contains("photo")
                                        || m.Contains("illustration") || m.Contains("drawing") || m.Contains("artwork"))
@@ -744,8 +761,13 @@ public sealed class ContextualRequestRouter : IRequestRouter
         if (m is "3d" or "3-d" or "three d")
             return true;
 
-        if (m.Contains("image to 3d") || m.Contains("image-to-3d")
-            || m.Contains("glb") || m.Contains("stl"))
+        if (m.Contains("image to 3d") || m.Contains("image-to-3d"))
+            return true;
+
+        // Whole-word only and with an export/model context: pasted terminal logs often
+        // contain "stl"/"glb" inside paths or ordinary words like "mostly"/"postlogin".
+        if (Regex.IsMatch(m, @"\b(export|save|download|convert|turn|make|create|generate|render)\b[^.\n]{0,80}\b(glb|stl)\b")
+            || Regex.IsMatch(m, @"\b(glb|stl)\b[^.\n]{0,40}\b(model|mesh|export|download)\b"))
             return true;
 
         var has3D = Regex.IsMatch(m, @"\b3[- ]?d\b")
@@ -758,6 +780,11 @@ public sealed class ContextualRequestRouter : IRequestRouter
                    && (m.Contains("model") || m.Contains("create") || m.Contains("make")
                        || m.Contains("generate") || m.Contains("reconstruct"));
         }
+
+        // Creation asks such as "make a really cool 3D character" (not just fixed target phrases).
+        if (Regex.IsMatch(m,
+                @"\b(make|create|generate|build|turn|convert|render|reconstruct|design|draw|sculpt|model)\b[^.\n]{0,80}\b3[- ]?d\b[^.\n]{0,40}\b(character|model|mesh|object|scene|asset|figure|creature|person|avatar|statue|design|render)\b"))
+            return true;
 
         // Target phrases, not a passing mention ("a note about 3D printing").
         return m.Contains("make it 3d") || m.Contains("make this 3d") || m.Contains("make that 3d")

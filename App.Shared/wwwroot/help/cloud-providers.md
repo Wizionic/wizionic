@@ -18,6 +18,8 @@ Keys stay in this app’s local key store and are never sent to models.dev.
 
 Example for xAI / Grok: base URL `https://api.x.ai/v1`.
 
+CometAPI image models route to their native endpoints automatically: FLUX 3.x models such as `flux-3.1-image` submit asynchronously to `POST /flux/v1/{model}` and poll `GET /flux/v1/get_result` until ready, and Gemini/Nano Banana models such as `gemini-nano-banana-3` use `POST /v1beta/models/{model}:generateContent`. Other providers and other image models keep the OpenAI-compatible `/images/generations` and `/images/edits` routes. When the active profile uses Cloud image models, Chat prefers the Cloud `generate_image`/`edit_image` tools and uses Lemonade local image tools only as a fallback if a Cloud call fails. The tool trace shows which provider and model actually produced the image.
+
 ## Models.dev metadata
 
 [models.dev](https://models.dev) is an open catalog of model names, context windows, output limits, modalities, and pricing. Wizionic uses it to fill gaps the vendor API does not report.
@@ -53,7 +55,7 @@ Capabilities live on the model. A model can carry several roles at once — for 
 **Refresh models** guesses flags from the vendor catalog and models.dev. They describe what the model can do, not a list of features you must enable by hand.
 
 - **Chat** — leave on for any text model, including multi-modal models that also do speech or images.
-- **Tools / Vision** — leave on for chat models that support them.
+- **Tools / Vision** — leave on for chat models that support them. They describe chat behavior, so for a pure image model (Chat off) they have no effect; image slots use only **Image** and **Edit**. You can turn them off without affecting image generation or editing.
 - **Image / Edit** — image generators and editors. A combined chat+image model keeps Chat on too.
 - **TTS / STT** — models that expose a speech endpoint. Per-model speech uses the model id; provider-level `/tts` and `/stt` APIs remain available as profile slots.
 

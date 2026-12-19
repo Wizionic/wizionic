@@ -161,6 +161,7 @@ public sealed class ChatCompletionService : IChatCompletionService
             PrependSystemPrompt(chatHistory);
             if (context != null) AppendSystemInstruction(chatHistory, context.Content);
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
+            AppendSystemInstruction(chatHistory, BuildImageProviderPreferencePrompt());
             if (ContextualRequestRouter.MessageSuggests3DTools(lastUserMessage))
                 AppendSystemInstruction(chatHistory, Build3DSetupPrompt(isOmniCollection));
             if (ContextualRequestRouter.MessageSuggestsSpeechTools(lastUserMessage)
@@ -1354,12 +1355,18 @@ public sealed class ChatCompletionService : IChatCompletionService
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var groups = new List<KeyValuePair<string, string>>();
+        var cloudImagesFirst = ProfileImageSlotsUseCloud();
         foreach (var module in _toolProvider.GetActiveModules())
         {
             if (!ToolGroupBlurbs.TryGetValue(module.ModuleName, out var blurb))
                 continue;
             if (routed.Contains(module.ModuleName) || pinnedModules.Contains(module.ModuleName))
                 continue;
+
+            if (cloudImagesFirst && module.ModuleName.Equals("Cloud", StringComparison.OrdinalIgnoreCase))
+                blurb = "cloud image generate/edit with the active profile's image models — use this first";
+            else if (cloudImagesFirst && module.ModuleName.Equals("Lemonade", StringComparison.OrdinalIgnoreCase))
+                blurb = "local image generate/edit — fallback only if a Cloud image call fails";
 
             // Skills adds only record_skill_fact, which is skill-run-only. Creating a skill
             // is already pinned, so listing the group is noise.
@@ -1381,7 +1388,42 @@ public sealed class ChatCompletionService : IChatCompletionService
         if (_toolProvider.GetToolsForModules([], includeMcp: true).Count > 0)
             groups.Add(new("MCP", "connected MCP servers and OAuth connectors"));
 
+        if (cloudImagesFirst)
+        {
+            var cloudIndex = groups.FindIndex(g => g.Key.Equals("Cloud", StringComparison.OrdinalIgnoreCase));
+            var lemonadeIndex = groups.FindIndex(g => g.Key.Equals("Lemonade", StringComparison.OrdinalIgnoreCase));
+            if (cloudIndex > lemonadeIndex && lemonadeIndex >= 0)
+            {
+                var cloudGroup = groups[cloudIndex];
+                groups.RemoveAt(cloudIndex);
+                groups.Insert(lemonadeIndex, cloudGroup);
+            }
+        }
+
         return groups;
+    }
+
+    private bool ProfileImageSlotsUseCloud()
+    {
+        var imageId = ModelProfileId.ResolveImageModelId(_keyStore);
+        var editId = ModelProfileId.ResolveEditModelId(_keyStore);
+        return ModelProfileId.TryCloudProvider(imageId, out _, out _)
+               || ModelProfileId.TryCloudProvider(editId, out _, out _);
+    }
+
+    private string BuildImageProviderPreferencePrompt()
+    {
+        if (!ProfileImageSlotsUseCloud())
+            return "";
+
+        var imageId = ModelProfileId.ResolveImageModelId(_keyStore);
+        var editId = ModelProfileId.ResolveEditModelId(_keyStore);
+        var imageName = string.IsNullOrWhiteSpace(imageId) ? "(not set)" : imageId;
+        var editName = string.IsNullOrWhiteSpace(editId) ? "(not set)" : editId;
+        return $"Active profile image models: generate_image {imageName}; edit_image {editName}. " +
+               "Use the Cloud generate_image/edit_image tools first for image creation and editing. " +
+               "Only use Lemonade local image tools (lemonade_generate_image/lemonade_edit_image) as a fallback if a Cloud image call returns an error. " +
+               "When asked to make a 3D character or model from an existing image, edit or generate the source image with the Cloud tools first, then call lemonade_generate_3d for the mesh.";
     }
 
     /// <summary>
