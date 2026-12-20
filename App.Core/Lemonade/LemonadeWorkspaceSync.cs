@@ -1,3 +1,4 @@
+using App.Core.Cloud;
 using App.Core.Storage;
 using App.Core.Tools;
 
@@ -31,7 +32,7 @@ public static class LemonadeWorkspaceSync
         p.SfxModelId = KeepValid(p.SfxModelId, models,
                              m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m))
                          ?? Qualify(Pick(models, m => m.IsAudioGeneration && LemonadeAudioModelKind.IsSfx(m)));
-        p.VideoModelId = KeepValid(p.VideoModelId, models, LemonadeVideoModelKind.IsVideoModel)
+        p.VideoModelId = KeepCloudOrValid(p.VideoModelId, models, LemonadeVideoModelKind.IsVideoModel)
                          ?? Qualify(Pick(models, m => LemonadeVideoModelKind.IsVideoModel(m)));
         p.TtsModelId = Keep(p.TtsModelId) ?? Qualify(Pick(models, m => m.IsTts));
         p.SttModelId = Keep(p.SttModelId) ?? Qualify(Pick(models, m => m.IsTranscription));
@@ -82,6 +83,19 @@ public static class LemonadeWorkspaceSync
 
     private static string? Keep(string? current) =>
         string.IsNullOrWhiteSpace(current) ? null : current.Trim();
+
+    private static string? KeepCloudOrValid(
+        string? current,
+        IReadOnlyList<LemonadeModelSettings> models,
+        Func<LemonadeModelSettings, bool> predicate)
+    {
+        var value = Keep(current);
+        if (value is null)
+            return null;
+        if (CloudModelId.TryParse(value, out _, out _))
+            return value;
+        return KeepValid(value, models, predicate);
+    }
 
     private static string? KeepValid(
         string? current,

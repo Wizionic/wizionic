@@ -73,7 +73,9 @@ builder.Services.AddScoped<App.Core.Lemonade.ILemonadeImageService, App.Shared.S
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeSpeechService, App.Shared.Services.Lemonade.LemonadeSpeechService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeAudioService, App.Shared.Services.Lemonade.LemonadeAudioService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonadeVideoService, App.Shared.Services.Lemonade.LemonadeVideoService>();
-builder.Services.AddScoped<App.Core.Lemonade.ILemonadeVideoGenerator, App.Shared.Services.Lemonade.LemonadeVideoGenerator>();
+builder.Services.AddScoped<App.Core.Cloud.ICloudVideoService, App.Shared.Services.Cloud.CloudVideoService>();
+builder.Services.AddScoped<App.Core.Video.IVideoModelCatalog, App.Shared.Services.Video.VideoModelCatalog>();
+builder.Services.AddScoped<App.Core.Video.IVideoGenerationService, App.Shared.Services.Video.VideoGenerationService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DService, App.Shared.Services.Lemonade.Lemonade3DService>();
 builder.Services.AddScoped<App.Core.Lemonade.ILemonade3DCreationStore, App.Shared.Services.Lemonade.Lemonade3DCreationStore>();
 builder.Services.AddScoped<App.Core.Speech.ISpeechSynthesisService, App.Shared.Services.Speech.SpeechSynthesisService>();

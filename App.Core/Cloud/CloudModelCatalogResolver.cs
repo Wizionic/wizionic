@@ -111,8 +111,6 @@ public static class CloudModelCatalogResolver
                     modelsDevProvider, discovered.Name, modelsDevModels, modelsDevAliases);
                 if (meta != null)
                 {
-                    if (meta.IsVideo == true || meta.IsRealtime == true)
-                        continue;
                     ModelsDevEnricher.Apply(discovered, meta, overwrite: isNew || syncMetadata);
                     enriched++;
                 }
@@ -151,15 +149,13 @@ public static class CloudModelCatalogResolver
                 : existing.Label,
             SupportsChat = existing.UserOverrideChat
                 ? existing.SupportsChat
-                : preserveExistingFlags && existing.SupportsChat is not null
-                    ? existing.SupportsChat
-                    : discovered.SupportsChat ?? existing.SupportsChat,
+                : discovered.SupportsChat ?? existing.SupportsChat,
             SupportsTools = existing.UserOverrideTools
                 ? existing.SupportsTools
-                : preserveExistingFlags ? existing.SupportsTools : discovered.SupportsTools,
+                : discovered.SupportsTools,
             SupportsVision = existing.UserOverrideVision
                 ? existing.SupportsVision
-                : preserveExistingFlags ? existing.SupportsVision : discovered.SupportsVision,
+                : discovered.SupportsVision,
             ContextSize = existing.UserOverrideContext
                 ? existing.ContextSize
                 : preserveExistingFlags && existing.ContextSize > 0 && discovered.ContextSize <= 0
@@ -185,18 +181,19 @@ public static class CloudModelCatalogResolver
             CostCacheReadPer1M = discovered.CostCacheReadPer1M ?? existing.CostCacheReadPer1M,
             IsImage = existing.UserOverrideImage
                 ? existing.IsImage
-                : preserveExistingFlags ? existing.IsImage : discovered.IsImage,
+                : discovered.IsImage,
             IsEdit = existing.UserOverrideEdit
                 ? existing.IsEdit
-                : preserveExistingFlags ? existing.IsEdit : discovered.IsEdit,
+                : discovered.IsEdit,
+            IsVideo = existing.UserOverrideVideo
+                ? existing.IsVideo
+                : discovered.IsVideo,
             IsTts = existing.UserOverrideTts
                 ? existing.IsTts
-                : preserveExistingFlags ? (existing.IsTts || discovered.IsTts) : discovered.IsTts,
+                : discovered.IsTts,
             IsTranscription = existing.UserOverrideStt
                 ? existing.IsTranscription
-                : preserveExistingFlags
-                    ? (existing.IsTranscription || discovered.IsTranscription)
-                    : discovered.IsTranscription,
+                : discovered.IsTranscription,
             IsEmbeddings = preserveExistingFlags
                 ? (existing.IsEmbeddings || discovered.IsEmbeddings)
                 : discovered.IsEmbeddings,
@@ -210,6 +207,7 @@ public static class CloudModelCatalogResolver
             UserOverrideChat = existing.UserOverrideChat,
             UserOverrideImage = existing.UserOverrideImage,
             UserOverrideEdit = existing.UserOverrideEdit,
+            UserOverrideVideo = existing.UserOverrideVideo,
             UserOverrideTts = existing.UserOverrideTts,
             UserOverrideStt = existing.UserOverrideStt
         };
@@ -286,6 +284,12 @@ public static class CloudModelCatalogResolver
                 next.SupportsVision = inputs.Any(x => x.Equals("image", StringComparison.OrdinalIgnoreCase));
                 if (outputs.Any(x => x.Equals("image", StringComparison.OrdinalIgnoreCase)))
                     next.IsImage = true;
+                if (outputs.Any(x => x.Equals("video", StringComparison.OrdinalIgnoreCase)))
+                {
+                    next.IsVideo = true;
+                    next.SupportsChat = false;
+                    next.SupportsTools = false;
+                }
                 if (m.Aliases is { Count: > 0 } && string.Equals(next.Label, next.Name, StringComparison.Ordinal))
                     next.Label = m.Aliases[0];
 
@@ -371,13 +375,59 @@ public static class CloudModelCatalogResolver
         }
     }
 
-    private static CloudModelSettings? ClassifyFromOpenAiModel(string id, JsonElement item)
+    public static CloudModelSettings? ClassifyOpenAiModel(
+        string id,
+        int context = 0,
+        bool hasImagePrice = false,
+        bool promptImagePrice = false)
     {
         var lower = id.ToLowerInvariant();
 
-        if (LooksLikeVoiceSession(lower) || ContainsAny(lower, "video"))
+        if (LooksLikeVoiceSession(lower))
             return null;
 
+        var isEmbeddings = ContainsAny(lower, "embed", "embedding");
+        var isRerank = ContainsAny(lower, "rerank");
+        var isTts = ContainsAny(lower, "tts", "kokoro") || HasToken(lower, "speech");
+        var isStt = ContainsAny(lower, "whisper", "transcri");
+        var isVideo = !isEmbeddings && !isRerank && !isTts && !isStt
+                      && CloudVideoModelKind.IsLikelyVideoName(id);
+        var isImageName = ContainsAny(lower,
+                              "imagine", "dall-e", "dalle", "gpt-image", "flux",
+                              "stable-diffusion", "image-gen")
+                          || HasToken(lower, "image");
+        var isImage = hasImagePrice || (isImageName && !isVideo && !isTts && !isStt && !isEmbeddings && !isRerank);
+        var isEdit = isImage && (ContainsAny(lower, "imagine", "gpt-image", "flux", "edit", "inpaint", "outpaint")
+                                 || HasToken(lower, "edit"));
+
+        var vision = promptImagePrice ||
+                     ContainsAny(lower, "vision", "gpt-4o", "gpt-4.1", "claude", "gemini", "grok-4", "grok-2-vision");
+
+        // "latest" and most grok chat models accept images; language-models will refine.
+        if (lower is "latest" or "grok-4" or "grok-4.6" || lower.StartsWith("grok-4.", StringComparison.Ordinal))
+            vision = true;
+
+        var hasModalityOnlyRole = isImage || isVideo || isTts || isStt || isEmbeddings || isRerank;
+        return new CloudModelSettings
+        {
+            Name = id,
+            Label = id,
+            SupportsChat = !hasModalityOnlyRole,
+            SupportsTools = !hasModalityOnlyRole,
+            SupportsVision = vision && !hasModalityOnlyRole,
+            ContextSize = context,
+            IsImage = isImage,
+            IsEdit = isEdit,
+            IsVideo = isVideo,
+            IsTts = isTts,
+            IsTranscription = isStt,
+            IsEmbeddings = isEmbeddings,
+            IsReranking = isRerank
+        };
+    }
+
+    private static CloudModelSettings? ClassifyFromOpenAiModel(string id, JsonElement item)
+    {
         var context = 0;
         if (item.TryGetProperty("context_length", out var ctx) && ctx.TryGetInt32(out var ctxVal))
             context = ctxVal;
@@ -389,35 +439,7 @@ public static class CloudModelCatalogResolver
                                pip.TryGetInt64(out var pipVal) &&
                                pipVal > 0;
 
-        var isEmbeddings = ContainsAny(lower, "embed", "embedding");
-        var isRerank = ContainsAny(lower, "rerank");
-        var isTts = ContainsAny(lower, "tts") || lower.Contains("kokoro", StringComparison.Ordinal);
-        var isStt = ContainsAny(lower, "whisper", "transcri");
-        var isImage = hasImagePrice ||
-                      ContainsAny(lower, "imagine", "dall-e", "dalle", "gpt-image", "flux", "stable-diffusion", "image-gen");
-
-        var vision = promptImagePrice ||
-                     ContainsAny(lower, "vision", "gpt-4o", "gpt-4.1", "claude", "gemini", "grok-4", "grok-2-vision");
-
-        // "latest" and most grok chat models accept images; language-models will refine.
-        if (lower is "latest" or "grok-4" or "grok-4.6" || lower.StartsWith("grok-4.", StringComparison.Ordinal))
-            vision = true;
-
-        return new CloudModelSettings
-        {
-            Name = id,
-            Label = id,
-            SupportsChat = !isImage && !isTts && !isStt && !isEmbeddings && !isRerank,
-            SupportsTools = !isImage && !isTts && !isStt && !isEmbeddings && !isRerank,
-            SupportsVision = vision && !isImage && !isTts && !isStt,
-            ContextSize = context,
-            IsImage = isImage,
-            IsEdit = isImage && (ContainsAny(lower, "imagine", "gpt-image", "flux")),
-            IsTts = isTts,
-            IsTranscription = isStt,
-            IsEmbeddings = isEmbeddings,
-            IsReranking = isRerank
-        };
+        return ClassifyOpenAiModel(id, context, hasImagePrice, promptImagePrice);
     }
 
     private static bool LooksLikeVoiceSession(string lower) =>
@@ -425,6 +447,22 @@ public static class CloudModelCatalogResolver
 
     private static bool ContainsAny(string haystack, params string[] needles) =>
         needles.Any(n => haystack.Contains(n, StringComparison.Ordinal));
+
+    private static bool HasToken(string lower, string token)
+    {
+        var index = 0;
+        while ((index = lower.IndexOf(token, index, StringComparison.Ordinal)) >= 0)
+        {
+            var before = index == 0 || !char.IsLetterOrDigit(lower[index - 1]);
+            var end = index + token.Length;
+            var after = end == lower.Length || !char.IsLetterOrDigit(lower[end]);
+            if (before && after)
+                return true;
+            index = end;
+        }
+
+        return false;
+    }
 
     public static string FormatHttpError(System.Net.HttpStatusCode status, string body)
     {

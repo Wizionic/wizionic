@@ -9586,6 +9586,46 @@ body.note-list-reordering {
     padding-right: 0.15rem;
 }
 
+.cloud-model-workspace {
+    --split-left-width: 320px;
+    gap: 0.35rem;
+}
+
+.cloud-model-workspace .model-list-col {
+    flex: 0 0 var(--split-left-width, 320px);
+    width: var(--split-left-width, 320px);
+    min-width: 260px;
+    max-width: none;
+}
+
+.cloud-model-workspace .model-row-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+}
+
+.settings-content .cloud-modality-filter {
+    border: 1px solid transparent;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.settings-content .cloud-modality-filter:hover:not(:disabled) {
+    border-color: var(--color-accent, #2563eb);
+}
+
+.settings-content .cloud-modality-filter.is-active,
+.settings-content .cloud-modality-filter.is-active:hover:not(:disabled) {
+    background: var(--color-accent, #2563eb);
+    border-color: var(--color-accent, #2563eb);
+    color: #fff;
+}
+
+.settings-content .cloud-modality-filter:disabled {
+    cursor: default;
+    opacity: 0.65;
+}
+
 .lemonade-add-model {
     margin-top: 0.85rem;
 }
@@ -9966,6 +10006,28 @@ body.note-list-reordering {
         min-width: 0;
         max-height: none;
         overflow: visible;
+    }
+
+    .cloud-model-workspace {
+        flex-direction: column;
+    }
+
+    .cloud-model-workspace .model-list-col {
+        flex: 0 0 auto;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        max-height: 42vh;
+    }
+
+    .cloud-model-workspace .model-editor-col {
+        min-width: 0;
+        max-height: none;
+        overflow: visible;
+    }
+
+    .cloud-model-workspace .cloud-model-resizer {
+        display: none;
     }
 }
 

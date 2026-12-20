@@ -235,7 +235,7 @@ public sealed class AiRequestRouter
         if (Has("Speech"))
             sb.Append("Speech: generate a spoken voiceover or narration clip from text using the selected profile voice (text_to_speech). Use for voiceovers, narration, or text-to-speech; not for songs or sound effects. ");
         if (Has("LemonadeVideo"))
-            sb.Append("LemonadeVideo: generate a short video from text or animate an image. Use for video, clip, movie, animation, or \"animate this image\"; not for playing videos. ");
+            sb.Append("LemonadeVideo: generate a short video from text or animate an image using the profile's Lemonade or cloud video model. Use for video, clip, movie, animation, or \"animate this image\"; not for playing videos. ");
         if (Has("Gallery"))
             sb.Append("Gallery: albums/save photos. ");
         if (Has("Calendar"))

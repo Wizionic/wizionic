@@ -1,9 +1,7 @@
-@using App.Core.Lemonade
-@using App.Core.Storage
+@using App.Core.Video
 @implements IDisposable
-@inject ILemonadeVideoGenerator VideoGenerator
-@inject ILemonadeVideoService Video
-@inject IKeyStore KeyStore
+@inject IVideoGenerationService VideoGenerator
+@inject IVideoModelCatalog VideoCatalog
 
 @if (IsVisible)
 {
@@ -18,8 +16,8 @@
                     </h4>
                     <p style="margin:0;font-size:0.85rem;color:var(--color-text-muted);">
                         @(HasSource
-                            ? $"Animate {(string.IsNullOrWhiteSpace(SourceName) ? "this image" : SourceName)} with Lemonade."
-                            : "Generate a short video from a text prompt with Lemonade.")
+                            ? $"Animate {(string.IsNullOrWhiteSpace(SourceName) ? "this image" : SourceName)} with the selected Lemonade or cloud video model."
+                            : "Generate a short video from a text prompt with a Lemonade or cloud video model.")
                         Generation runs as a job and can take minutes.
                     </p>
                 </div>
@@ -42,7 +40,7 @@
                         <select class="form-control" @bind="_selectedModel" disabled="@_busy" style="margin-top:2px;">
                             @foreach (var model in _models)
                             {
-                                <option value="@model">@(Video.GetModelLabel(model) ?? model)</option>
+                                <option value="@model.CatalogId">@model.DisplayLabel</option>
                             }
                         </select>
                     </label>
@@ -72,16 +70,17 @@
                     @if (HasSource)
                     {
                         <span>
-                            No image-to-video model is available. In Lemonade, install a model labeled
-                            <strong>image-to-video</strong> (for example an LTX image-to-video model), then refresh models on the
-                            <a href="/lemonade" @onclick:stopPropagation>Lemonade page</a>.
+                            No image-to-video model is available. Install a Lemonade model labeled
+                            <strong>image-to-video</strong>, or add a cloud video model in
+                            <a href="/cloud-providers" @onclick:stopPropagation>Cloud providers</a>, then refresh models.
                         </span>
                     }
                     else
                     {
                         <span>
-                            No Lemonade video model is available. Install a model labeled <strong>video</strong>
-                            on the <a href="/lemonade" @onclick:stopPropagation>Lemonade page</a>, then refresh models.
+                            No video model is available. Install a Lemonade model labeled <strong>video</strong>,
+                            or add a cloud video model in
+                            <a href="/cloud-providers" @onclick:stopPropagation>Cloud providers</a>, then refresh models.
                         </span>
                     }
                 </div>
@@ -134,9 +133,9 @@
     [Parameter] public string? SourceName { get; set; }
     [Parameter] public string? ConversationId { get; set; }
     [Parameter] public bool PersistToCreations { get; set; }
-    [Parameter] public EventCallback<LemonadeVideoGenerationOutcome> OnCompleted { get; set; }
+    [Parameter] public EventCallback<VideoGenerationOutcome> OnCompleted { get; set; }
 
-    private readonly List<string> _models = new();
+    private readonly List<VideoModelOption> _models = new();
     private string? _selectedModel;
     private string _prompt = "";
     private int _durationSeconds = 4;
@@ -171,17 +170,14 @@
     {
         _models.Clear();
         _models.AddRange(HasSource
-            ? Video.ModelNames.Where(m => Video.SupportsImageToVideo(m))
-            : Video.ModelNames);
+            ? VideoCatalog.ImageToVideoModels
+            : VideoCatalog.Models);
 
-        var pinned = ModelProfileId.ResolveVideoModelId(KeyStore);
-        if (!string.IsNullOrWhiteSpace(pinned) && ModelProfileId.IsLemonadeCatalog(pinned))
-            pinned = pinned.Split('/', 2) is { Length: 2 } parts ? parts[1].Trim() : null;
-
-        _selectedModel = !string.IsNullOrWhiteSpace(pinned)
-                         && _models.Any(m => m.Equals(pinned, StringComparison.OrdinalIgnoreCase))
-            ? _models.First(m => m.Equals(pinned, StringComparison.OrdinalIgnoreCase))
-            : _models.FirstOrDefault();
+        var pinned = VideoCatalog.ProfileModel;
+        _selectedModel = pinned != null
+                         && _models.Any(m => m.CatalogId.Equals(pinned.CatalogId, StringComparison.OrdinalIgnoreCase))
+            ? _models.First(m => m.CatalogId.Equals(pinned.CatalogId, StringComparison.OrdinalIgnoreCase)).CatalogId
+            : _models.FirstOrDefault()?.CatalogId;
     }
 
     private async Task GenerateAsync()
@@ -214,10 +210,10 @@
             _ = InvokeAsync(StateHasChanged);
         });
 
-        LemonadeVideoGenerationOutcome outcome;
+        VideoGenerationOutcome outcome;
         try
         {
-            outcome = await VideoGenerator.GenerateAsync(new LemonadeVideoGenerationRequest(
+            outcome = await VideoGenerator.GenerateAsync(new VideoGenerationRequest(
                 ConversationId: string.IsNullOrWhiteSpace(ConversationId) ? "_default" : ConversationId,
                 Prompt: _prompt ?? "",
                 ImageBase64: SourceBase64,
@@ -228,7 +224,7 @@
         }
         catch (Exception ex)
         {
-            outcome = LemonadeVideoGenerationOutcome.Fail(ex.Message);
+            outcome = VideoGenerationOutcome.Fail(ex.Message);
         }
         finally
         {

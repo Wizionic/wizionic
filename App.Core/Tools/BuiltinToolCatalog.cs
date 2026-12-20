@@ -69,7 +69,7 @@ public static class BuiltinToolCatalog
         new(Local3D, "Lemonade3D", ["lemonade_generate_3d"], BuiltinToolTier.SemiAmbiguous, "Lemonade 3D"),
         new(LocalAudio, "LemonadeAudio", ["lemonade_generate_music", "lemonade_generate_sound_effect"], BuiltinToolTier.SemiAmbiguous, "Lemonade audio"),
         new(Speech, "Speech", ["text_to_speech"], BuiltinToolTier.SemiAmbiguous, "Text to speech"),
-        new(LocalVideo, "LemonadeVideo", ["lemonade_generate_video"], BuiltinToolTier.SemiAmbiguous, "Lemonade video"),
+        new(LocalVideo, "LemonadeVideo", ["generate_video"], BuiltinToolTier.SemiAmbiguous, "Video generation"),
         new(CloudImages, "Cloud", [], BuiltinToolTier.SemiAmbiguous, "Cloud images"),
         new(Browser, "BrowserAgent", [], BuiltinToolTier.Ambiguous, "Web browser"),
         new(HomeAssistant, "HomeAssistant", [], BuiltinToolTier.Ambiguous, "Home Assistant"),

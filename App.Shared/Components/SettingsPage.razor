@@ -572,7 +572,7 @@
             <div>
                 <label>Video</label>
                 <select class="form-select form-select-sm" @bind="profileVideoDraft">
-                    <option value="">Auto — first installed video model</option>
+                    <option value="">Auto — first available video model</option>
                     @if (ShowMissingDraft(profileVideoOptions, profileVideoDraft))
                     {
                         <option value="@profileVideoDraft" selected>@profileVideoDraft (not in this device's list)</option>
@@ -1607,6 +1607,22 @@
         profileVideoOptions = KeyStore.LemonadeModelSettingsList
             .Where(LemonadeVideoModelKind.IsVideoModel)
             .Select(m => ("lemonade/" + m.Name, LemonadeModelLabel(m, "Video")))
+            .ToList();
+        foreach (var p in KeyStore.CloudProviders)
+        {
+            if (string.IsNullOrWhiteSpace(p.ApiKey))
+                continue;
+
+            foreach (var m in p.Models.Where(x => x.IsAdded && x.IsVideo))
+            {
+                var providerLabel = string.IsNullOrWhiteSpace(p.DisplayName) ? p.Id : p.DisplayName;
+                var name = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
+                profileVideoOptions.Add((
+                    CloudModelId.Format(p.Id, m.Name),
+                    $"{providerLabel} · {name} (Video, Cloud)"));
+            }
+        }
+        profileVideoOptions = profileVideoOptions
             .OrderBy(x => x.Item2, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
