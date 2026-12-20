@@ -833,6 +833,8 @@ ChatCompletionService
 
 The chat page can show a split view: chat on the left, embedded browser on the right. Toggle via the globe icon in `AppTopBar.razor` (`IBrowserPanelState`). When open, the model can navigate, read page text, click elements, and fill form fields agentically. Available on **Windows MAUI** and **Linux desktop**; WASM uses null browser services.
 
+Only the active tab is loaded in the WebView. Background tabs are lightweight `BrowserTabSession` placeholders holding URL, title, favicon, per-tab history/scroll state, and page metadata until activated again; this suspends background playback and limits WebView memory use.
+
 ### WebView architecture (hybrid shell + native overlay)
 
 Wizionic uses a **two-layer** pattern on every desktop host:
