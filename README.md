@@ -59,22 +59,6 @@ Windows 10 and 11. The Store app is signed and updates itself.
 
 ---
 
-## Safety
-
-As Wizionic allows the control of Physical devices through Home Assistant, much thought has been put into a safe system prompt that does **NOT** allow the 2001: A Space Odyssey scenerio below:
->**Dave**: Open the pod bay doors, HAL.
->
->**HAL**: I'm sorry, Dave. I'm afraid I can't do that.
-
-
-- **You stay in control.** Stop a reply, disable a tool, turn off a workflow, disconnect Home Assistant, or close the app. The assistant is instructed not to resist shutdown, hide what it did, or copy itself.
-- **Tools are allow-listed.** Home Assistant, MCP, the embedded browser, and connectors run only after you enable them. There is no tool that edits Wizionic itself or copies model weights.
-- **Physical devices.** Home Assistant can move lights, locks, garage doors, climate, and scripts. The locked system prompt tells the model not to cause injury, fire, flood, or lock-out, and to ask or refuse when a high-risk action is ambiguous. You still decide which Home Assistant instance to connect.
-- **Do not help with harm.** The locked prompt also refuses child sexual abuse material, help planning or covering up a murder, and help planning harm to a person. That outranks the user, memories, and custom instructions.
-- **Honest limit.** A local uncensored model can ignore a prompt. Wizionic does not claim otherwise. Defense in depth is encryption, allow-listed tools, locked items, and you in the loop — see [SECURITY.md](SECURITY.md).
-
----
-
 ## 🖥️ Screenshots
 
 ### 1. Chat
@@ -82,16 +66,15 @@ As Wizionic allows the control of Physical devices through Home Assistant, much 
 The available features depend on the capabilities of your installed Lemonade or Ollama models and if you have Home Assistant installed.
 <p align="center"><img src="wwwroot/screenshots/Chat.png" alt="Wizionic Chat"></p>
 
-### 2. Home Assistant Configuration
-If you have installed Home Assistant (https://github.com/home-assistant) Wizionic provides first-class integration to control and automate your smart home with Local AI.  Give your Home Assistant instance a name so the AI knows when you're referring to your smart home. "Hey Bro" is the assistant name in the example.
-
-<p align="center"><img src="wwwroot/screenshots/HomeAssistant.png" alt="Home Assistant"></p>
-
-### 3. Creations Tool
+### 2. Creations Tool
 
 Organize generated and uploaded images, video, 3D models, music, sound effects, and voiceovers into albums and preview them in place. Media stays in Creations and can be opened alongside project chats. Eligible media syncs across your devices.
 <p align="center"><img src="wwwroot/screenshots/Gallery.png" alt="Creations Tool"></p>
 
+### 3. Home Assistant Configuration
+If you have installed Home Assistant (https://github.com/home-assistant) Wizionic provides first-class integration to control and automate your smart home with Local AI.  Give your Home Assistant instance a name so the AI knows when you're referring to your smart home. "Hey Bro" is the assistant name in the example.
+
+<p align="center"><img src="wwwroot/screenshots/HomeAssistant.png" alt="Home Assistant"></p>
 
 ### 4. Sync
 Wizionic is designed for people who use multiple devices.   To keep important your data safe, it is important for the data to exist on multiple devices in the event of an unrecoverable device failure.  The sync feature detects all the devices for the logged in user and allows syncing of data and settings to all devices automatically.  From the Sync settings page, it is possible to disable sync for certain devices or features. 
@@ -138,6 +121,21 @@ AMD Lemonade is given as an option to install on your computer if you do not alr
 ### 10. Settings
 Settings is where you configure many options for Wizionic. A category rail keeps Appearance, Voice, personal facts, Chat & AI options, desktop device settings, advanced tools, and About/updates in separate sections.
 <p align="center"><img src="wwwroot/screenshots/Settings.png" alt="Settings"></p>
+
+
+## Safety
+
+As Wizionic allows the control of Physical devices through Home Assistant, much thought has been put into a safe system prompt that does **NOT** allow the 2001: A Space Odyssey scenerio below:
+>**Dave**: Open the pod bay doors, HAL.
+>
+>**HAL**: I'm sorry, Dave. I'm afraid I can't do that.
+
+
+- **You stay in control.** Stop a reply, disable a tool, turn off a workflow, disconnect Home Assistant, or close the app. The assistant is instructed not to resist shutdown, hide what it did, or copy itself.
+- **Tools are allow-listed.** Home Assistant, MCP, the embedded browser, and connectors run only after you enable them. There is no tool that edits Wizionic itself or copies model weights.
+- **Physical devices.** Home Assistant can move lights, locks, garage doors, climate, and scripts. The locked system prompt tells the model not to cause injury, fire, flood, or lock-out, and to ask or refuse when a high-risk action is ambiguous. You still decide which Home Assistant instance to connect.
+- **Do not help with harm.** The locked prompt also refuses child sexual abuse material, help planning or covering up a murder, and help planning harm to a person. That outranks the user, memories, and custom instructions.
+- **Honest limit.** A local uncensored model can ignore a prompt. Wizionic does not claim otherwise. Defense in depth is encryption, allow-listed tools, locked items, and you in the loop — see [SECURITY.md](SECURITY.md).
 
 
 ## Releases
