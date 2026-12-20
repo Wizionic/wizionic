@@ -1335,7 +1335,7 @@ public sealed class ChatCompletionService : IChatCompletionService
             ["Lemonade3D"] = "turn an image into a 3D model (GLB)",
             ["LemonadeAudio"] = "generate music or a sound effect",
             ["Speech"] = "generate a spoken voiceover or narration clip from text",
-            ["LemonadeVideo"] = "generate a short video or animate an image",
+            ["LemonadeVideo"] = "generate a short video or animate an image with the profile's Lemonade or cloud video model",
             ["Cloud"] = "cloud image generate/edit",
             ["Skills"] = "create and edit skills",
             ["HomeAssistant"] = "control lights, media, climate, covers, scenes, and other smart-home devices"
@@ -1587,13 +1587,13 @@ public sealed class ChatCompletionService : IChatCompletionService
 
         if (!_toolGate.IsToolEnabled(BuiltinToolCatalog.LocalVideo))
         {
-            return "The user asked to generate a video. Lemonade video is turned off in Tools → Built-in. " +
+            return "The user asked to generate a video. Video generation is turned off in Tools → Built-in. " +
                    "Say that it can be re-enabled there.";
         }
 
-        return "The user asked to generate a video. No Lemonade video model is installed. Say that a video model " +
-               "(for example Wan2.1-T2V-1.3B) must be installed on the Lemonade page and refreshed, and do not " +
-               "claim to have generated a video.";
+        return "The user asked to generate a video. No video model is available. Say that a Lemonade video model " +
+               "must be installed or a cloud video model added in Cloud providers, then selected in the profile Video " +
+               "slot; do not claim to have generated a video.";
     }
 
     private static readonly Regex TraceStampRegex =

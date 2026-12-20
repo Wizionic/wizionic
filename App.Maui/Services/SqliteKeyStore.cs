@@ -972,6 +972,7 @@ public class SqliteKeyStore : IKeyStore
             settings.UserOverrideContext = true;
             settings.UserOverrideImage = true;
             settings.UserOverrideEdit = true;
+            settings.UserOverrideVideo = true;
             settings.UserOverrideTts = true;
             settings.UserOverrideStt = true;
         }
@@ -984,6 +985,7 @@ public class SqliteKeyStore : IKeyStore
             settings.UserOverrideContext = previous.UserOverrideContext || settings.ContextSize != previous.ContextSize;
             settings.UserOverrideImage = previous.UserOverrideImage || settings.IsImage != previous.IsImage;
             settings.UserOverrideEdit = previous.UserOverrideEdit || settings.IsEdit != previous.IsEdit;
+            settings.UserOverrideVideo = previous.UserOverrideVideo || settings.IsVideo != previous.IsVideo;
             settings.UserOverrideTts = previous.UserOverrideTts || settings.IsTts != previous.IsTts;
             settings.UserOverrideStt = previous.UserOverrideStt || settings.IsTranscription != previous.IsTranscription;
         }

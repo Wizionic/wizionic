@@ -40,6 +40,7 @@ public sealed class CloudModelSettings
 
     public bool IsImage { get; set; }
     public bool IsEdit { get; set; }
+    public bool IsVideo { get; set; }
     public bool IsTts { get; set; }
     public bool IsTranscription { get; set; }
     public bool IsEmbeddings { get; set; }
@@ -53,6 +54,7 @@ public sealed class CloudModelSettings
     public bool UserOverrideChat { get; set; }
     public bool UserOverrideImage { get; set; }
     public bool UserOverrideEdit { get; set; }
+    public bool UserOverrideVideo { get; set; }
     public bool UserOverrideTts { get; set; }
     public bool UserOverrideStt { get; set; }
 
@@ -62,7 +64,7 @@ public sealed class CloudModelSettings
     /// </summary>
     public bool IsChatEligible =>
         SupportsChat ??
-        (!(IsImage || IsEdit || IsTts || IsTranscription || IsEmbeddings || IsReranking)
+        (!(IsImage || IsEdit || IsVideo || IsTts || IsTranscription || IsEmbeddings || IsReranking)
          || Name.Contains("omni", StringComparison.OrdinalIgnoreCase));
 
     public CloudModelSettings Clone() => new()
@@ -87,6 +89,7 @@ public sealed class CloudModelSettings
         CostCacheReadPer1M = CostCacheReadPer1M,
         IsImage = IsImage,
         IsEdit = IsEdit,
+        IsVideo = IsVideo,
         IsTts = IsTts,
         IsTranscription = IsTranscription,
         IsEmbeddings = IsEmbeddings,
@@ -98,6 +101,7 @@ public sealed class CloudModelSettings
         UserOverrideChat = UserOverrideChat,
         UserOverrideImage = UserOverrideImage,
         UserOverrideEdit = UserOverrideEdit,
+        UserOverrideVideo = UserOverrideVideo,
         UserOverrideTts = UserOverrideTts,
         UserOverrideStt = UserOverrideStt
     };

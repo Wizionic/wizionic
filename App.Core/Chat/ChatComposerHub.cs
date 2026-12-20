@@ -107,7 +107,7 @@ public static class ChatComposerHub
                 hasVideoModel && hasImageToVideoModel,
                 hasVideoModel && hasImageToVideoModel
                     ? "Generate a video from the attached image"
-                    : "No image-to-video model is installed. Install one on the Lemonade page and refresh models.")
+                    : "No image-to-video model is configured. Add a Lemonade or cloud video model and select it in the profile Video slot.")
             : new ChatComposerDialogAction(
                 "video",
                 "Generate video…",
@@ -116,7 +116,7 @@ public static class ChatComposerHub
                 hasVideoModel,
                 hasVideoModel
                     ? "Generate a video from a text prompt"
-                    : "No Lemonade video model is installed. Install one on the Lemonade page and refresh models.");
+                    : "No video model is configured. Add a Lemonade or cloud video model and select it in the profile Video slot.");
 
         var threeDAction = new ChatComposerDialogAction(
             "3d",

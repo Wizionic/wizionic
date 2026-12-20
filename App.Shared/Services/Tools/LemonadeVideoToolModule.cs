@@ -1,33 +1,34 @@
 using System.ComponentModel;
-using App.Core.Lemonade;
 using App.Core.Storage;
 using App.Core.Tools;
+using App.Core.Video;
 using Microsoft.Extensions.AI;
 
 namespace App.Shared.Services.Tools;
 
 /// <summary>
-/// Native <c>lemonade_generate_video</c> tool. Resolves the source image (or text
-/// prompt), then delegates job start/poll/poster/attachment delivery to <see cref="ILemonadeVideoGenerator"/>.
+/// Native <c>generate_video</c> tool. Resolves the source image (or text
+/// prompt), then delegates job start/poll/poster/attachment delivery to
+/// <see cref="IVideoGenerationService"/> for the profile's Lemonade or cloud video model.
 /// </summary>
 public sealed class LemonadeVideoToolModule : IToolModule
 {
-    private readonly ILemonadeVideoService _video;
-    private readonly ILemonadeVideoGenerator _generator;
+    private readonly IVideoModelCatalog _catalog;
+    private readonly IVideoGenerationService _generator;
     private readonly IConversationMediaBuffer _media;
     private readonly IToolConversationContext _convoCtx;
     private readonly IToolExecutionTrace _trace;
     private readonly IKeyStore _keyStore;
 
     public LemonadeVideoToolModule(
-        ILemonadeVideoService video,
-        ILemonadeVideoGenerator generator,
+        IVideoModelCatalog catalog,
+        IVideoGenerationService generator,
         IConversationMediaBuffer media,
         IToolConversationContext convoCtx,
         IToolExecutionTrace trace,
         IKeyStore keyStore)
     {
-        _video = video;
+        _catalog = catalog;
         _generator = generator;
         _media = media;
         _convoCtx = convoCtx;
@@ -37,7 +38,7 @@ public sealed class LemonadeVideoToolModule : IToolModule
 
     public string ModuleName => "LemonadeVideo";
 
-    public bool IsAvailable => _video.IsAvailable;
+    public bool IsAvailable => _catalog.HasModels;
 
     public IReadOnlyList<AITool> GetTools()
     {
@@ -49,9 +50,10 @@ public sealed class LemonadeVideoToolModule : IToolModule
             AIFunctionFactory.Create(GenerateVideoAsync,
                 new AIFunctionFactoryOptions
                 {
-                    Name = "lemonade_generate_video",
+                    Name = "generate_video",
                     Description =
-                        "Generate a short video locally with Lemonade. Use for text-to-video or to animate an image. " +
+                        "Generate a short video with the profile's video model (Lemonade or a cloud provider). " +
+                        "Use for text-to-video or to animate an image. " +
                         "For “animate this image”, pass use_latest_image=true or the image's generation_id; " +
                         "for text-to-video, leave both empty. Generation runs as a job and can take minutes. " +
                         "The clip is shown in chat and listed under Creations → Videos while this chat exists. " +
@@ -60,12 +62,12 @@ public sealed class LemonadeVideoToolModule : IToolModule
         ];
     }
 
-    [Description("Generate a short video from text, an image, or both using the local Lemonade server.")]
+    [Description("Generate a short video from text, an image, or both using the profile's Lemonade or cloud video model.")]
     private async Task<string> GenerateVideoAsync(
         [Description("What happens in the video. Required for text-to-video; optional when animating an image.")] string? prompt = null,
         [Description("Optional generation_id of an earlier image in this chat to animate.")] string? generationId = null,
         [Description("Set true to animate the latest image in the chat. Leave null for text-to-video.")] bool? useLatestImage = null,
-        [Description("Optional Lemonade video model name; defaults to the profile or first installed video model.")] string? model = null,
+        [Description("Optional video model name or catalog id; defaults to the profile Video slot or first available model.")] string? model = null,
         [Description("Optional clip length in seconds (default 4, max 20).")] int? durationSeconds = null,
         [Description("Optional frames per second. Defaults to the model's own.")] int? fps = null,
         [Description("Optional output width in pixels. Defaults to the model's own.")] int? width = null,
@@ -112,14 +114,27 @@ public sealed class LemonadeVideoToolModule : IToolModule
             return "Describe the video, or choose an image to animate.";
 
         var explicitModel = !string.IsNullOrWhiteSpace(model);
-        var selectedModel = explicitModel ? model!.Trim() : _video.DefaultModel;
-        if (string.IsNullOrWhiteSpace(selectedModel))
+        VideoModelOption? selected;
+        if (explicitModel)
         {
-            return "No Lemonade video model is available. Install a video model on the Lemonade page, " +
-                   "then refresh models.";
+            selected = _catalog.FindModel(model);
+            if (selected == null)
+            {
+                return $"Video model “{model!.Trim()}” is not available. Refresh it in Cloud providers or Lemonade, " +
+                       "or choose a video model in the profile Video slot.";
+            }
+        }
+        else
+        {
+            selected = _catalog.DefaultModel;
+            if (selected == null)
+            {
+                return "No video model is available. Install a Lemonade video model or add a cloud video model in " +
+                       "Cloud providers, then choose it in the profile Video slot.";
+            }
         }
 
-        if (source is not null && !_video.SupportsImageToVideo(selectedModel))
+        if (source is not null && !selected.SupportsImageToVideo)
         {
             return "The selected video model does not accept a start image. Choose an image-to-video model " +
                    "in the profile or ask for text-to-video instead.";
@@ -135,21 +150,23 @@ public sealed class LemonadeVideoToolModule : IToolModule
         }
         else
         {
-            var pinned = SlotName(ModelProfileId.ResolveVideoModelId(_keyStore));
+            var pinned = ModelProfileId.ResolveVideoModelId(_keyStore);
             if (!string.IsNullOrWhiteSpace(pinned)
-                && pinned.Equals(selectedModel, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(pinned.Trim(), selected.CatalogId, StringComparison.OrdinalIgnoreCase))
+            {
                 modelSource = "profile";
+            }
         }
 
         var mode = source is null ? "text-to-video" : "image-to-video";
-        _trace.Record($"🎬 lemonade_generate_video(model={_video.GetModelLabel(selectedModel) ?? selectedModel}, {mode}, {duration}s, source={modelSource})");
+        _trace.Record($"🎬 generate_video(model={selected.DisplayLabel}, {mode}, {duration}s, source={modelSource})");
 
         var progress = new Progress<string>(message => _trace.Record("   " + message));
-        var outcome = await _generator.GenerateAsync(new LemonadeVideoGenerationRequest(
+        var outcome = await _generator.GenerateAsync(new VideoGenerationRequest(
             ConversationId: convoId,
             Prompt: prompt ?? "",
             ImageBase64: source?.Base64,
-            Model: selectedModel,
+            Model: selected.CatalogId,
             NegativePrompt: negativePrompt,
             DurationSeconds: duration,
             Fps: fps,
@@ -158,7 +175,7 @@ public sealed class LemonadeVideoToolModule : IToolModule
             Steps: steps,
             Seed: seed,
             OutputFormat: outputFormat,
-            Source: "lemonade_generate_video",
+            Source: "generate_video",
             PersistToCreations: false), progress, ct);
 
         if (!outcome.Success)
@@ -171,13 +188,5 @@ public sealed class LemonadeVideoToolModule : IToolModule
         _trace.Record($"   ✅ Video ready → artifact_id={outcome.ArtifactId}. {outcome.SavedNote}");
         return $"OK: video generated ({outcome.Duration:0.#}s). artifact_id={outcome.ArtifactId}. {outcome.SavedNote} " +
                "The video is displayed in chat (do not re-output video data).";
-    }
-
-    private static string? SlotName(string? slot)
-    {
-        if (string.IsNullOrWhiteSpace(slot) || !ModelProfileId.IsLemonadeCatalog(slot))
-            return null;
-        var name = slot.Split('/', 2)[1].Trim();
-        return name.Length == 0 ? null : name;
     }
 }

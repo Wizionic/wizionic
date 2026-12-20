@@ -16,6 +16,7 @@
 @using App.Core.Support
 @using App.Core.Browser
 @using App.Core.SmartHome
+@using App.Core.Video
 @using App.Shared.Services
 @using App.Shared.Services.Lemonade
 @using App.Shared.Services.Tools
@@ -39,7 +40,7 @@
 @inject ILemonadeSpeechService LemonadeSpeech
 @inject ISpeechSynthesisService SpeechSynthesis
 @inject ILemonade3DService Lemonade3D
-@inject ILemonadeVideoService LemonadeVideo
+@inject IVideoModelCatalog VideoCatalog
 @inject ICloudImageService CloudImages
 @inject ICloudSpeechService CloudSpeech
 @inject INoteStore NoteStore
@@ -1509,16 +1510,14 @@
 
     private bool ShowSpeechActions => !IsImageGenerationModel;
 
-    /// <summary>Video generation is available when any Lemonade video model is installed.</summary>
-    private bool ShowImageVideoActions => !IsImageGenerationModel && LemonadeVideo.IsAvailable;
+    /// <summary>Video generation is available when any Lemonade or cloud video model is configured.</summary>
+    private bool ShowImageVideoActions => !IsImageGenerationModel && VideoCatalog.HasModels;
 
-    private bool CanGenerateVideoFromImage =>
-        LemonadeVideo.IsAvailable
-        && LemonadeVideo.ModelNames.Any(m => LemonadeVideo.SupportsImageToVideo(m));
+    private bool CanGenerateVideoFromImage => VideoCatalog.HasImageToVideoModels;
 
     private string ImageVideoActionTitle => CanGenerateVideoFromImage
         ? "Generate a video from this image"
-        : "No image-to-video model is installed. Install one on the Lemonade page and refresh models.";
+        : "No image-to-video model is configured. Add a Lemonade or cloud video model and select it in the profile Video slot.";
 
     /// <summary>Single composer hub state: supported modalities + reusable dialog actions.</summary>
     private ChatComposerHubState ComposerHub
@@ -4994,7 +4993,7 @@
         StateHasChanged();
     }
 
-    async Task OnVideoCompleted(LemonadeVideoGenerationOutcome outcome)
+    async Task OnVideoCompleted(VideoGenerationOutcome outcome)
     {
         if (!outcome.Success || outcome.Bytes is not { Length: > 0 })
             return;
@@ -5318,7 +5317,7 @@
         await SaveCurrentConvo();
     }
 
-    async Task AppendGeneratedVideoMessageAsync(LemonadeVideoGenerationOutcome outcome)
+    async Task AppendGeneratedVideoMessageAsync(VideoGenerationOutcome outcome)
     {
         if (outcome.Bytes is not { Length: > 0 })
             return;
@@ -5331,10 +5330,11 @@
 
         var now = DateTime.UtcNow;
         var prompt = string.IsNullOrWhiteSpace(outcome.Prompt) ? "Animate this image" : outcome.Prompt.Trim();
+        var providerLabel = string.IsNullOrWhiteSpace(outcome.ProviderLabel) ? "Video" : outcome.ProviderLabel.Trim();
         var fileName = string.IsNullOrWhiteSpace(outcome.FileName)
-            ? $"lemonade-video-{now:yyyyMMdd-HHmmss}.{outcome.Extension ?? "webm"}"
+            ? $"video-{now:yyyyMMdd-HHmmss}.{outcome.Extension ?? "mp4"}"
             : outcome.FileName;
-        var contentType = string.IsNullOrWhiteSpace(outcome.ContentType) ? "video/webm" : outcome.ContentType;
+        var contentType = string.IsNullOrWhiteSpace(outcome.ContentType) ? "video/mp4" : outcome.ContentType;
         var dataBase64 = Convert.ToBase64String(outcome.Bytes);
 
         messages.Add(new ChatMessage(
@@ -5345,7 +5345,7 @@
             ItemId: Guid.NewGuid().ToString("N"),
             ModifiedAt: now));
 
-        var label = (outcome.Model ?? "Lemonade").Trim();
+        var label = (outcome.Model ?? providerLabel).Trim();
         var att = new Attachment(
             fileName,
             contentType,
@@ -5364,7 +5364,7 @@
             ModelUsed: outcome.Model,
             Timestamp: now,
             Attachments: new List<Attachment> { att },
-            ToolTrace: $"[{now:HH:mm:ss.fff}] 🎬 Video generate · Lemonade · {label}",
+            ToolTrace: $"[{now:HH:mm:ss.fff}] 🎬 Video generate · {providerLabel} · {label}",
             ItemId: Guid.NewGuid().ToString("N"),
             ModifiedAt: now));
 

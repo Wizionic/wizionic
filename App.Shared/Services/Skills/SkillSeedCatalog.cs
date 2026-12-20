@@ -238,7 +238,7 @@ metadata:
   version: "1.0"
   tags: lemonade,video,image,animation
   trigger-phrases: animate this image, make a video, turn this into a video
-allowed-tools: LemonadeVideo Gallery lemonade_generate_video
+allowed-tools: LemonadeVideo Gallery generate_video
 ---
 
 # Animate an image
@@ -248,7 +248,7 @@ Turn the latest image in the conversation into a short video and list it under *
 
 ## Steps
 1. Use the latest image in this conversation. If the user names a `generation_id`, pass it.
-2. Call `lemonade_generate_video` with `use_latest_image=true` (or `generation_id`) and a short motion prompt. Use about 4 seconds unless the user asks for more (max 20).
+2. Call `generate_video` with `use_latest_image=true` (or `generation_id`) and a short motion prompt. Use about 4 seconds unless the user asks for more (max 20).
 3. Do not paste base64. Tell the user the video is in chat and listed under Creations → Videos while this chat exists.
 4. If the selected video model does not accept a start image, say an image-to-video model is needed.
 

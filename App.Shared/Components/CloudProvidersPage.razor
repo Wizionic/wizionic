@@ -1,9 +1,11 @@
+@implements IAsyncDisposable
 @inject App.Core.Storage.IKeyStore KeyStore
 @inject App.Core.Storage.ISettingsSyncStore SettingsSync
 @inject App.Core.Sync.ISyncService SyncService
 @inject NavigationManager Nav
 @inject HttpClient Http
 @inject IAuthService AuthService
+@inject IJSRuntime JS
 @using App.Shared.Services
 @using App.Core.Sync
 @using App.Core.Storage
@@ -89,9 +91,17 @@
                     <div class="ollama-model-row-meta" style="display:flex; flex-wrap:wrap; gap:0.25rem; white-space:normal; flex:0 1 auto;">
                         <span class="ollama-vision-proxy-badge">@p.Models.Count model@(p.Models.Count == 1 ? "" : "s")</span>
                         <span class="ollama-vision-proxy-badge">@p.Models.Count(m => m.IsAdded) added</span>
-                        @foreach (var badge in ProviderBadges(p))
+                        @foreach (var badge in ProviderModalityBadges(p))
                         {
-                            <span class="ollama-vision-proxy-badge">@badge</span>
+                            var active = string.Equals(modalityFilter, badge.Key, StringComparison.OrdinalIgnoreCase);
+                            <button type="button"
+                                    class="ollama-vision-proxy-badge cloud-modality-filter @(active ? "is-active" : "")"
+                                    aria-pressed="@(active ? "true" : "false")"
+                                    disabled="@(badge.Count == 0)"
+                                    title="@(badge.Count > 0 ? $"Filter models: {badge.Label}" : badge.Title)"
+                                    @onclick="() => ToggleModalityFilter(p.Id, badge.Key)">
+                                @badge.Label @badge.Count
+                            </button>
                         }
                         @if (CatalogMatchBadge(p) is { } catalogBadge)
                         {
@@ -119,6 +129,16 @@
                         <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; margin-bottom:0.5rem;">
                             <input type="text" class="form-control" style="max-width:260px;" placeholder="Filter models…" @bind="modelFilter" @bind:event="oninput" />
                             <label style="font-size:0.8em;"><input type="checkbox" @bind="addedOnly" /> Added only</label>
+                            @if (!string.IsNullOrWhiteSpace(modalityFilter))
+                            {
+                                var activeBadge = ProviderModalityBadges(p)
+                                    .FirstOrDefault(b => b.Key.Equals(modalityFilter, StringComparison.OrdinalIgnoreCase));
+                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                        title="Clear capability filter"
+                                        @onclick="() => modalityFilter = null">
+                                    @(activeBadge?.Label ?? modalityFilter) filter ×
+                                </button>
+                            }
                         </div>
                         @if (!p.Models.Any())
                         {
@@ -130,8 +150,8 @@
                         }
                         else
                         {
-                            <div class="model-workspace">
-                                <div class="model-list-col">
+                            <div class="model-workspace cloud-model-workspace">
+                                <div class="model-list-col" @ref="modelListPane">
                                     <div class="model-list">
                                         <div class="model-list-rows">
                                             @foreach (var m in FilteredModels(p))
@@ -142,10 +162,10 @@
                                                 var label = string.IsNullOrWhiteSpace(m.Label) ? m.Name : m.Label;
                                                 <div class="model-row @(isEditing ? "is-active" : "")" @key="m.Name">
                                                     <div class="model-row-main">
-                                                        <div class="model-row-title">@label</div>
+                                                        <div class="model-row-title" title="@label">@label</div>
                                                         @if (!string.Equals(m.Label, m.Name, StringComparison.Ordinal))
                                                         {
-                                                            <div class="model-row-subtitle">@m.Name</div>
+                                                            <div class="model-row-subtitle" title="@m.Name">@m.Name</div>
                                                         }
                                                         <div class="model-row-meta" title="@CloudModelMetaText(m)">
                                                             @(m.IsAdded ? "Added · " : "")@CloudModelMetaText(m)
@@ -185,6 +205,14 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                <div class="lemonade-resizer cloud-model-resizer"
+                                     @ref="modelResizer"
+                                     role="separator"
+                                     aria-orientation="vertical"
+                                     tabindex="0"
+                                     aria-label="Resize model list"
+                                     title="Drag to resize; double-click to reset"></div>
 
                                 <div class="model-editor-col">
                                     @if (editingCloudProviderId == p.Id && editingCloudModelDraft != null)
@@ -270,6 +298,17 @@
 
                                             <div class="ollama-toggle-row">
                                                 <div>
+                                                    <label class="ollama-toggle-label">Video generation</label>
+                                                    <div class="ollama-field-hint">Show in the profile Video slot and video dialogs.</div>
+                                                </div>
+                                                <label class="ollama-toggle">
+                                                    <input type="checkbox" @bind="editingCloudModelDraft.IsVideo" />
+                                                    <span class="ollama-toggle-slider"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="ollama-toggle-row">
+                                                <div>
                                                     <label class="ollama-toggle-label">Text-to-speech</label>
                                                 </div>
                                                 <label class="ollama-toggle">
@@ -344,6 +383,7 @@
 
 @code {
     private sealed record PresetOption(string Key, string DisplayName, string BaseUrl, string ModelsDevId);
+    private sealed record ModalityBadge(string Key, string Label, int Count, string? Title = null);
 
     private static readonly (string Key, string DisplayName, string BaseUrl, string ModelsDevId)[] CuratedPresets =
     {
@@ -378,7 +418,11 @@
     string? editingCloudProviderId;
     CloudModelSettings? editingCloudModelDraft;
     string modelFilter = "";
+    string? modalityFilter;
     bool addedOnly;
+    string? boundModelWorkspaceId;
+    ElementReference modelListPane;
+    ElementReference modelResizer;
     bool busy;
     string? busyAction;
     string? feedback;
@@ -395,11 +439,65 @@
             .ToList();
     }
 
-    protected override Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
             _ = LoadPresetOptionsAndRefreshAsync();
-        return Task.CompletedTask;
+
+        await BindModelResizerIfNeededAsync();
+    }
+
+    private async Task BindModelResizerIfNeededAsync()
+    {
+        var expanded = providers.FirstOrDefault(p =>
+            string.Equals(p.Id, expandedId, StringComparison.OrdinalIgnoreCase));
+        var workspaceVisible = expanded != null && FilteredModels(expanded).Any();
+        if (!workspaceVisible)
+        {
+            if (boundModelWorkspaceId != null)
+                await UnbindModelResizerAsync();
+            return;
+        }
+
+        if (string.Equals(boundModelWorkspaceId, expandedId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("appPageSplit.bind", modelResizer, modelListPane, new
+            {
+                storageKey = "cloud-model-list-width",
+                defaultPercent = 32,
+                minPx = 260,
+                maxPercent = 55
+            });
+        }
+        catch
+        {
+            // Resizing is an enhancement; the wider CSS default still works.
+        }
+
+        boundModelWorkspaceId = expandedId;
+    }
+
+    private async Task UnbindModelResizerAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("appPageSplit.unbind");
+        }
+        catch
+        {
+            // JS may already be gone during teardown.
+        }
+
+        boundModelWorkspaceId = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (boundModelWorkspaceId != null)
+            await UnbindModelResizerAsync();
     }
 
     async Task LoadPresetOptionsAndRefreshAsync()
@@ -506,8 +604,28 @@
         presetKey = "";
     }
 
-    void ToggleExpand(string id) =>
-        expandedId = string.Equals(expandedId, id, StringComparison.OrdinalIgnoreCase) ? null : id;
+    void ToggleExpand(string id)
+    {
+        var wasExpanded = string.Equals(expandedId, id, StringComparison.OrdinalIgnoreCase);
+        expandedId = wasExpanded ? null : id;
+        if (!wasExpanded)
+            modalityFilter = null;
+    }
+
+    void ToggleModalityFilter(string providerId, string modality)
+    {
+        var sameProvider = string.Equals(expandedId, providerId, StringComparison.OrdinalIgnoreCase);
+        if (!sameProvider)
+        {
+            expandedId = providerId;
+            modalityFilter = modality;
+            return;
+        }
+
+        modalityFilter = string.Equals(modalityFilter, modality, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : modality;
+    }
 
     async Task AddOrSaveProvider()
     {
@@ -641,12 +759,27 @@
     IEnumerable<CloudModelSettings> FilteredModels(CloudProviderConfig p)
     {
         var q = (modelFilter ?? "").Trim();
+        var modality = (modalityFilter ?? "").Trim();
         return p.Models.Where(m =>
             (!addedOnly || m.IsAdded) &&
+            (modality.Length == 0 || MatchesModality(m, modality)) &&
             (q.Length == 0
                 || m.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || (m.Label ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)));
     }
+
+    static bool MatchesModality(CloudModelSettings model, string modality) =>
+        modality.ToLowerInvariant() switch
+        {
+            "chat" => model.IsChatEligible,
+            "vision" => model.SupportsVision,
+            "image" => model.IsImage,
+            "edit" => model.IsEdit,
+            "video" => model.IsVideo,
+            "tts" => model.IsTts,
+            "stt" => model.IsTranscription,
+            _ => true
+        };
 
     async Task SetModelAdded(string providerId, CloudModelSettings model, bool added)
     {
@@ -743,14 +876,27 @@
     async Task AfterSaveAsync() =>
         await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.CloudProviders);
 
-    static IEnumerable<string> ProviderBadges(CloudProviderConfig p)
+    static IEnumerable<ModalityBadge> ProviderModalityBadges(CloudProviderConfig p)
     {
-        if (p.Models.Any(m => m.IsChatEligible)) yield return "Chat";
-        if (p.Models.Any(m => m.SupportsVision)) yield return "Vision";
-        if (p.Models.Any(m => m.IsImage)) yield return "Image";
-        if (p.Models.Any(m => m.IsEdit)) yield return "Edit";
-        if (p.HasXaiTts || p.Models.Any(m => m.IsTts)) yield return "TTS";
-        if (p.HasXaiStt || p.Models.Any(m => m.IsTranscription)) yield return "STT";
+        var chat = p.Models.Count(m => m.IsChatEligible);
+        var vision = p.Models.Count(m => m.SupportsVision);
+        var image = p.Models.Count(m => m.IsImage);
+        var edit = p.Models.Count(m => m.IsEdit);
+        var video = p.Models.Count(m => m.IsVideo);
+        var tts = p.Models.Count(m => m.IsTts);
+        var stt = p.Models.Count(m => m.IsTranscription);
+
+        if (chat > 0) yield return new("chat", "Chat", chat);
+        if (vision > 0) yield return new("vision", "Vision", vision);
+        if (image > 0) yield return new("image", "Image", image);
+        if (edit > 0) yield return new("edit", "Edit", edit);
+        if (video > 0) yield return new("video", "Video", video);
+        if (tts > 0) yield return new("tts", "TTS", tts);
+        if (stt > 0) yield return new("stt", "STT", stt);
+        if (p.HasXaiTts && tts == 0)
+            yield return new("tts", "TTS", 0, "Provider-level TTS API; no per-model TTS flags yet");
+        if ((p.HasXaiStt || p.HasOpenAiAudio) && stt == 0)
+            yield return new("stt", "STT", 0, "Provider-level STT API; no per-model STT flags yet");
     }
 
     static string? ProviderLogo(CloudProviderConfig p) =>
@@ -797,6 +943,7 @@
         if (m.SupportsVision) parts.Add("Vision");
         if (m.IsImage) parts.Add("Image");
         if (m.IsEdit) parts.Add("Edit");
+        if (m.IsVideo) parts.Add("Video");
         if (m.IsTts) parts.Add("TTS");
         if (m.IsTranscription) parts.Add("STT");
         if (m.IsEmbeddings) parts.Add("Embed");

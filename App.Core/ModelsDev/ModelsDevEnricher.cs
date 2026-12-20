@@ -40,30 +40,32 @@ public static class ModelsDevEnricher
         model.InputModalities = meta.InputModalities?.ToList() ?? model.InputModalities;
         model.OutputModalities = meta.OutputModalities?.ToList() ?? model.OutputModalities;
 
-        if (!model.UserOverrideChat && (overwrite || model.SupportsChat is null))
+        if (!model.UserOverrideChat && meta.OutputModalities is { Count: > 0 })
         {
-            var outputs = meta.OutputModalities ?? Array.Empty<string>();
+            var outputs = meta.OutputModalities;
             var hasText = outputs.Any(o => o.Equals("text", StringComparison.OrdinalIgnoreCase));
             var hasAudio = outputs.Any(o => o.Equals("audio", StringComparison.OrdinalIgnoreCase));
             var hasImage = outputs.Any(o => o.Equals("image", StringComparison.OrdinalIgnoreCase));
+            var hasVideo = outputs.Any(o => o.Equals("video", StringComparison.OrdinalIgnoreCase));
 
             if (hasText)
                 model.SupportsChat = true;
-            else if (hasAudio || hasImage)
+            else if (hasAudio || hasImage || hasVideo)
                 model.SupportsChat = false;
         }
 
-        if (!model.UserOverrideTts && meta.IsTts.HasValue && (overwrite || meta.IsTts == true))
+        if (!model.UserOverrideTts && meta.IsTts.HasValue)
             model.IsTts = meta.IsTts.Value;
-        if (!model.UserOverrideStt && meta.IsTranscription.HasValue && (overwrite || meta.IsTranscription == true))
+        if (!model.UserOverrideStt && meta.IsTranscription.HasValue)
             model.IsTranscription = meta.IsTranscription.Value;
+        if (!model.UserOverrideVideo && meta.IsVideo.HasValue)
+            model.IsVideo = meta.IsVideo.Value;
+        if (model.IsVideo && !model.UserOverrideChat)
+            model.SupportsChat = false;
         if (meta.IsEmbeddings.HasValue && (overwrite || meta.IsEmbeddings == true))
             model.IsEmbeddings = meta.IsEmbeddings.Value;
         if (meta.IsReranking.HasValue && (overwrite || meta.IsReranking == true))
             model.IsReranking = meta.IsReranking.Value;
-
-        if (!overwrite)
-            return;
 
         if (!model.UserOverrideTools && meta.SupportsTools.HasValue)
             model.SupportsTools = meta.SupportsTools.Value;
