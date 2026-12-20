@@ -119,12 +119,15 @@ public class SqliteConversationStore : IConversationStore
         return entries;
     }
 
-    public async Task<List<ChatMessage>> LoadConversationAsync(string id, CancellationToken ct = default)
+    public Task<List<ChatMessage>> LoadConversationAsync(string id, CancellationToken ct = default) =>
+        MauiSqlite.OffUiThreadAsync(() => LoadConversationCoreAsync(id, ct));
+
+    private async Task<List<ChatMessage>> LoadConversationCoreAsync(string id, CancellationToken ct)
     {
         using var trace = PerfTrace.Begin($"chat.load {id}");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
-        var json = await ReadContentAsync(storageKey, ct);
+        var json = await ReadContentAsync(storageKey, ct).ConfigureAwait(false);
         if (string.IsNullOrEmpty(json))
             return new List<ChatMessage>();
 
@@ -132,13 +135,16 @@ public class SqliteConversationStore : IConversationStore
         return ChatMessageHelper.NormalizeAll(messages);
     }
 
-    public async Task SaveConversationAsync(string id, List<ChatMessage> messages, CancellationToken ct = default)
+    public Task SaveConversationAsync(string id, List<ChatMessage> messages, CancellationToken ct = default) =>
+        MauiSqlite.OffUiThreadAsync(() => SaveConversationCoreAsync(id, messages, ct));
+
+    private async Task SaveConversationCoreAsync(string id, List<ChatMessage> messages, CancellationToken ct)
     {
         using var trace = PerfTrace.Begin($"chat.save {id}");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
         var json = JsonSerializer.Serialize(messages);
-        await WriteContentAsync(storageKey, json, ct);
+        await WriteContentAsync(storageKey, json, ct).ConfigureAwait(false);
     }
 
     public async Task<ConversationRestoreResult> RestoreConversationAsync(
@@ -182,13 +188,16 @@ public class SqliteConversationStore : IConversationStore
         return new ConversationRestoreResult(true, id);
     }
 
-    public async Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default)
+    public Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default) =>
+        MauiSqlite.OffUiThreadAsync(() => DeleteConversationCoreAsync(id, ct));
+
+    private async Task<DateTime> DeleteConversationCoreAsync(string id, CancellationToken ct)
     {
         var deletedAt = DateTime.UtcNow;
         var deletedAtIso = deletedAt.ToString("o");
         var ns = GetPrefix();
         var storageKey = ns + ConvoPrefix + id;
-        var existing = await _db.GetConvoMetaByIdAsync(ns, id, ct);
+        var existing = await _db.GetConvoMetaByIdAsync(ns, id, ct).ConfigureAwait(false);
         var title = existing?.Title ?? "(deleted)";
         bool syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
 
@@ -206,11 +215,25 @@ public class SqliteConversationStore : IConversationStore
             existing?.IsPasswordProtected ?? false,
             existing?.ProtectionChangedTicks ?? 0,
             existing?.IsPinned ?? false,
-            existing?.PinnedChangedTicks ?? 0), ct);
+            existing?.PinnedChangedTicks ?? 0), ct).ConfigureAwait(false);
 
-        await _db.DeleteConvoContentAsync(existing?.StorageKey ?? storageKey, ct);
+        await _db.DeleteConvoContentAsync(existing?.StorageKey ?? storageKey, ct).ConfigureAwait(false);
         return deletedAt;
     }
+
+    public Task<IReadOnlyList<(string Id, DateTime DeletedAt)>> DeleteConversationsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        MauiSqlite.OffUiThreadAsync<IReadOnlyList<(string Id, DateTime DeletedAt)>>(async () =>
+        {
+            if (ids.Count == 0)
+                return Array.Empty<(string, DateTime)>();
+            var deletedAt = DateTime.UtcNow;
+            var ns = GetPrefix();
+            var syncEnabled = _auth.IsAuthenticated && !string.IsNullOrEmpty(_auth.Email);
+            var deleted = await _db.DeleteConvosAsync(ns, ids, ConvoPrefix, deletedAt, syncEnabled, ct)
+                .ConfigureAwait(false);
+            return deleted.Select(id => (id, deletedAt)).ToList();
+        });
 
     public async Task<string?> GetMetaTitleAsync(string id, CancellationToken ct = default)
     {

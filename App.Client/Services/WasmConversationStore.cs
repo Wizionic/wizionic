@@ -351,6 +351,19 @@ public class WasmConversationStore : IConversationStore
     public Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default) =>
         TombstoneDeleteConversationAsync(id);
 
+    public async Task<IReadOnlyList<(string Id, DateTime DeletedAt)>> DeleteConversationsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var results = new List<(string Id, DateTime DeletedAt)>();
+        foreach (var id in ids.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            ct.ThrowIfCancellationRequested();
+            var deletedAt = await TombstoneDeleteConversationAsync(id);
+            results.Add((id, deletedAt));
+        }
+        return results;
+    }
+
     public async Task<string?> GetMetaTitleAsync(string id, CancellationToken ct = default)
     {
         var meta = await GetMetaByIdAsync(id);

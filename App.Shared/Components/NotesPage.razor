@@ -31,69 +31,88 @@
 <div class="page workspace-page @(SidebarState.IsCollapsed ? "sidebar-collapsed" : "")">
     <div class="sidebar">
         <nav class="cf-nav cf-column">
-            <div class="cf-item notes-search-wrap">
-                <label class="notes-search-label help-heading" for="notes-search">Search <HelpGlyph Topic="notes" /></label>
-                <input id="notes-search"
-                       type="search"
-                       class="form-control form-control-sm"
-                       placeholder="Find in notes"
-                       @bind="notesSearchQuery"
-                       @bind:event="oninput"
-                       @bind:after="OnNotesSearchInput"
-                       @onclick:stopPropagation="true" />
-                @if (notesSearchBusy)
-                {
-                    <div class="notes-search-status">Searching…</div>
-                }
-                else if (notesSearchHits.Count > 0)
-                {
-                    <div class="notes-search-results">
-                        @foreach (var hit in notesSearchHits)
-                        {
-                            var h = hit;
-                            <button type="button"
-                                    class="notes-search-hit"
-                                    @onclick="() => OpenSearchHit(h)"
-                                    @onclick:stopPropagation="true">
-                                <span class="notes-search-hit-title">@h.NotebookTitle</span>
-                                <span class="notes-search-hit-snippet">@h.Snippet</span>
-                            </button>
-                        }
+            @if (showNotesSearchPanel)
+            {
+                <div class="cf-item notes-search-wrap" @onclick:stopPropagation>
+                    <div class="notes-search-head">
+                        <label class="notes-search-label help-heading" for="notes-search">Search <HelpGlyph Topic="notes" /></label>
+                        <button type="button" class="menu-button notes-search-close"
+                                title="Close search" aria-label="Close notes search and ask"
+                                @onclick="CloseNotesSearchPanel">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
                     </div>
-                }
-                else if (!string.IsNullOrWhiteSpace(notesSearchQuery) && notesSearchRan)
-                {
-                    <div class="notes-search-status">No matching notes.</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(KeyStore.LastSelectedModel))
-                {
-                    <textarea class="form-control form-control-sm notes-ask-input"
-                              rows="2"
-                              placeholder="Ask my notes…"
-                              @bind="notesAskText"
-                              @onclick:stopPropagation="true"></textarea>
-                    <button type="button"
-                            class="btn btn-outline-secondary btn-sm"
-                            disabled="@notesAskBusy"
-                            @onclick="AskMyNotesAsync"
-                            @onclick:stopPropagation="true">
-                        @(notesAskBusy ? "Asking…" : "Ask")
-                    </button>
-                    @if (!string.IsNullOrEmpty(notesAskError))
+                    <input id="notes-search"
+                           @ref="notesSearchInput"
+                           type="search"
+                           class="form-control form-control-sm"
+                           placeholder="Find in notes"
+                           @bind="notesSearchQuery"
+                           @bind:event="oninput"
+                           @bind:after="OnNotesSearchInput"
+                           @onkeydown="NotesSearchKeyHandler"
+                           @onclick:stopPropagation="true" />
+                    @if (notesSearchBusy)
                     {
-                        <div class="notes-search-status" style="color:var(--cf-error-fg);">@notesAskError</div>
+                        <div class="notes-search-status">Searching…</div>
                     }
-                    else if (!string.IsNullOrEmpty(notesAskAnswer))
+                    else if (notesSearchHits.Count > 0)
                     {
-                        <div class="notes-ask-answer">@notesAskAnswer</div>
+                        <div class="notes-search-results">
+                            @foreach (var hit in notesSearchHits)
+                            {
+                                var h = hit;
+                                <button type="button"
+                                        class="notes-search-hit"
+                                        @onclick="() => OpenSearchHit(h)"
+                                        @onclick:stopPropagation="true">
+                                    <span class="notes-search-hit-title">@h.NotebookTitle</span>
+                                    <span class="notes-search-hit-snippet">@h.Snippet</span>
+                                </button>
+                            }
+                        </div>
                     }
-                }
-            </div>
+                    else if (!string.IsNullOrWhiteSpace(notesSearchQuery) && notesSearchRan)
+                    {
+                        <div class="notes-search-status">No matching notes.</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(KeyStore.LastSelectedModel))
+                    {
+                        <textarea class="form-control form-control-sm notes-ask-input"
+                                  rows="2"
+                                  placeholder="Ask my notes…"
+                                  @bind="notesAskText"
+                                  @onclick:stopPropagation="true"></textarea>
+                        <button type="button"
+                                class="btn btn-outline-secondary btn-sm"
+                                disabled="@notesAskBusy"
+                                @onclick="AskMyNotesAsync"
+                                @onclick:stopPropagation="true">
+                            @(notesAskBusy ? "Asking…" : "Ask")
+                        </button>
+                        @if (!string.IsNullOrEmpty(notesAskError))
+                        {
+                            <div class="notes-search-status" style="color:var(--cf-error-fg);">@notesAskError</div>
+                        }
+                        else if (!string.IsNullOrEmpty(notesAskAnswer))
+                        {
+                            <div class="notes-ask-answer">@notesAskAnswer</div>
+                        }
+                    }
+                </div>
+            }
             <div class="workspace-sidebar-heading">
                 <h4 class="help-heading">Notebooks <HelpGlyph Topic="notes" /></h4>
                 <div class="menu contextual-actions @(openExportAllMenuId != null ? "actions-open" : null)" @onclick:stopPropagation>
                     <button type="button" id="notebooks-menu-btn" class="menu-button" @onclick:stopPropagation @onclick="() => ToggleExportAllMenu()" title="Notebook options" aria-label="Notebook options" aria-expanded="@(openExportAllMenuId != null ? "true" : "false")">⋮</button>
                 </div>
+                <button type="button" class="menu-button workspace-sidebar-add workspace-sidebar-tool"
+                        @onclick="ToggleNotesSearchPanel"
+                        title="Find or ask notes"
+                        aria-label="Find or ask notes"
+                        aria-expanded="@(showNotesSearchPanel ? "true" : "false")">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                </button>
                 <button type="button" class="menu-button workspace-sidebar-add" @onclick="OpenCreateNoteDialog" title="New notebook" aria-label="New notebook">
                     <i class="bi bi-plus-circle" aria-hidden="true"></i>
                 </button>
@@ -446,6 +465,8 @@
     <ConfirmDialog IsVisible="showDeleteConfirm"
                    Title="@deleteConfirmTitle"
                    Message="@deleteConfirmMessage"
+                   BusyText="Deleting…"
+                   IsBusy="@deleteBusy"
                    OnConfirm="ConfirmPendingDelete"
                    OnCancel="CancelPendingDelete" />
 
@@ -552,6 +573,8 @@
     private readonly HashSet<string> localAudioIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> audioUrls = new(StringComparer.OrdinalIgnoreCase);
 
+    private bool showNotesSearchPanel;
+    private ElementReference notesSearchInput;
     private string notesSearchQuery = "";
     private bool notesSearchBusy;
     private bool notesSearchRan;
@@ -569,6 +592,7 @@
     private string nameDialogTitle = "";
 
     private bool showDeleteConfirm;
+    private bool deleteBusy;
     private string deleteConfirmTitle = "";
     private string deleteConfirmMessage = "";
     private string? pendingDeleteNoteId;
@@ -1028,6 +1052,7 @@
         pendingDeleteNotebook = activeNoteId;
         pendingDeleteAudioClipId = null;
         pendingDeleteAudioEntryIndex = null;
+        deleteBusy = false;
         deleteConfirmTitle = "Delete note entry?";
         deleteConfirmMessage = "This entry will be removed from the note and the change will sync to your other devices.";
         showDeleteConfirm = true;
@@ -1043,6 +1068,7 @@
         pendingDeleteEntryId = null;
         pendingDeleteAudioClipId = null;
         pendingDeleteAudioEntryIndex = null;
+        deleteBusy = false;
         var note = notes.FirstOrDefault(n => n.Id == noteId);
         deleteConfirmTitle = "Delete note?";
         deleteConfirmMessage = $"This permanently removes \"{note?.Title ?? "this note"}\" and all its entries on this device, and syncs the delete to your other devices.";
@@ -1051,6 +1077,8 @@
 
     private void CancelPendingDelete()
     {
+        if (deleteBusy)
+            return;
         showDeleteConfirm = false;
         pendingDeleteNoteId = null;
         pendingDeleteEntryId = null;
@@ -1060,14 +1088,30 @@
 
     private async Task ConfirmPendingDelete()
     {
-        if (!string.IsNullOrEmpty(pendingDeleteAudioClipId) && pendingDeleteAudioEntryIndex is int audioIdx)
-            await DeleteAudioClipAsync(audioIdx, pendingDeleteAudioClipId);
-        else if (!string.IsNullOrEmpty(pendingDeleteNoteId))
-            await DeleteNote(pendingDeleteNoteId);
-        else if (pendingDeleteEntryId is {} itemId && activeNoteId == pendingDeleteNotebook)
-            await DeleteNoteEntry(currentNoteMessages.FindIndex(m => m.ItemId == itemId));
-
-        CancelPendingDelete();
+        if (deleteBusy || !showDeleteConfirm)
+            return;
+        deleteBusy = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        try
+        {
+            if (!string.IsNullOrEmpty(pendingDeleteAudioClipId) && pendingDeleteAudioEntryIndex is int audioIdx)
+                await DeleteAudioClipAsync(audioIdx, pendingDeleteAudioClipId);
+            else if (!string.IsNullOrEmpty(pendingDeleteNoteId))
+                await DeleteNote(pendingDeleteNoteId);
+            else if (pendingDeleteEntryId is {} itemId && activeNoteId == pendingDeleteNotebook)
+                await DeleteNoteEntry(currentNoteMessages.FindIndex(m => m.ItemId == itemId));
+        }
+        finally
+        {
+            deleteBusy = false;
+            showDeleteConfirm = false;
+            pendingDeleteNoteId = null;
+            pendingDeleteEntryId = null;
+            pendingDeleteAudioClipId = null;
+            pendingDeleteAudioEntryIndex = null;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     private async Task MoveNoteEntryUp(int index)
@@ -1214,7 +1258,6 @@
         {
             foreach (var clip in clips)
                 await RemoveAudioBlobAsync(clip.Id);
-            try { await Quota.CompactAsync(); } catch { }
         }
 
         StateHasChanged();
@@ -1610,7 +1653,6 @@
             }
         }
 
-        try { await Quota.CompactAsync(); } catch { }
         notes = await NoteStore.LoadIndexAsync();
         SyncBridge.ScheduleAutoSyncNoteDeleteAfterLocalDelete(id, deletedAt);
 
@@ -2334,6 +2376,7 @@
         pendingDeleteEntryId = null;
         pendingDeleteAudioEntryIndex = entryIndex;
         pendingDeleteAudioClipId = clipId;
+        deleteBusy = false;
         deleteConfirmTitle = "Delete recording?";
         deleteConfirmMessage = "The transcript stays in the note. Only the audio file on this device is removed.";
         showDeleteConfirm = true;
@@ -2364,7 +2407,6 @@
         await SaveCurrent();
         if (entryEditor is not null && editingMessageIndex == entryIndex)
             entryEditor.MarkSaved(currentNoteMessages[entryIndex]);
-        try { await Quota.CompactAsync(); } catch { }
         StateHasChanged();
     }
 
@@ -2403,6 +2445,35 @@
         var url = await NoteAudio.CreateDisplayUrlAsync(clipId);
         if (!string.IsNullOrEmpty(url))
             audioUrls[clipId] = url;
+    }
+
+    private async Task ToggleNotesSearchPanel()
+    {
+        if (showNotesSearchPanel)
+        {
+            CloseNotesSearchPanel();
+            return;
+        }
+
+        showNotesSearchPanel = true;
+        StateHasChanged();
+        await Task.Yield();
+        try { await notesSearchInput.FocusAsync(); } catch { /* focus is optional */ }
+    }
+
+    private void CloseNotesSearchPanel()
+    {
+        if (!showNotesSearchPanel)
+            return;
+        showNotesSearchPanel = false;
+        Interlocked.Increment(ref _searchGen);
+        notesSearchBusy = false;
+    }
+
+    private void NotesSearchKeyHandler(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            CloseNotesSearchPanel();
     }
 
     private async Task OnNotesSearchInput()

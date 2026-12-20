@@ -16,12 +16,13 @@ public sealed class SqliteNoteStore(IAuthService auth, ICryptoService crypto, IN
         db.ReplaceNotebookAsync(expected, meta, content, ct);
     protected override Task SetOrderAsync(string key, int order, CancellationToken ct) => db.SetNotebookOrderAsync(key, order, ct);
     protected override Task RemoveDraftRowAsync(string key, CancellationToken ct) => db.DeleteDraftRowAsync(key, ct);
-    public override async Task<DateTime> DeleteNoteAsync(string id, CancellationToken ct = default)
-    {
-        var result = await base.DeleteNoteAsync(id, ct);
-        await audio.DeleteByNotebookAsync(id, ct);
-        return result;
-    }
+    public override Task<DateTime> DeleteNoteAsync(string id, CancellationToken ct = default) =>
+        MauiSqlite.OffUiThreadAsync(async () =>
+        {
+            var result = await base.DeleteNoteAsync(id, ct).ConfigureAwait(false);
+            await audio.DeleteByNotebookAsync(id, ct).ConfigureAwait(false);
+            return result;
+        });
 
     public override async Task<NoteCommit> ApplyRemoteDeleteAsync(string id, long deletedAtTicks, CancellationToken ct = default)
     {

@@ -10,6 +10,36 @@ window.scrollChatToBottom = function () {
     }
 };
 
+window.scrollToChatSearchHit = function (conversationId, itemId) {
+    const container = document.getElementById('chat-container');
+    if (!container || !itemId)
+        return false;
+    const rows = container.querySelectorAll('[data-message-item]');
+    let target = null;
+    for (const row of rows) {
+        if (row.getAttribute('data-message-item') === itemId) {
+            target = row;
+            break;
+        }
+    }
+    if (!target)
+        return false;
+    const pad = 24;
+    const cRect = container.getBoundingClientRect();
+    const rRect = target.getBoundingClientRect();
+    const targetTop = container.scrollTop + (rRect.top - cRect.top)
+        - Math.max(pad, (container.clientHeight - rRect.height) / 2);
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    target.classList.remove('chat-search-hit-message');
+    void target.offsetWidth;
+    target.classList.add('chat-search-hit-message');
+    clearTimeout(target.__chatSearchHitTimer);
+    target.__chatSearchHitTimer = setTimeout(function () {
+        target.classList.remove('chat-search-hit-message');
+    }, 2400);
+    return true;
+};
+
 // Copy code blocks rendered by ChatPage.FormatMessage. Delegated so streamed
 // messages and future replies need no per-block Blazor wiring.
 window.appCopyText = window.appCopyText || async function (text) {

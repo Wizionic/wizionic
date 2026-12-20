@@ -5,6 +5,14 @@
 @inject IJSRuntime JS
 <aside class="artifact-preview" aria-label="File preview">
     <header><strong>@Name</strong>
+        @if (CanRename && OnRename.HasDelegate)
+        {
+            <button type="button" @onclick="RenameFile" title="@RenameTitle" aria-label="@($"{RenameTitle} {Name}")"><i class="bi bi-pencil"></i></button>
+        }
+        @if (CanDelete && OnDelete.HasDelegate)
+        {
+            <button type="button" class="danger" @onclick="DeleteFile" title="@DeleteTitle" aria-label="@($"{DeleteTitle} {Name}")"><i class="bi bi-trash"></i></button>
+        }
         @if (IsImage)
         {
             <button @onclick="CopyImage" title="Copy image" aria-label="Copy image"><i class="bi bi-clipboard"></i></button>
@@ -57,6 +65,12 @@
     [Parameter] public bool CanGenerateVideo { get; set; }
     [Parameter] public bool CanGenerateVideoFromImage { get; set; } = true;
     [Parameter] public string GenerateVideoTitle { get; set; } = "Generate a video from this image";
+    [Parameter] public bool CanRename { get; set; }
+    [Parameter] public EventCallback OnRename { get; set; }
+    [Parameter] public string RenameTitle { get; set; } = "Rename file";
+    [Parameter] public bool CanDelete { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public string DeleteTitle { get; set; } = "Delete file";
     [Parameter] public EventCallback OnClose { get; set; }
     IJSObjectReference? module; ElementReference canvas; int page=1,count; double zoom=1; string? image,text,error,previewHtml;
     private string _base64 = "";
@@ -106,5 +120,7 @@
     private Task GenerateVideo() => OnGenerateVideo.HasDelegate && CanGenerateVideoFromImage
         ? OnGenerateVideo.InvokeAsync(ImageAttachment())
         : Task.CompletedTask;
+    private Task RenameFile() => OnRename.HasDelegate ? OnRename.InvokeAsync() : Task.CompletedTask;
+    private Task DeleteFile() => OnDelete.HasDelegate ? OnDelete.InvokeAsync() : Task.CompletedTask;
     public async ValueTask DisposeAsync(){ if(module!=null) try { await module.InvokeVoidAsync("close",canvas); await module.DisposeAsync(); } catch(JSException){} }
 }
