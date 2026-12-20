@@ -16,7 +16,7 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 - The mic on the toolbar dictates into the entry. It stays on until you click it again or click outside the note. Pick the speech-to-text model under [Settings → Voice](/help/settings-voice).
 - On the desktop app, that same session also saves compressed audio on this device (not synced). Hover a phrase and click to play from that moment, or use a timestamp chip. A trash button on the player removes the recording but keeps the text. Deleting the notebook also deletes its audio from this device.
 - A pause of about three seconds starts a new paragraph. You can also press Enter while recording to move the cursor.
-- Search at the top of the notebook list. **Ask my notes** uses your current Chat model when one is selected.
+- Click the magnifier icon beside **Notebooks** to open the search panel. It contains **Find in notes** and, when a chat model is selected, **Ask my notes**. Close it with the X or Escape.
 - The last notebook you opened is remembered on this device.
 - After a pause in typing, the editor saves an encrypted draft on this device. If editing was interrupted, reopen the notebook and choose **Recover unsaved edit**. Use the check mark or **Ctrl+S** to commit your edit before closing the app.
 - If two devices change the same entry independently, Notes keeps one version and stores the other as an **Earlier version** on that entry. Open it from the entry's date line to compare, restore, or dismiss it. Earlier versions stay out of search, out of the notebook body, and out of the sync payload.

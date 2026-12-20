@@ -167,9 +167,13 @@ public sealed class MauiStorageQuotaService : IStorageQuotaService
 
     public async Task CompactAsync(CancellationToken ct = default)
     {
-        // Drop leftover whole-album blobs from the first gallery implementation.
-        await _history.PurgeLegacyAlbumContentAsync(ct);
-        await _history.VacuumAsync(ct);
+        // VACUUM rewrites the whole SQLite file; keep it off the UI dispatcher.
+        await MauiSqlite.OffUiThreadAsync(async () =>
+        {
+            // Drop leftover whole-album blobs from the first gallery implementation.
+            await _history.PurgeLegacyAlbumContentAsync(ct).ConfigureAwait(false);
+            await _history.VacuumAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
         InvalidateSnapshot();
     }
 

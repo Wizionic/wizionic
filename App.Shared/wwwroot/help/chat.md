@@ -13,6 +13,14 @@ A reply stops when the model finishes or when it hits **Settings → Reply lengt
 
 Use the **⋮** menu on a chat in the sidebar and choose **Pin to top**. Pinned chats stay above the unpinned list and show a pin icon. They are excluded from drag reordering, so unpinned chats only reorder among themselves. Choose **Unpin from top** to return the chat to the unpinned group. Pin state syncs with the chat.
 
+## Searching chats
+
+Click the magnifier icon in the **AI Chats** sidebar header to open a compact search panel. It searches chat titles and the visible messages of your regular chats on this device. Password-protected chats are skipped until unlocked in the current session. Search is local keyword matching; it does not send chat text to a model or cloud service. Click a result to open that chat and jump to—and briefly highlight—the matching message. Close the panel with the X or Escape.
+
+## Selecting and deleting chats
+
+Click the checklist icon in the **AI Chats** header to enter selection mode. Click chats or their checkboxes to select them, or use **Select all**. **Delete** asks once for confirmation, removes the selected conversations on this device, syncs the deletes to your other devices, and leaves you on the next remaining chat or a new chat. **Cancel** leaves selection mode without deleting anything.
+
 Replies are rendered as Markdown, including tables. Table cells wrap to the message width, and a reply with a table widens the message column (up to 1320 px) so wide tables stay readable. The composer keeps its normal width.
 
 Markdown styling follows the app theme: headings, bold text, inline code, links, and list markers use accent colors, while body text stays neutral for readability. Assistant message backgrounds always follow the app theme; the Markdown palette changes text and code colors only. Fenced code blocks that declare a language are syntax-highlighted automatically and include a **Copy** button. Pick a different Markdown palette under [Settings → Appearance](/help/settings-appearance) — three light and three dark palettes are available, and each mode remembers its own choice.

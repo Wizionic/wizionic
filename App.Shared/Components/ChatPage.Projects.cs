@@ -24,6 +24,13 @@ public partial class ChatPage
     [Parameter] public EventCallback<ProjectMediaLink> OnMediaOutput {get;set;}
     [Parameter] public EventCallback<Attachment> OnPreview {get;set;}
     public void AttachProjectFile(Attachment image){pendingFiles.Add(image);StateHasChanged();}
+    /// <summary>Reload the open project chat after project links or media references changed.</summary>
+    public async Task ReloadProjectChatAsync()
+    {
+        if(ProjectId==null||_pageDisposed||isSending||string.IsNullOrWhiteSpace(activeConvoId))return;
+        messages=await ConversationStore.LoadConversationAsync(activeConvoId);
+        await InvokeAsync(StateHasChanged);
+    }
     private List<ProjectSource>? pendingSources;
     private byte[]? inlinePdf; private string inlinePdfName="";
     async Task PreviewPdf(Attachment att){if(ProjectId!=null)await OnPreview.InvokeAsync(att);else{inlinePdf=Convert.FromBase64String(att.DataBase64);inlinePdfName=att.Name;StateHasChanged();}}

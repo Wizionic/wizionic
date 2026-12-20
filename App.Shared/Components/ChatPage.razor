@@ -35,6 +35,7 @@
 @inject IAuthService AuthService
 @inject ISyncService SyncService
 @inject IChatCompletionService ChatCompletionService
+@inject IChatSearchService ChatSearch
 @inject IToolExecutionTrace ToolTrace
 @inject ILemonadeImageService LemonadeImages
 @inject ILemonadeSpeechService LemonadeSpeech
@@ -70,10 +71,104 @@
             <!-- AI Chats header -->
             <div class="workspace-sidebar-heading">
                 <h4>AI Chats</h4>
-                <button type="button" class="menu-button workspace-sidebar-add" @onclick="NewConversation" title="New chat" aria-label="New chat">
-                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
-                </button>
+                @if (!chatSelectionMode)
+                {
+                    <button type="button" class="menu-button workspace-sidebar-add workspace-sidebar-tool"
+                            @onclick="ToggleChatSearchPanel"
+                            title="Search chats" aria-label="Search chats"
+                            aria-expanded="@(showChatSearchPanel ? "true" : "false")">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="menu-button workspace-sidebar-add workspace-sidebar-tool"
+                            @onclick="EnterChatSelectionMode"
+                            title="Select chats" aria-label="Select chats to delete">
+                        <i class="bi bi-check2-square" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="menu-button workspace-sidebar-add" @onclick="NewConversation" title="New chat" aria-label="New chat">
+                        <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    </button>
+                }
             </div>
+
+            @if (chatSelectionMode)
+            {
+                <div class="cf-item chat-select-bar" role="group" aria-label="Selected chat actions">
+                    <span class="chat-select-count" role="status">@selectedChatIds.Count selected</span>
+                    <button type="button" class="btn btn-link btn-sm chat-select-link"
+                            disabled="@(!ChatSelectionCandidates.Any())"
+                            @onclick="ToggleSelectAllChats">
+                        @(AllVisibleChatsSelected ? "Clear" : "Select all")
+                    </button>
+                    <button type="button" class="btn btn-sm chat-select-delete"
+                            disabled="@(selectedChatIds.Count == 0)"
+                            @onclick="PromptDeleteSelectedChats">
+                        <i class="bi bi-trash" aria-hidden="true"></i> Delete
+                    </button>
+                    <button type="button" class="btn btn-sm chat-select-cancel" @onclick="CancelChatSelection">Cancel</button>
+                </div>
+            }
+
+            @if (showChatSearchPanel)
+            {
+                <div class="cf-item notes-search-wrap chat-search-wrap" @onclick:stopPropagation>
+                    <div class="notes-search-head">
+                        <label class="notes-search-label" for="chat-search">Search chats</label>
+                        <button type="button" class="menu-button notes-search-close"
+                                title="Close search" aria-label="Close chat search"
+                                @onclick="CloseChatSearchPanel">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <input id="chat-search"
+                           @ref="chatSearchInput"
+                           type="search"
+                           class="form-control form-control-sm"
+                           placeholder="Search chat titles and messages"
+                           @bind="chatSearchQuery"
+                           @bind:event="oninput"
+                           @bind:after="OnChatSearchInput"
+                           @onkeydown="ChatSearchKeyHandler"
+                           @onclick:stopPropagation="true" />
+                    @if (chatSearchBusy)
+                    {
+                        <div class="notes-search-status">
+                            @if (chatSearchProgress is { Total: > 0 } p)
+                            {
+                                <span>Searching chats… @p.Searched / @p.Total</span>
+                            }
+                            else
+                            {
+                                <span>Searching chats…</span>
+                            }
+                        </div>
+                    }
+                    @if (DisplayedChatSearchHits.Any())
+                    {
+                        <div class="notes-search-results" aria-live="polite">
+                            @foreach (var hit in DisplayedChatSearchHits)
+                            {
+                                var h = hit;
+                                <button type="button"
+                                        class="notes-search-hit"
+                                        title="Open @h.ConversationTitle"
+                                        @onclick="() => OpenChatSearchHit(h)"
+                                        @onclick:stopPropagation="true">
+                                    <span class="notes-search-hit-title">@h.ConversationTitle</span>
+                                    <span class="notes-search-hit-snippet">@h.Snippet</span>
+                                    @if (h.Timestamp.HasValue)
+                                    {
+                                        <span class="chat-search-hit-meta">@h.Timestamp.Value.ToLocalTime().ToString("MMM d, HH:mm")</span>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    }
+                    else if (!chatSearchBusy && !string.IsNullOrWhiteSpace(chatSearchQuery) && chatSearchRan)
+                    {
+                        <div class="notes-search-status">No matching chats.</div>
+                    }
+                </div>
+            }
 
             <!-- Local convos list (stable SortOrder; pointer drag-reorder like Notes) -->
             @if (_chatIndexLoading && !localConvos.Any())
@@ -83,12 +178,26 @@
             @foreach (var c in OrderedConvos)
             {
                 var isActive = activeConvoId == c.Id;
-                <div class="conversation-item @(isActive ? "active" : "") @(_dragConvoId == c.Id ? "note-dragging" : "") @(_dragOverConvoId == c.Id ? "note-drag-over" : "")"
+                var isSelected = chatSelectionMode && selectedChatIds.Contains(c.Id);
+                <div class="conversation-item @(isActive ? "active" : "") @(isSelected ? "chat-selected" : "") @(_dragConvoId == c.Id ? "note-dragging" : "") @(_dragOverConvoId == c.Id ? "note-drag-over" : "")"
                      data-reorder-id="@c.Id"
+                     @onclick="() => OnChatRowClick(c.Id)"
                      @onpointerdown="e => OnConvoPointerDown(e, c.Id, !c.IsPinned)"
                      @onpointerdown:preventDefault="false">
                     <div class="row-top">
                         <div class="title">
+                            @if (chatSelectionMode)
+                            {
+                                <button type="button"
+                                        class="chat-select-toggle @(isSelected ? "selected" : "")"
+                                        role="checkbox"
+                                        aria-checked="@(isSelected ? "true" : "false")"
+                                        aria-label="@(isSelected ? "Deselect" : "Select") @c.Title"
+                                        @onclick:stopPropagation="true"
+                                        @onclick="() => ToggleChatSelected(c.Id)">
+                                    <i class="bi @(isSelected ? "bi-check-square-fill" : "bi-square")" aria-hidden="true"></i>
+                                </button>
+                            }
                             @if (c.IsPinned)
                             {
                                 <i class="cf-icon bi bi-pin-angle-fill" style="font-size:0.85em; margin-right:4px; opacity:0.9;" title="Pinned"></i>
@@ -99,9 +208,12 @@
                             }
                             @c.Title
                         </div>
-                        <div class="menu row-actions contextual-actions @(openMenuId == c.Id ? "actions-open" : null)" @onclick:stopPropagation @onpointerdown:stopPropagation>
-                            <button type="button" id="menu-btn-@c.Id" class="menu-button" aria-label="Options for @c.Title" aria-expanded="@(openMenuId == c.Id ? "true" : "false")" @onclick:stopPropagation @onclick="() => ToggleMenu(c.Id)">⋮</button>
-                        </div>
+                        @if (!chatSelectionMode)
+                        {
+                            <div class="menu row-actions contextual-actions @(openMenuId == c.Id ? "actions-open" : null)" @onclick:stopPropagation @onpointerdown:stopPropagation>
+                                <button type="button" id="menu-btn-@c.Id" class="menu-button" aria-label="Options for @c.Title" aria-expanded="@(openMenuId == c.Id ? "true" : "false")" @onclick:stopPropagation @onclick="() => ToggleMenu(c.Id)">⋮</button>
+                            </div>
+                        }
                     </div>
                 </div>
             }
@@ -151,7 +263,7 @@
                     var msg = messages[capturedIndex];
                     @if (msg.DeletedAt is null)
                     {
-                    <div class="message-row">
+                    <div class="message-row" data-message-item="@(msg.ItemId ?? "")">
                         @if (NotesChatContext.TryParse(msg, out var noteCtx))
                         {
                             <div class="note-chat-context-card">
@@ -1192,6 +1304,8 @@
 <ConfirmDialog IsVisible="showDeleteConfirm"
                Title="@deleteConfirmTitle"
                Message="@deleteConfirmMessage"
+               BusyText="Deleting…"
+               IsBusy="@deleteBusy"
                OnConfirm="ConfirmPendingDelete"
                OnCancel="CancelPendingDelete" />
 
@@ -1884,6 +1998,31 @@
     // Local history via store (types come from WasmConversationStore)
     List<LocalConvo> localConvos = new();
 
+    private bool chatSelectionMode;
+    private readonly HashSet<string> selectedChatIds = new(StringComparer.OrdinalIgnoreCase);
+    private IEnumerable<string> ChatSelectionCandidates => OrderedConvos.Select(c => c.Id);
+    private bool AllVisibleChatsSelected
+    {
+        get
+        {
+            var ids = ChatSelectionCandidates.ToList();
+            return ids.Count > 0 && ids.All(selectedChatIds.Contains);
+        }
+    }
+
+    private bool showChatSearchPanel;
+    private ElementReference chatSearchInput;
+    private string chatSearchQuery = "";
+    private bool chatSearchBusy;
+    private bool chatSearchRan;
+    private List<ChatSearchHit> chatSearchHits = new();
+    private List<ChatSearchHit> chatTitleHits = new();
+    private ChatSearchProgress? chatSearchProgress;
+    private int _chatSearchGen;
+    private CancellationTokenSource? _chatSearchCts;
+    private IEnumerable<ChatSearchHit> DisplayedChatSearchHits =>
+        chatSearchBusy && chatSearchHits.Count == 0 ? chatTitleHits : chatSearchHits;
+
     private IReadOnlyList<LocalConvo> OrderedConvos =>
         localConvos
             .OrderBy(c => c.IsPinned ? 0 : 1)
@@ -1917,9 +2056,11 @@
     string? renameConvoId;
     string renameConvoTitle = "";
     bool showDeleteConfirm;
+    bool deleteBusy;
     string deleteConfirmTitle = "";
     string deleteConfirmMessage = "";
     string? pendingDeleteConvoId;
+    List<string> pendingDeleteConvoIds = new();
     string? pendingDeleteMessageMenuKey;
     const string BotMenuPrefix = "bot-";
     const string UserMenuPrefix = "user-";
@@ -2940,6 +3081,9 @@
         _imageCts?.Cancel();
         _ttsCts?.Cancel();
         _sendCts?.Cancel();
+        _chatSearchCts?.Cancel();
+        _chatSearchCts?.Dispose();
+        _chatSearchCts = null;
         try { _ = JS.InvokeVoidAsync("appMicCancel"); } catch { }
         try { _ = JS.InvokeVoidAsync("appVoiceListenStop"); } catch { }
         try { _ = JS.InvokeVoidAsync("appStopAudio"); } catch { }
@@ -3329,6 +3473,8 @@
 
     private async Task OnConvoPointerDown(PointerEventArgs e, string convoId, bool canReorder)
     {
+        if (chatSelectionMode)
+            return;
         if (string.Equals(e.PointerType, "mouse", StringComparison.OrdinalIgnoreCase) && e.Button != 0)
             return;
 
@@ -3349,6 +3495,208 @@
             Console.WriteLine($"[Chat] Reorder gesture start failed: {ex.Message}");
             await SwitchConvo(convoId);
         }
+    }
+
+    void OnChatRowClick(string convoId)
+    {
+        if (chatSelectionMode)
+            ToggleChatSelected(convoId);
+    }
+
+    void EnterChatSelectionMode()
+    {
+        CloseMenu();
+        CancelRenameConvo();
+        chatSelectionMode = true;
+        selectedChatIds.Clear();
+        StateHasChanged();
+    }
+
+    void CancelChatSelection()
+    {
+        chatSelectionMode = false;
+        selectedChatIds.Clear();
+        StateHasChanged();
+    }
+
+    void ToggleChatSelected(string convoId)
+    {
+        if (!selectedChatIds.Add(convoId))
+            selectedChatIds.Remove(convoId);
+        selectedChatIds.RemoveWhere(id => !localConvos.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase)));
+        StateHasChanged();
+    }
+
+    void ToggleSelectAllChats()
+    {
+        var ids = ChatSelectionCandidates.ToList();
+        if (AllVisibleChatsSelected)
+        {
+            foreach (var id in ids)
+                selectedChatIds.Remove(id);
+        }
+        else
+        {
+            foreach (var id in ids)
+                selectedChatIds.Add(id);
+        }
+        StateHasChanged();
+    }
+
+    void PruneChatSelection()
+    {
+        selectedChatIds.RemoveWhere(id => !localConvos.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase)));
+        if (!localConvos.Any())
+        {
+            chatSelectionMode = false;
+            selectedChatIds.Clear();
+        }
+    }
+
+    // --- Chat search ---------------------------------------------------------
+    private async Task ToggleChatSearchPanel()
+    {
+        if (showChatSearchPanel)
+        {
+            CloseChatSearchPanel();
+            return;
+        }
+        showChatSearchPanel = true;
+        StateHasChanged();
+        await Task.Yield();
+        try { await chatSearchInput.FocusAsync(); } catch { /* focus is optional */ }
+    }
+
+    void CloseChatSearchPanel()
+    {
+        if (!showChatSearchPanel)
+            return;
+        showChatSearchPanel = false;
+        _chatSearchCts?.Cancel();
+        _chatSearchCts?.Dispose();
+        _chatSearchCts = null;
+        Interlocked.Increment(ref _chatSearchGen);
+        chatSearchQuery = "";
+        chatSearchBusy = false;
+        chatSearchRan = false;
+        chatSearchHits = new();
+        chatTitleHits = new();
+        chatSearchProgress = null;
+        StateHasChanged();
+    }
+
+    void ChatSearchKeyHandler(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            CloseChatSearchPanel();
+    }
+
+    async Task OnChatSearchInput()
+    {
+        var gen = Interlocked.Increment(ref _chatSearchGen);
+        _chatSearchCts?.Cancel();
+        _chatSearchCts?.Dispose();
+        _chatSearchCts = null;
+        chatSearchProgress = null;
+        chatSearchRan = false;
+        chatSearchHits = new();
+
+        var q = (chatSearchQuery ?? "").Trim();
+        if (q.Length == 0)
+        {
+            chatTitleHits = new();
+            chatSearchBusy = false;
+            StateHasChanged();
+            return;
+        }
+
+        var tokens = ChatSearchRules.Tokenize(q);
+        chatTitleHits = tokens.Length == 0
+            ? new List<ChatSearchHit>()
+            : OrderedConvos
+                .Where(c => !c.IsPasswordProtected || unlockedChatIds.Contains(c.Id))
+                .Select(c =>
+                {
+                    var score = ChatSearchRules.Score(c.Title, "", tokens);
+                    return score <= 0
+                        ? null
+                        : new ChatSearchHit(c.Id, string.IsNullOrWhiteSpace(c.Title) ? "(empty)" : c.Title,
+                            "", "Title matches your search.", "", c.LastUpdated, score);
+                })
+                .Where(h => h is not null)
+                .Select(h => h!)
+                .OrderByDescending(h => h.Score)
+                .ThenByDescending(h => h.Timestamp ?? DateTime.MinValue)
+                .Take(20)
+                .ToList();
+        chatSearchBusy = true;
+        StateHasChanged();
+
+        var cts = new CancellationTokenSource();
+        _chatSearchCts = cts;
+        var token = cts.Token;
+        try
+        {
+            await Task.Delay(280, token);
+            if (gen != _chatSearchGen)
+                return;
+
+            var visibleIds = localConvos.Select(c => c.Id).ToList();
+            var unlocked = new HashSet<string>(unlockedChatIds, StringComparer.OrdinalIgnoreCase);
+            var progress = new Progress<ChatSearchProgress>(p =>
+            {
+                if (gen != _chatSearchGen || _pageDisposed)
+                    return;
+                chatSearchProgress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var hits = await ChatSearch.SearchAsync(q, visibleIds, unlocked, 20, progress, token);
+            if (gen != _chatSearchGen)
+                return;
+            chatSearchHits = hits.ToList();
+            chatSearchRan = true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (gen == _chatSearchGen)
+                chatSearchRan = true;
+        }
+        catch
+        {
+            if (gen == _chatSearchGen)
+            {
+                chatSearchHits = new();
+                chatSearchRan = true;
+            }
+        }
+        finally
+        {
+            if (gen == _chatSearchGen)
+            {
+                chatSearchBusy = false;
+                chatSearchProgress = null;
+                StateHasChanged();
+            }
+        }
+    }
+
+    async Task OpenChatSearchHit(ChatSearchHit hit)
+    {
+        if (string.IsNullOrWhiteSpace(hit.ConversationId))
+            return;
+        if (!string.Equals(activeConvoId, hit.ConversationId, StringComparison.OrdinalIgnoreCase))
+            await SwitchConvo(hit.ConversationId);
+
+        if (string.IsNullOrWhiteSpace(hit.MessageItemId))
+            return;
+        _pendingScroll = false;
+        StateHasChanged();
+        await Task.Delay(80);
+        try
+        {
+            await JS.InvokeVoidAsync("scrollToChatSearchHit", hit.ConversationId, hit.MessageItemId);
+        }
+        catch { /* scrolling/highlighting is best effort */ }
     }
 
     [JSInvokable]
@@ -3449,6 +3797,7 @@
         // A sync arrived (via WebRTC, while on this page or in background).
         // Reload the conversation list so the sidebar automatically reflects the new/updated chat.
         localConvos = await ScopedChatIndex();
+        PruneChatSelection();
         if(ProjectId!=null && !isSending && activeConvoId!=null && !IsActiveChatLocked) messages=await ConversationStore.LoadConversationAsync(activeConvoId);
         await InvokeAsync(StateHasChanged);
     }
@@ -5505,9 +5854,32 @@
 
         CloseMenu();
         pendingDeleteConvoId = convoId;
+        pendingDeleteConvoIds = new();
         pendingDeleteMessageMenuKey = null;
+        deleteBusy = false;
         deleteConfirmTitle = "Delete conversation?";
         deleteConfirmMessage = "This permanently removes the entire chat history on this device and syncs the delete to your other devices.";
+        showDeleteConfirm = true;
+    }
+
+    void PromptDeleteSelectedChats()
+    {
+        var ids = selectedChatIds
+            .Where(id => localConvos.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (ids.Count == 0)
+            return;
+
+        CloseMenu();
+        pendingDeleteConvoId = null;
+        pendingDeleteConvoIds = ids;
+        pendingDeleteMessageMenuKey = null;
+        deleteBusy = false;
+        deleteConfirmTitle = ids.Count == 1 ? "Delete conversation?" : $"Delete {ids.Count} conversations?";
+        deleteConfirmMessage = ids.Count == 1
+            ? "This permanently removes the entire chat history on this device and syncs the delete to your other devices."
+            : "This permanently removes the entire chat history of the selected conversations on this device and syncs the deletes to your other devices.";
         showDeleteConfirm = true;
     }
 
@@ -5519,6 +5891,8 @@
         CloseMenu();
         pendingDeleteMessageMenuKey = menuKey;
         pendingDeleteConvoId = null;
+        pendingDeleteConvoIds = new();
+        deleteBusy = false;
         deleteConfirmTitle = "Delete message?";
         deleteConfirmMessage = "This message will be removed from the conversation and the change will sync to your other devices.";
         showDeleteConfirm = true;
@@ -5526,28 +5900,62 @@
 
     void CancelPendingDelete()
     {
+        if (deleteBusy)
+            return;
         showDeleteConfirm = false;
         pendingDeleteConvoId = null;
+        pendingDeleteConvoIds = new();
         pendingDeleteMessageMenuKey = null;
     }
 
     async Task ConfirmPendingDelete()
     {
-        if (!string.IsNullOrEmpty(pendingDeleteConvoId))
-            await DeleteConvo(pendingDeleteConvoId);
-        else if (!string.IsNullOrEmpty(pendingDeleteMessageMenuKey))
-            await DeleteMessageFromMenu(pendingDeleteMessageMenuKey);
-
-        CancelPendingDelete();
+        if (deleteBusy || !showDeleteConfirm)
+            return;
+        deleteBusy = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        try
+        {
+            if (pendingDeleteConvoIds.Count > 0)
+                await DeleteConvos(pendingDeleteConvoIds);
+            else if (!string.IsNullOrEmpty(pendingDeleteConvoId))
+                await DeleteConvo(pendingDeleteConvoId);
+            else if (!string.IsNullOrEmpty(pendingDeleteMessageMenuKey))
+                await DeleteMessageFromMenu(pendingDeleteMessageMenuKey);
+        }
+        finally
+        {
+            deleteBusy = false;
+            showDeleteConfirm = false;
+            pendingDeleteConvoId = null;
+            pendingDeleteConvoIds = new();
+            pendingDeleteMessageMenuKey = null;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
-    async Task DeleteConvo(string id)
-    {
-        var deletedAt = await ConversationStore.DeleteConversationAsync(id);
-        localConvos = await ScopedChatIndex();
-        SyncService.ScheduleAutoSyncConvoDeleteAfterLocalDelete(id, deletedAt);
+    Task DeleteConvo(string id) => DeleteConvos(new[] { id });
 
-        if (activeConvoId == id)
+    async Task DeleteConvos(IReadOnlyCollection<string> ids)
+    {
+        var uniqueIds = ids
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (uniqueIds.Count == 0)
+            return;
+
+        var results = await ConversationStore.DeleteConversationsAsync(uniqueIds);
+        foreach (var (id, deletedAt) in results)
+            SyncService.ScheduleAutoSyncConvoDeleteAfterLocalDelete(id, deletedAt);
+
+        var removedIds = results.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        localConvos = await ScopedChatIndex();
+        RemoveChatsFromSearch(removedIds);
+        PruneChatSelection();
+
+        if (!string.IsNullOrEmpty(activeConvoId) && removedIds.Contains(activeConvoId))
         {
             if (localConvos.Any())
             {
@@ -5559,7 +5967,20 @@
                 await NewConversation();
             }
         }
+
+        chatSelectionMode = false;
+        selectedChatIds.Clear();
         StateHasChanged();
+    }
+
+    void RemoveChatsFromSearch(IReadOnlySet<string> removedIds)
+    {
+        if (removedIds.Count == 0)
+            return;
+        chatSearchHits.RemoveAll(h => removedIds.Contains(h.ConversationId));
+        chatTitleHits.RemoveAll(h => removedIds.Contains(h.ConversationId));
+        if (showChatSearchPanel && !string.IsNullOrWhiteSpace(chatSearchQuery) && !chatSearchBusy)
+            chatSearchRan = true;
     }
 
     void ToggleMenu(string id)

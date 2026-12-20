@@ -322,6 +322,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Shared.Services.Help.HelpEmbeddingClient>();
 		services.AddScoped<App.Core.Storage.ProjectStore>();
 		services.AddScoped<App.Shared.Services.MediaRenameService>();
+		services.AddScoped<App.Shared.Services.MediaDeleteService>();
 		services.AddScoped<App.Shared.Services.ProjectRetrieval>();
 		services.AddScoped<App.Core.Help.IHelpAskService, App.Shared.Services.Help.HelpAskService>();
 		services.AddSingleton<App.Core.Skills.ISkillStore, App.Shared.Services.Skills.PreferencesSkillStore>();
@@ -501,6 +502,7 @@ public static class MauiProgram
 		services.AddSingleton<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();
 		services.AddSingleton<App.Core.Speech.ISpeechSynthesisService, App.Shared.Services.Speech.SpeechSynthesisService>();
 		services.AddSingleton<INotesSearchService, App.Shared.Services.NotesSearchService>();
+		services.AddSingleton<IChatSearchService, App.Shared.Services.ChatSearchService>();
 		services.AddScoped<SqliteNoteAudioStore>();
 		services.AddScoped<INoteAudioStore>(sp => sp.GetRequiredService<SqliteNoteAudioStore>());
 		services.AddSingleton<IClientDeviceId, MauiClientDeviceId>();

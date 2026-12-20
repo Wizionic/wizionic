@@ -8,6 +8,9 @@ public interface IConversationStore
     Task<List<ChatMessage>> LoadConversationAsync(string id, CancellationToken ct = default);
     Task SaveConversationAsync(string id, List<ChatMessage> messages, CancellationToken ct = default);
     Task<DateTime> DeleteConversationAsync(string id, CancellationToken ct = default);
+    /// <summary>Deletes several conversations locally and returns each tombstone timestamp for sync.</summary>
+    Task<IReadOnlyList<(string Id, DateTime DeletedAt)>> DeleteConversationsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     Task<string?> GetMetaTitleAsync(string id, CancellationToken ct = default);
     Task<(string Title, bool TitleIsCustom)> GetMetaTitleInfoAsync(string id, CancellationToken ct = default);

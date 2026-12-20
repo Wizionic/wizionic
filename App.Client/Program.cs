@@ -63,6 +63,7 @@ builder.Services.AddSingleton<App.Core.Help.IHelpIndex, App.Shared.Services.Help
 builder.Services.AddScoped<App.Shared.Services.Help.HelpEmbeddingClient>();
 builder.Services.AddScoped<App.Core.Storage.ProjectStore>();
 builder.Services.AddScoped<App.Shared.Services.MediaRenameService>();
+builder.Services.AddScoped<App.Shared.Services.MediaDeleteService>();
 builder.Services.AddScoped<App.Shared.Services.ProjectRetrieval>();
 builder.Services.AddScoped<App.Core.Help.IHelpAskService, App.Shared.Services.Help.HelpAskService>();
 builder.Services.AddScoped<ChatModelCatalogService>();
@@ -85,6 +86,7 @@ builder.Services.AddScoped<App.Core.Cloud.ICloudImageService, App.Shared.Service
 builder.Services.AddScoped<App.Core.Cloud.ICloudSpeechService, App.Shared.Services.Cloud.CloudSpeechService>();
 builder.Services.AddScoped<App.Core.Speech.ISpeechTranscriptionService, App.Shared.Services.Speech.SpeechTranscriptionService>();
 builder.Services.AddScoped<INotesSearchService, App.Shared.Services.NotesSearchService>();
+builder.Services.AddScoped<IChatSearchService, App.Shared.Services.ChatSearchService>();
 builder.Services.AddSingleton<INoteAudioStore>(_ => App.Shared.Services.NullNoteAudioStore.Instance);
 builder.Services.AddSingleton<JsSyncPreferencesStore>();
 builder.Services.AddSingleton<ISyncPreferencesStore>(sp => sp.GetRequiredService<JsSyncPreferencesStore>());

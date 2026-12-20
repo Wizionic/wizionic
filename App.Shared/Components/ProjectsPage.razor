@@ -20,6 +20,7 @@
 @inject IGalleryStore GalleryStore
 @inject IChatMediaLibrary ChatMedia
 @inject MediaRenameService MediaRename
+@inject MediaDeleteService MediaDelete
 @inject ILemonade3DService Lemonade3D
 @inject ISyncService Sync
 @inject IAuthService Auth
@@ -236,7 +237,7 @@
                    <button type="button" class="project-icon-btn" title="Rename file" aria-label="Rename @f.Name" @onclick="()=>{rename=f.Id;renameText=f.Name;}"><i class="bi bi-pencil"></i></button>
                  }
                  <button type="button" class="project-icon-btn" title="Attach to chat" aria-label="Attach @f.Name to chat" @onclick="()=>Attach(f)"><i class="bi bi-paperclip"></i></button>
-                 <button type="button" class="project-icon-btn danger" title="Delete file" aria-label="Delete @f.Name" @onclick="()=>Delete(f)"><i class="bi bi-trash"></i></button>
+                 <button type="button" class="project-icon-btn danger" title="Delete file" aria-label="Delete @f.Name" @onclick="()=>PromptDeleteFile(f)"><i class="bi bi-trash"></i></button>
                </div>
              </article>
            }
@@ -254,6 +255,7 @@
                     <button type="button" class="project-icon-btn" title="Rename file" aria-label="Rename @ml.Link.Title" @onclick="()=>{renameMediaId=ml.Row.Id;renameMediaText=ml.Link.Title;}"><i class="bi bi-pencil"></i></button>
                   }
                   <button type="button" class="project-icon-btn danger" title="Unlink media" aria-label="Unlink @ml.Link.Title" @onclick="()=>UnlinkMedia(ml.Row)"><i class="bi bi-link-45deg"></i></button>
+                  <button type="button" class="project-icon-btn danger" title="@LinkDeleteTitle(ml.Link)" aria-label="@($"{LinkDeleteTitle(ml.Link)} {ml.Link.Title}")" @onclick="()=>PromptDeleteLinkedMedia(ml.Link)"><i class="bi bi-trash"></i></button>
                 </div>
               </article>
             }
@@ -515,6 +517,9 @@
                          OnSaved="NoteSaved" />
    }
    else if(preview!=null){<ArtifactPreview @key="preview" Bytes="preview.Bytes" Name="@preview.Name" Mime="@preview.Mime" StartPage="preview.Page" OpenHref="@preview.OpenHref"
+                                   CanRename="@PreviewCanManage" OnRename="OpenPreviewRename"
+                                   CanDelete="@PreviewCanManage" OnDelete="PromptDeletePreview"
+                                   DeleteTitle="@PreviewDeleteTitle"
                                    CanMake3D="@Lemonade3D.IsAvailable" OnMake3D="Make3DFromPreview"
                                    CanEditImage="@(chatView?.CanEditImageFromPreview == true)" OnEditImage="EditImageFromPreview"
                                    CanGenerateVideo="@(chatView?.ShowGenerateVideoFromPreview == true)"
@@ -580,6 +585,37 @@
     </div>
   </div>
 }
+@if (previewRenameTarget != null)
+{
+  <div class="newnote-overlay" @onclick="CancelPreviewRename">
+    <div class="newnote-modal" @onclick:stopPropagation>
+      <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Rename file</h4>
+      <input type="text"
+             aria-label="File name"
+             @bind="previewRenameText"
+             @bind:event="oninput"
+             maxlength="240"
+             placeholder="File name…"
+             class="newnote-input"
+             @onkeydown="PreviewRenameKeyHandler" />
+      @if (!string.IsNullOrWhiteSpace(previewRenameError))
+      {
+        <p style="margin:8px 0 0 0;font-size:0.82rem;color:var(--cf-error-fg, #c00);" role="alert">@previewRenameError</p>
+      }
+      <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="CancelPreviewRename">Cancel</button>
+        <button type="button" class="newnote-btn newnote-btn-primary" @onclick="ConfirmPreviewRename" disabled="@(string.IsNullOrWhiteSpace(previewRenameText))">Save</button>
+      </div>
+    </div>
+  </div>
+}
+<ConfirmDialog IsVisible="pendingDelete != null"
+               Title="@(pendingDelete?.Title ?? "")"
+               Message="@(pendingDelete?.Message ?? "")"
+               BusyText="Deleting…"
+               IsBusy="@deleteBusy"
+               OnConfirm="ConfirmProjectDelete"
+               OnCancel="CancelProjectDelete" />
 @* WebKit rejects the attribute @oncancel:preventDefault writes (Invalid qualified name). *@
 <dialog @ref="dialog" class="project-dialog" aria-label="Project details">
     <form @onsubmit="SubmitDetails" @onsubmit:preventDefault>
@@ -595,7 +631,8 @@
 </dialog>
 
 @code {
-    record Preview(string Name,string Mime,byte[] Bytes,int Page=1,string? Id=null,string? OpenHref=null);
+    record Preview(string Name,string Mime,byte[] Bytes,int Page=1,string? Id=null,string? OpenHref=null,ProjectMediaLink? MediaLink=null);
+    record PendingDelete(ProjectFile? File,ProjectMediaLink? Link,string Title,string Message);
     record LinkMediaItem(string AlbumId,string AlbumTitle,GalleryImage Item);
     readonly string[] tabs=["Chat","Files","Skills","Workflows","Search","Instructions"];
     List<LibraryDocument> rows=[],unfiled=[]; List<ProjectFile> files=[]; List<LocalConvo> chats=[];
@@ -663,7 +700,7 @@
         projectSkillRuns.FirstOrDefault(l =>
             string.Equals(l.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
     ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow=""; string? renameMediaId; string renameMediaText="";
-    Preview? preview; ChatPage? chatView;
+    Preview? preview; Preview? previewRenameTarget; string previewRenameText=""; string? previewRenameError; PendingDelete? pendingDelete; bool deleteBusy; ChatPage? chatView;
     ProjectNotePreview? notePanel; string? notePreviewId, notePreviewEntryId; string notePreviewTitle="";
     ElementReference previewResizer, previewPane;
     bool previewResizerBound;
@@ -703,7 +740,7 @@
         var owner=Auth.IsAuthenticated ? StorageNamespace.GetPrefix(Auth) : null;
         if(owner==loadedWorkspace)return;
         loadedWorkspace=owner;
-        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];renameMediaId=null;renameMediaText="";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;openChatMenuId=null;chatMenuStyle="";chatRenameId=null;chatRenameTitle="";_savedChatIds.Clear();await ClosePreview();
+        rows=[];unfiled=[];files=[];chats=[];project=null;chat=null;info=null;searchStatus.Clear();mediaLinks=[];renameMediaId=null;renameMediaText="";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";_projectOrder=[];_dragProjectId=null;_dragOverProjectId=null;openChatMenuId=null;chatMenuStyle="";chatRenameId=null;chatRenameTitle="";pendingDelete=null;deleteBusy=false;CancelPreviewRename();_savedChatIds.Clear();await ClosePreview();
         if(owner==null)return;
         await LoadProjectOrderAsync();
         try
@@ -901,6 +938,7 @@
         projectSkillRuns=SkillLogs.ListRecent(50).Where(l=>string.Equals(l.ProjectId,id,StringComparison.OrdinalIgnoreCase)).ToList();
         try{noteIndex=await Notes.LoadIndexAsync();}catch{noteIndex=[];}
         if(preview?.Id is {} shown && !files.Any(f=>f.Id==shown) && !noteLinks.Any(n=>n.Row.Id==shown))await ClosePreview();
+        if(preview?.MediaLink is {} shownMedia && !mediaLinks.Any(m=>MediaDeleteRules.MatchesProjectLink(MediaDeleteService.IsChatBacked(shownMedia.ImageId),shownMedia.AlbumId,shownMedia.ImageId,m.Link)))await ClosePreview();
         if(notePreviewId is {} np && !noteLinks.Any(n=>string.Equals(n.Link.NoteId,np,StringComparison.OrdinalIgnoreCase)
             && string.Equals(n.Link.EntryId,notePreviewEntryId,StringComparison.OrdinalIgnoreCase)))
             await ClosePreview();
@@ -918,7 +956,7 @@
             .ToList();}
     async Task Select(string? id, string? preferredChat=null)
     {
-        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;renameMediaId=null;renameMediaText="";draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;CloseChatMenu();CancelChatRename();
+        project=id;chat=null;files=[];noteLinks=[];mediaLinks=[];info=null;await ClosePreview();pendingDelete=null;deleteBusy=false;CancelPreviewRename();tab="Chat";mediaFilter="All";showLinkMenu=false;showMediaPicker=false;linkMediaItems=[];linkMediaFilter="All";status=null;rename=null;renameMediaId=null;renameMediaText="";draftFormat="";showNotePicker=false;showChatPicker=false;searchQuery="";searchResult=null;CloseChatMenu();CancelChatRename();
         await RefreshChats();
         if(id!=null && project==id)
         {
@@ -1052,13 +1090,15 @@
     static string Mime(string name)=>Path.GetExtension(name).ToLowerInvariant() switch{".pdf"=>"application/pdf",".txt"=>"text/plain",".md"=>"text/markdown",".html" or ".htm"=>"text/html",".docx"=>ProjectRetrieval.DocxMime,".png"=>"image/png",".jpg" or ".jpeg"=>"image/jpeg",".gif"=>"image/gif",".webp"=>"image/webp",".mp4"=>"video/mp4",".webm"=>"video/webm",".wav"=>"audio/wav",".mp3"=>"audio/mpeg",".glb"=>"model/gltf-binary",".gltf"=>"model/gltf+json",".stl"=>"model/stl",_=>throw new IOException("Unsupported file type.")};
     async Task<Preview> AddFile(string id,IBrowserFile b){var mime=Mime(b.Name);using var s=b.OpenReadStream(ProjectStore.MaxSize);using var mem=new MemoryStream();await s.CopyToAsync(mem);var bytes=mem.ToArray();var f=await Store.AddFileAsync(id,b.Name,mime,bytes);return new(f.Name,mime,bytes,Id:f.Id);}
     Task Upload(InputFileChangeEventArgs e)=>Guard(async()=>{var id=project!;if(!await CommitNoteAsync())return;notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;foreach(var b in e.GetMultipleFiles(20)){var selected=await AddFile(id,b);Sync.ScheduleProjectSync();if(project==id)preview=selected;await Refresh();}});
-    Task Rename(ProjectFile f)=>Guard(async()=>{if(string.IsNullOrWhiteSpace(renameText))return;await Store.SaveAsync(f.Id,renameText.Trim(),f with{Name=renameText.Trim()});rename=null;Sync.ScheduleProjectSync();await Refresh();});
+    Task Rename(ProjectFile f)=>Guard(async()=>{if(string.IsNullOrWhiteSpace(renameText))return;var name=renameText.Trim();await Store.SaveAsync(f.Id,name,f with{Name=name});if(preview is {} pv&&pv.Id==f.Id)preview=pv with{Name=name};rename=null;Sync.ScheduleProjectSync();await Refresh();});
     Task RenameLinkedMedia(LibraryDocument row, ProjectMediaLink link)=>Guard(async()=>{
         if(string.IsNullOrWhiteSpace(renameMediaText))return;
         var result=await MediaRename.RenameCreationsItemAsync(link.AlbumId,link.ImageId,renameMediaText,link.Title);
         if(!result.Ok){status=result.Message;return;}
         renameMediaId=null;renameMediaText="";
         status=result.Message;
+        if(preview is {} current&&current.MediaLink is {} shown&&MediaDeleteRules.MatchesProjectLink(MediaDeleteService.IsChatBacked(link.ImageId),link.AlbumId,link.ImageId,shown))
+            preview=current with{Name=result.Name,MediaLink=shown with{Title=result.Name}};
         await Refresh();
         await InvokeAsync(StateHasChanged);
     });
@@ -1069,7 +1109,162 @@
         var ml=mediaLinks.FirstOrDefault(m=>m.Row.Id==row.Id);
         if(ml.Link is not null)await RenameLinkedMedia(ml.Row,ml.Link);
     }
-    Task Delete(ProjectFile f)=>Guard(async()=>{if(!await JS.InvokeAsync<bool>("confirm",$"Delete {f.Name} from this project and its synced devices?"))return;await Store.RemoveFileAsync(f);Sync.ScheduleProjectSync();await Refresh();});
+    static string LinkDeleteTitle(ProjectMediaLink link)=>
+        MediaDeleteRules.ConfirmTitle(MediaDeleteService.IsChatBacked(link.ImageId));
+    bool PreviewCanManage=>preview is not null && (preview.MediaLink is not null
+        || (preview.Id is {} previewFileId && files.Any(f=>f.Id==previewFileId)));
+    string PreviewDeleteTitle=>preview?.MediaLink is {} previewLink
+        ? LinkDeleteTitle(previewLink)
+        : "Delete project file";
+    Task PromptDeleteFile(ProjectFile f)
+    {
+        deleteBusy=false;
+        pendingDelete=new(f,null,"Delete project file",$"Delete “{f.Name}” from this project and its synced devices?");
+        return Task.CompletedTask;
+    }
+    void PromptDeleteLinkedMedia(ProjectMediaLink link,string? displayName=null)
+    {
+        var chatBacked=MediaDeleteService.IsChatBacked(link.ImageId);
+        var chatPointer=MediaDeleteService.IsChatImagePointer(link.ImageId);
+        var title=string.IsNullOrWhiteSpace(displayName)?link.Title:displayName!;
+        deleteBusy=false;
+        pendingDelete=new(null,link with{Title=title},
+            MediaDeleteRules.ConfirmTitle(chatBacked),
+            MediaDeleteRules.ConfirmationMessage(title,chatBacked,chatPointer));
+    }
+    void CancelProjectDelete()
+    {
+        if(deleteBusy)return;
+        pendingDelete=null;
+    }
+    Task ConfirmProjectDelete()=>Guard(async()=>{
+        var pending=pendingDelete;
+        if(pending is null||deleteBusy)return;
+        deleteBusy=true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        try
+        {
+            if(pending.File is {} file)
+            {
+                await Store.RemoveFileAsync(file);
+                Sync.ScheduleProjectSync();
+                if(preview?.Id==file.Id)await ClosePreview();
+                status=$"Deleted “{file.Name}” from this project.";
+                await Refresh();
+                return;
+            }
+            if(pending.Link is not {} link)return;
+            var result=await MediaDelete.DeleteCreationsItemAsync(link.AlbumId,link.ImageId,link.Title);
+            status=result.Message;
+            if(!result.Ok)return;
+            if(preview?.MediaLink is {} shown
+               && MediaDeleteRules.MatchesProjectLink(MediaDeleteService.IsChatBacked(link.ImageId),link.AlbumId,link.ImageId,shown))
+                await ClosePreview();
+            await Refresh();
+            if(chatView is not null)await chatView.ReloadProjectChatAsync();
+        }
+        finally
+        {
+            deleteBusy=false;
+            pendingDelete=null;
+            await InvokeAsync(StateHasChanged);
+        }
+    });
+    void OpenPreviewRename()
+    {
+        if(preview is null||!PreviewCanManage)return;
+        previewRenameTarget=preview;
+        previewRenameText=preview.Name;
+        previewRenameError=null;
+    }
+    void CancelPreviewRename()
+    {
+        previewRenameTarget=null;
+        previewRenameText="";
+        previewRenameError=null;
+    }
+    async Task PreviewRenameKeyHandler(KeyboardEventArgs e)
+    {
+        if(e.Key=="Escape"){CancelPreviewRename();return;}
+        if(e.Key!="Enter"||string.IsNullOrWhiteSpace(previewRenameText))return;
+        await ConfirmPreviewRename();
+    }
+    static bool PreviewMatchesTarget(Preview current,Preview target)
+    {
+        if(target.MediaLink is {} targetLink)
+            return current.MediaLink is {} currentLink
+                && MediaDeleteRules.MatchesProjectLink(
+                    MediaDeleteService.IsChatBacked(targetLink.ImageId),
+                    targetLink.AlbumId,
+                    targetLink.ImageId,
+                    currentLink);
+        return target.Id is {} id
+            && current.MediaLink is null
+            && string.Equals(current.Id,id,StringComparison.Ordinal);
+    }
+    async Task ConfirmPreviewRename()
+    {
+        var target=previewRenameTarget;
+        if(target is null)return;
+        var proposed=previewRenameText;
+        if(string.IsNullOrWhiteSpace(proposed))
+        {
+            previewRenameError="Enter a file name.";
+            return;
+        }
+
+        string newName;
+        if(target.MediaLink is {} link)
+        {
+            var result=await MediaRename.RenameCreationsItemAsync(link.AlbumId,link.ImageId,proposed,link.Title);
+            if(!result.Ok)
+            {
+                previewRenameError=result.Message;
+                return;
+            }
+            newName=result.Name;
+        }
+        else if(target.Id is {} fileId)
+        {
+            var file=files.FirstOrDefault(f=>f.Id==fileId);
+            if(file is null)
+            {
+                previewRenameError="This file is no longer in the project.";
+                return;
+            }
+            var normalized=MediaRenameRules.Normalize(proposed,file.Name);
+            if(normalized is null)
+            {
+                previewRenameError="Enter a file name.";
+                return;
+            }
+            await Store.SaveAsync(file.Id,normalized,file with{Name=normalized});
+            Sync.ScheduleProjectSync();
+            newName=normalized;
+        }
+        else
+        {
+            return;
+        }
+
+        CancelPreviewRename();
+        if(preview is {} current&&PreviewMatchesTarget(current,target))
+            preview=current with{
+                Name=newName,
+                MediaLink=current.MediaLink is {} shownLink?shownLink with{Title=newName}:null
+            };
+        status=$"Renamed to “{newName}”.";
+        await Refresh();
+        if(target.MediaLink is not null&&chatView is not null)await chatView.ReloadProjectChatAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+    Task PromptDeletePreview()
+    {
+        if(preview?.MediaLink is {} link){PromptDeleteLinkedMedia(link,preview.Name);return Task.CompletedTask;}
+        if(preview?.Id is {} id&&files.FirstOrDefault(f=>f.Id==id) is {} file)return PromptDeleteFile(file);
+        return Task.CompletedTask;
+    }
     int viewRequest;
     Task View(ProjectFile f,int page=1)=>Guard(async()=>{var request=++viewRequest;var id=project;var bytes=await Store.BytesAsync(f);if(request!=viewRequest||id!=project)return;if(bytes==null){status="Waiting for file parts from a synced device.";return;}await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;preview=new(f.Name,f.Mime,bytes,page,f.Id);draft=null;});
     async Task Source(ProjectSource s){
@@ -1127,7 +1322,7 @@
         var item=await LoadLinkedMediaAsync(link);
         if(item==null || string.IsNullOrEmpty(item.DataBase64)){status="Waiting for this item from Creations sync.";return;}
         await CommitNoteAsync();notePreviewId=null;notePreviewEntryId=null;notePreviewTitle="";notePanel=null;
-        preview=new(item.Name,item.ContentType,Convert.FromBase64String(item.DataBase64));draft=null;StateHasChanged();});
+        preview=new(item.Name,item.ContentType,Convert.FromBase64String(item.DataBase64),MediaLink:link);draft=null;StateHasChanged();});
 
     Task LinkNote()=>Guard(async()=>{if(project==null||notePickNote.Length==0)return;var note=noteIndex.FirstOrDefault(n=>n.Id==notePickNote);var title=note?.Title??"Note";var entryId=notePickEntry.Length>0?notePickEntry:null;
         if(noteLinks.Any(n=>n.Link.NoteId==notePickNote && n.Link.EntryId==entryId)){status="That note is already linked.";return;}

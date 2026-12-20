@@ -5771,6 +5771,28 @@ body .message-bot,
     cursor: not-allowed;
 }
 
+.newnote-spinner {
+    display: inline-block;
+    width: 0.85rem;
+    height: 0.85rem;
+    margin-inline-end: 0.4rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    vertical-align: -0.12rem;
+    animation: newnote-spin 0.75s linear infinite;
+}
+
+@keyframes newnote-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .newnote-spinner {
+        animation-duration: 1.5s;
+    }
+}
+
 /* ====================== NOTES QUILL EDITOR ====================== */
 .note-entry-wrap {
     position: relative;
@@ -6104,6 +6126,26 @@ body .message-bot,
     flex-shrink: 0;
 }
 
+.gallery-lightbox-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gallery-lightbox-top .menu-button {
+    flex: 0 0 auto;
+    min-width: 2rem;
+    min-height: 2rem;
+    display: inline-grid;
+    place-items: center;
+}
+
+.gallery-lightbox-top .menu-button.gallery-delete {
+    color: var(--cf-error-fg, #b91c1c);
+}
+
 .gallery-lightbox-stage {
     flex: 1;
     display: flex;
@@ -6276,11 +6318,103 @@ body .message-bot,
     display: flex;
     flex-direction: column;
     gap: 6px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.chat-select-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem;
+    padding: 0 10px 8px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.chat-select-count {
+    flex: 1 1 auto;
+    font-size: .78rem;
+    color: var(--cf-text-muted);
+}
+
+.chat-select-link {
+    padding-inline: .25rem;
+    font-size: .78rem;
+}
+
+.chat-select-delete {
+    color: var(--cf-error-fg, #b91c1c);
+    border: 1px solid color-mix(in srgb, var(--cf-error-fg, #b91c1c) 35%, transparent);
+    background: transparent;
+    font-size: .78rem;
+}
+
+.chat-select-delete:not(:disabled):hover {
+    background: color-mix(in srgb, var(--cf-error-fg, #b91c1c) 12%, transparent);
+}
+
+.chat-select-cancel {
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text);
+    font-size: .78rem;
+}
+
+.conversation-item.chat-selected {
+    background: color-mix(in srgb, var(--btn-primary-bg, #2563eb) 14%, transparent);
+}
+
+.chat-select-toggle {
+    display: inline-grid;
+    place-items: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    margin-inline-end: .15rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cf-text-muted);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.chat-select-toggle.selected {
+    color: var(--btn-primary-bg, #2563eb);
+}
+
+.chat-search-hit-meta {
+    display: block;
+    margin-top: 2px;
+    font-size: .68rem;
+    color: var(--cf-text-muted);
+}
+
+.message-row.chat-search-hit-message {
+    outline: 2px solid var(--btn-primary-bg, #2563eb);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.notes-search-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.notes-search-close {
+    min-width: 2rem;
+    min-height: 2rem;
+    display: inline-grid;
+    place-items: center;
 }
 
 .notes-search-label {
     font-size: 0.8rem;
     margin: 0;
+}
+
+.workspace-sidebar-heading .workspace-sidebar-tool {
+    font-size: 1.05rem;
 }
 
 .notes-search-status {

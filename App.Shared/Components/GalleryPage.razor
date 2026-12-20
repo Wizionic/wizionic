@@ -20,6 +20,7 @@
 @inject IConversationStore ConversationStore
 @inject IChatMediaLibrary ChatMedia
 @inject MediaRenameService MediaRename
+@inject MediaDeleteService MediaDelete
 @inject IAuthService AuthService
 @inject IGallerySyncBridge SyncBridge
 @inject IStorageQuotaService StorageQuota
@@ -125,7 +126,7 @@
                         <button type="button" class="menu-button" title="Back to album" @onclick="CloseLightbox">
                             <i class="bi bi-arrow-left" style="font-size:1.35rem;"></i>
                         </button>
-                        <span style="font-size:0.9rem; color:var(--cf-text-muted);">
+                        <span class="gallery-lightbox-title" style="font-size:0.9rem; color:var(--cf-text-muted);">
                             @(current?.Name ?? "Photo") @(live.Count > 0 ? $"({Math.Max(idx, 0) + 1} / {live.Count})" : "")
                         </span>
                         <button type="button" class="menu-button"
@@ -133,6 +134,13 @@
                                 aria-label="Rename @(current?.Name ?? "file")"
                                 @onclick="() => OpenRenameImageDialog(lightboxImageId)">
                             <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="menu-button gallery-delete"
+                                title="@(DeleteActionLabel(lightboxImageId))"
+                                aria-label="@($"{DeleteActionLabel(lightboxImageId)} {current?.Name ?? "file"}")"
+                                disabled="@(current is null)"
+                                @onclick="() => PromptDeleteImage(lightboxImageId)">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
                         </button>
                     </div>
                     <div class="gallery-lightbox-stage">
@@ -440,7 +448,7 @@
             </div>
             <div @onclick="() => PromptDeleteImage(openTileMenuId)">
                 <button type="button" class="menu-button"><i class="cf-icon bi bi-trash3-fill"></i></button>
-                @(IsMyMediaActive || tileIsVirtual ? "Delete from chat" : "Delete")
+                @(MediaDeleteService.IsChatBacked(openTileMenuId) ? "Delete from chat" : "Delete")
             </div>
         </div>
         <div class="menu-overlay" @onclick="CloseTileMenu"></div>
@@ -555,6 +563,8 @@
     <ConfirmDialog IsVisible="showDeleteConfirm"
                    Title="@deleteConfirmTitle"
                    Message="@deleteConfirmMessage"
+                   BusyText="Deleting…"
+                   IsBusy="@deleteBusy"
                    OnConfirm="ConfirmPendingDelete"
                    OnCancel="CancelPendingDelete" />
 
@@ -704,6 +714,7 @@
     private string? nameDialogError;
 
     private bool showDeleteConfirm;
+    private bool deleteBusy;
     private string deleteConfirmTitle = "";
     private string deleteConfirmMessage = "";
     private string? pendingDeleteAlbumId;
@@ -1204,6 +1215,8 @@
 
     private void OnLightboxKeyDown(KeyboardEventArgs e)
     {
+        if (showDeleteConfirm)
+            return;
         if (e.Key == "Escape")
             CloseLightbox();
         else if (e.Key == "ArrowLeft")
@@ -1543,17 +1556,23 @@
         show3DDialog = true;
     }
 
+    private static string DeleteActionLabel(string? imageId) =>
+        MediaDeleteRules.ConfirmTitle(MediaDeleteService.IsChatBacked(imageId));
+
     private void PromptDeleteImage(string? imageId)
     {
         CloseTileMenu();
         if (string.IsNullOrEmpty(imageId)) return;
         pendingDeleteImageId = imageId;
         pendingDeleteAlbumId = null;
-        var virtualItem = ChatVirtualMedia.IsId(imageId);
-        deleteConfirmTitle = IsMyMediaActive || virtualItem ? "Delete from chat" : "Delete image";
-        deleteConfirmMessage = IsMyMediaActive || virtualItem
-            ? "Remove this generated media from its chat message? It will disappear from Creations."
-            : "Remove this image from the album?";
+        var chatBacked = MediaDeleteService.IsChatBacked(imageId);
+        var chatPointer = MediaDeleteService.IsChatImagePointer(imageId);
+        var name = currentImages.FirstOrDefault(i =>
+            string.Equals(i.Id, imageId, StringComparison.OrdinalIgnoreCase))?.Name;
+        deleteBusy = false;
+        deleteConfirmTitle = MediaDeleteRules.ConfirmTitle(chatBacked);
+        deleteConfirmMessage = MediaDeleteRules.ConfirmationMessage(
+            name, chatBacked, chatPointer);
         showDeleteConfirm = true;
     }
 
@@ -1564,6 +1583,7 @@
         pendingDeleteAlbumId = albumId;
         pendingDeleteImageId = null;
         var title = albums.FirstOrDefault(a => a.Id == albumId)?.Title ?? "this album";
+        deleteBusy = false;
         deleteConfirmTitle = "Delete album";
         deleteConfirmMessage = $"Delete “{title}” and all of its images?";
         showDeleteConfirm = true;
@@ -1571,6 +1591,7 @@
 
     private void CancelPendingDelete()
     {
+        if (deleteBusy) return;
         showDeleteConfirm = false;
         pendingDeleteAlbumId = null;
         pendingDeleteImageId = null;
@@ -1578,42 +1599,70 @@
 
     private async Task ConfirmPendingDelete()
     {
-        showDeleteConfirm = false;
-        if (!string.IsNullOrEmpty(pendingDeleteImageId))
+        if (deleteBusy || !showDeleteConfirm) return;
+        var imageId = pendingDeleteImageId;
+        var albumIdToDelete = pendingDeleteAlbumId;
+        if (string.IsNullOrEmpty(imageId) && string.IsNullOrEmpty(albumIdToDelete))
         {
-            var id = pendingDeleteImageId;
-            pendingDeleteImageId = null;
-            var idx = currentImages.FindIndex(i => i.Id == id);
-            if (idx >= 0)
-            {
-                if (IsMyMediaActive || ChatVirtualMedia.IsId(id))
-                {
-                    if (IsMyMediaActive)
-                        await ChatMedia.DeletePointerAsync(id);
-                    else
-                        await ChatMedia.DeleteVirtualMediaAsync(id);
-                }
-                else
-                {
-                    await GalleryStore.SoftDeleteImageAsync(activeAlbumId!, id);
-                    SyncBridge.ScheduleAutoSyncAlbumImageDeleteAfterLocalDelete(activeAlbumId!, id, DateTime.UtcNow);
-                    var album = albums.FirstOrDefault(a => a.Id == activeAlbumId);
-                    SyncBridge.ScheduleAutoSyncAlbumMetaAfterLocalSave(activeAlbumId!, album?.Title ?? "Untitled");
-                }
+            CancelPendingDelete();
+            return;
+        }
 
-                if (lightboxImageId == id)
-                    ClearLightbox();
-                await LoadAlbum(activeAlbumId!);
+        deleteBusy = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        try
+        {
+            if (!string.IsNullOrEmpty(imageId))
+            {
+                if (string.IsNullOrEmpty(activeAlbumId))
+                    return;
+                var albumId = activeAlbumId;
+                var liveBefore = LiveImages.ToList();
+                var idx = liveBefore.FindIndex(i =>
+                    string.Equals(i.Id, imageId, StringComparison.OrdinalIgnoreCase));
+                var wasInLightbox = string.Equals(lightboxImageId, imageId, StringComparison.OrdinalIgnoreCase);
+                var name = (idx >= 0 ? liveBefore[idx].Name : null)
+                    ?? currentImages.FirstOrDefault(i =>
+                        string.Equals(i.Id, imageId, StringComparison.OrdinalIgnoreCase))?.Name;
+                var result = await MediaDelete.DeleteCreationsItemAsync(albumId, imageId, name);
+                backupStatus = result.Message;
+                backupStatusError = !result.Ok;
+                if (!result.Ok)
+                    return;
+
+                currentImages = await LoadAlbumImagesAsync(albumId);
+                InvalidateLiveImages();
                 albums = await EnsureMyMediaAndLoadIndexAsync();
-                StateHasChanged();
+
+                if (wasInLightbox)
+                {
+                    var live = LiveImages;
+                    if (live.Count == 0)
+                    {
+                        await ClearLightboxAsync();
+                    }
+                    else
+                    {
+                        var next = live[Math.Clamp(idx, 0, live.Count - 1)];
+                        lightboxImageId = next.Id;
+                        await EnsureLightboxBlobAsync(next.Id);
+                    }
+                }
+            }
+            else if (!string.IsNullOrEmpty(albumIdToDelete))
+            {
+                if (!GalleryConstants.IsMyMediaAlbum(albumIdToDelete))
+                    await DeleteAlbum(albumIdToDelete);
             }
         }
-        else if (!string.IsNullOrEmpty(pendingDeleteAlbumId))
+        finally
         {
-            var id = pendingDeleteAlbumId;
+            deleteBusy = false;
+            showDeleteConfirm = false;
             pendingDeleteAlbumId = null;
-            if (!GalleryConstants.IsMyMediaAlbum(id))
-                await DeleteAlbum(id);
+            pendingDeleteImageId = null;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -2029,9 +2078,6 @@
         albums = await EnsureMyMediaAndLoadIndexAsync();
         SyncBridge.ScheduleAutoSyncAlbumDeleteAfterLocalDelete(id, deletedAt);
         unlockedAlbumIds.Remove(id);
-
-        // Drop SQLite freelist / legacy blobs so the storage meter falls.
-        try { await StorageQuota.CompactAsync(); } catch { /* non-fatal */ }
 
         if (activeAlbumId == id)
         {

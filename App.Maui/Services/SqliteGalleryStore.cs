@@ -533,9 +533,6 @@ public class SqliteGalleryStore : IGalleryStore
             await PersistAlbumMetaAsync(
                 albumId, album.Title, album.IsPasswordProtected, album.ProtectionChangedTicks, album.SortOrder, null, ct);
         }
-
-        // Reclaim freelist pages when large blobs were removed.
-        try { await _db.VacuumAsync(ct); } catch { /* non-fatal */ }
     }
 
     public async Task MoveImageAsync(string fromAlbumId, string toAlbumId, string imageId, CancellationToken ct = default)
@@ -572,7 +569,8 @@ public class SqliteGalleryStore : IGalleryStore
             albumId, title, album?.IsPasswordProtected ?? false, album?.ProtectionChangedTicks ?? 0,
             album?.SortOrder ?? 0, deletedAt.ToString("o"), ct);
 
-        try { await _db.VacuumAsync(ct); } catch { /* non-fatal if another connection holds the DB */ }
+        // Freed content rows stay on SQLite's freelist for reuse; explicit storage
+        // compaction remains available when the database file itself should shrink.
         return deletedAt;
     }
 

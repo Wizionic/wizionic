@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using App.Core.Storage;
 
 namespace App.Maui.Services;
 
@@ -500,6 +501,99 @@ public sealed partial class SqliteHistoryDatabase
         cmd.CommandText = "DELETE FROM conversation_content WHERE storage_key = $key";
         cmd.Parameters.AddWithValue("$key", storageKey);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>Batch-tombstones conversations and drops their encrypted content in one transaction.</summary>
+    public async Task<List<string>> DeleteConvosAsync(
+        string ns,
+        IReadOnlyCollection<string> ids,
+        string convoPrefix,
+        DateTime deletedAt,
+        bool syncEnabled,
+        CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        var uniqueIds = ids.Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (uniqueIds.Count == 0)
+            return uniqueIds;
+
+        var deletedAtIso = deletedAt.ToString("o");
+        var fingerprint = DeleteSyncPayload.AckValue(deletedAt.Ticks);
+        await using var conn = await MauiSqlite.OpenAsync(_connectionString, ct);
+        using var tx = conn.BeginTransaction();
+
+        var listCmd = conn.CreateCommand();
+        listCmd.Transaction = tx;
+        listCmd.CommandText = """
+            SELECT storage_key, id, namespace, title, last_updated, sync_enabled,
+                   content_fingerprint, deleted_at, title_is_custom, sort_order, is_password_protected,
+                   protection_changed_ticks, is_pinned, pinned_changed_ticks
+            FROM conversation_meta
+            WHERE namespace = $ns
+            """;
+        listCmd.Parameters.AddWithValue("$ns", ns);
+        var existingById = (await ReadConvoMetasAsync(listCmd, ct))
+            .GroupBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var id in uniqueIds)
+        {
+            ct.ThrowIfCancellationRequested();
+            existingById.TryGetValue(id, out var existing);
+            var storageKey = existing?.StorageKey ?? ns + convoPrefix + id;
+            var row = new ConvoMetaRow(
+                storageKey,
+                id,
+                ns,
+                existing?.Title ?? "(deleted)",
+                deletedAtIso,
+                syncEnabled,
+                fingerprint,
+                deletedAtIso,
+                existing?.TitleIsCustom ?? false,
+                existing?.SortOrder ?? 0,
+                existing?.IsPasswordProtected ?? false,
+                existing?.ProtectionChangedTicks ?? 0,
+                existing?.IsPinned ?? false,
+                existing?.PinnedChangedTicks ?? 0);
+
+            using var upsert = conn.CreateCommand();
+            upsert.Transaction = tx;
+            upsert.CommandText = """
+                INSERT INTO conversation_meta (
+                    storage_key, id, namespace, title, last_updated, sync_enabled,
+                    content_fingerprint, deleted_at, title_is_custom, sort_order, is_password_protected,
+                    protection_changed_ticks, is_pinned, pinned_changed_ticks)
+                VALUES ($key, $id, $ns, $title, $last, $sync, $fp, $deleted, $custom, $sort, $locked, $proticks, $pinned, $pinticks)
+                ON CONFLICT(storage_key) DO UPDATE SET
+                    id = excluded.id,
+                    namespace = excluded.namespace,
+                    title = excluded.title,
+                    last_updated = excluded.last_updated,
+                    sync_enabled = excluded.sync_enabled,
+                    content_fingerprint = excluded.content_fingerprint,
+                    deleted_at = excluded.deleted_at,
+                    title_is_custom = excluded.title_is_custom,
+                    sort_order = excluded.sort_order,
+                    is_password_protected = excluded.is_password_protected,
+                    protection_changed_ticks = excluded.protection_changed_ticks,
+                    is_pinned = excluded.is_pinned,
+                    pinned_changed_ticks = excluded.pinned_changed_ticks;
+                """;
+            BindConvoMeta(upsert, row);
+            await upsert.ExecuteNonQueryAsync(ct);
+
+            using var deleteContent = conn.CreateCommand();
+            deleteContent.Transaction = tx;
+            deleteContent.CommandText = "DELETE FROM conversation_content WHERE storage_key = $key";
+            deleteContent.Parameters.AddWithValue("$key", storageKey);
+            await deleteContent.ExecuteNonQueryAsync(ct);
+        }
+
+        tx.Commit();
+        return uniqueIds;
     }
 
     public async Task<List<NoteMetaRow>> GetNoteMetasByNamespaceAsync(string ns, CancellationToken ct = default)
