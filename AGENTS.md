@@ -107,8 +107,8 @@ When you add or change user-visible behavior, update the docs in the same change
 
 - `docs/user/<topic>.md` **and** `App.Shared/wwwroot/help/<topic>.md` — keep both copies identical.
 - `App.Shared/wwwroot/help/catalog.json` (+ `docs/user/catalog.json`) — when adding a new help topic or anchor.
-- `README.md` — feature list and architecture highlights.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — design, routing, contracts, or UI conventions.
+- `README.md` — key user-facing features and capabilities only. Update it when a new user-visible feature or capability ships; keep bullets concise, benefit-focused, and focused on the modalities/workflows that make Wizionic distinctive. Do not list routine UI affordances (rename, delete, unlink, resize, and similar basics) or implementation details (stack names, protocols, class/API/tool identifiers, storage formats, schemas, or internal mechanics). Screenshot captions are user-facing descriptions, not tool reference lists. Put technical detail in `ARCHITECTURE.md` and procedures in Help.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — technical design, stack, security/sync/storage internals, routing, contracts, and UI conventions.
 - `CHANGELOG.md` — under `[Unreleased]` (`Added` / `Changed` / `Fixed`).
 
 Do not leave documentation for the next agent.

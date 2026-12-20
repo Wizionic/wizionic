@@ -3,7 +3,7 @@
 <p align="center">
   <img src="wwwroot/images/IconWhiteBG180.png" width="120" alt="Wizionic">
   <br>
-  <strong>Privacy · Local AI · Open Source</strong>
+  <strong>Private · Local · Open Source</strong>
   <br>
 
 </p>
@@ -12,9 +12,9 @@
 ---
 # Wizionic
 
-### Your private AI workspace with smart-home automation and P2P sync.
+### Your AI workspace for media creation, smart-home automation and P2P sync between devices.
 
-A private AI workspace built for your home: encrypted data that syncs peer-to-peer across your devices, plus first-class Home Assistant control through natural language, Skills, Workflows, and Agents.
+A private and secure AI workspace built for your home: encrypted data that syncs peer-to-peer across your devices.  Wizionic supports the latest AI capabilities such as audio, video, and 3D generation plus it has first-class Home Assistant control through natural language, Skills, Workflows, and Agents.
 
 Built from the ground up for 🍋 **AMD Lemonade Server** and 🦙 **Ollama**, with optional **OpenAI-compatible cloud** providers and first-class **Home Assistant** integration.
 
@@ -43,16 +43,19 @@ Windows 10 and 11. The Store app is signed and updates itself.
 ##  Why Wizionic❓
 ### Built-in tools for 💬 chat,  🏠 smart-home control, 📝 notes, 📸 galleries, 📅calendar, 🌐 browser, 🔨 MCP
 
-- **🏠 Home Assistant**  — Control your smart home with natural language. *"Hey Wizionic, set all the lights in my house to random colors and play some wild music"*.
-- **🔒 Privacy-First Architecture:** All your data lives locally on your devices and is encrypted at rest (AES-256-GCM).
-- **🔄 Peer to Peer (P2P) Sync:** Wizionic isn't just an isolated app—it's designed to connect all of your devices. Sync chats, notes, calendar, bookmarks, settings across all your devices via encrypted **WebRTC**. No cloud storage required to keep your data backed up and private.  
-- **🗄️ Local backups** — Save notes, calendar, chats, Creations, projects, skills, workflows, safe settings, and desktop browser bookmarks/apps to a folder you choose, on a schedule or on demand. Each run is an open folder (`README.html`, lossless JSON/YAML/SKILL.md, media, `.ics`) that you can read without Wizionic and restore after a device or account problem. Unchanged media is reused across runs. Recent runs can be verified, archived as a single `.zip`, encrypted as a password-protected `.wzb`, or deleted from the UI. Choose individual items to back up or restore, and use quick “Back up this notebook/album” actions from the Notes and Creations menus. Backup is desktop-only; the agent can create and list backups but never restore them.
-- 🍋 **AMD Lemonade integration** — Image generation & editing, **image-to-3D (GLB)** reconstruction with an interactive viewer and a native `lemonade_generate_3d` chat tool (chat asks open the same **Make it 3D** dialog when a source image exists), **music and sound-effect generation** with inline playback in hybrid **Creations → Audio** views, **text/image-to-video** with an inline player and hybrid **Creations → Videos** views, and chat-generated **3D Models** in a matching hybrid view (Save to album materializes a durable copy; deleting the chat removes unsaved items; missing video posters are backfilled), direct **3D / Edit image / Generate video** icon actions on uploaded, generated, and project-linked chat images (generated cards also get Download, Copy, and Save icons; previews use separate text buttons including project preview panes), a single composer capabilities/create menu for the Advanced image, video, 3D, text-to-speech, music, and sound-effect dialogs, **Make Video** on Creations image tiles, and edit tools that resolve uploaded or generated chat images by id without base64, speech-to-text, **text-to-speech voiceovers** (`text_to_speech`, using the active model profile's selected TTS provider and Voice — Lemonade or cloud — with a provider-aware voice picker in Model profiles, an inline player, download, and hybrid Creations Audio listing), and Omni multimodal collections are first-class. Cloud providers can supply cloud video models (for example CometAPI Wan) for the same profile Video slot, dialogs, Creations flow, and video tool. The setup wizard can install Lemonade for you.
-- **🛠️Tools + Skills + Workflows + Agents** — Built-in tools (web search, browser, notes, gallery, calendar, Lemonade modalities, Home Assistant), MCP servers, OAuth connectors, Agent Skills (`SKILL.md`), and scheduled Workflows. All your workflows are displayed on the Calendar. **Agents** lets one signed-in device run a skill on another device and watch each step come back. The worker keeps the log. 
-- **🔎 Web search providers** — Configure search in **Settings → Web search**: Automatic, Wizionic Search (a private SearXNG instance), DuckDuckGo, or Custom (any HTTPS JSON search endpoint with an optional API key). Page reading uses Jina Reader. Automatic uses Custom when set, then Wizionic Search, then DuckDuckGo.
-- **🗂️ Projects** — Group chats, files, notes, linked skills, and workflows in one workspace. Projects reopens the project and chat you used last, project chats have a ⋮ menu for pinning and renaming, and Files shows when each file was uploaded or linked. Generated images, 3D models, audio, and video stay in Creations and open in a resizeable preview pane from the chat (Copy / Make 3D for images); models made with **Make it 3D** are linked into the project and logged. Media can be renamed from Creations or from a linked row in project Files with one shared name, and deleted from Creations or from a project Files row or preview with confirmation (removing every project link); **Unlink** still removes only the project link. Linked notes open beside the chat and can be edited in place; drag the preview divider to resize the note pane. Projects and Creations albums can be dragged into your preferred sidebar order, and project tabs stay centered at a readable width on wide screens. Project-scoped search covers files, linked notes, and chats; the capped run panel and grouped recent runs keep long executions readable.
-- **💬 Rich chat rendering** — Theme-aware colored Markdown with six palettes (three light, three dark), wide table support, automatic syntax highlighting for fenced code, **Copy** buttons on code blocks, and pinned chats at the top of the sidebar.
-- **📱Mobile as PWA:** Install the Wizionic web client as a Progressive Web App (PWA) on Android/iOS. Your mobile device can sync data and even use one of your more powerful devices for chat using WebRTC.
+- **🔒 Private by design** — Your content stays encrypted on your devices and syncs directly between them. No Wizionic cloud storage is required.
+- **🔄 Peer-to-peer sync** — Keep chats, notes, calendar, Creations, projects, Skills, installed Tools, and safe settings in step across your devices. Workflows stay local to the device where they are scheduled.
+- **🏠 Home Assistant** — Control your smart home with natural language. *"Hey Wizionic, set all the lights in my house to random colors and play some wild music"*.
+- **✨ Local AI that creates** — Chat with models on your own computer through **AMD Lemonade** or **Ollama**, or bring your own OpenAI-compatible cloud provider. Generate and edit images, create video from text or a source image, build 3D models from images, compose music and sound effects, and create spoken voiceovers. Vision, speech-to-text, and voice conversations are supported too.
+- **🎨 Creations** — A private gallery for generated and uploaded media: images, video, 3D models, audio, and media shared with projects. Preview videos, audio, and interactive 3D models in place, organize items into albums, and save chat-only creations to keep them.
+- **🧩 Projects** — Bring chats, files, linked notes, Skills, Workflows, and generated media together around a goal. Project context stays available to the AI, related media and notes open beside the conversation, and search covers the whole project.
+- **🛠️ Tools + Skills + Workflows + Agents** — Extend chat with built-in tools, MCP servers, OAuth connectors, and Home Assistant. Turn repeatable procedures into reusable Skills, schedule them as Workflows on the calendar, and use Agents to run a skill on another signed-in device with progress and results coming back.
+- **🔎 Web search** — Choose Automatic, private Wizionic Search, DuckDuckGo, or your own compatible search endpoint. Pages can be read and summarized in chat.
+- **💬 Chat** — Search old conversations, select and clean up chats in bulk, pin important chats, and render theme-aware Markdown, tables, syntax-highlighted code, and copyable code blocks.
+- **📝 Notes** — Write rich-text notebooks, search across them or ask questions about them with your chosen model, dictate or record on desktop, protect notebooks with your account password, and link notes into projects.
+- **🌐 Browser** — A built-in multi-tab browser with split view, bookmarks, and installable web apps. The AI can optionally navigate, read pages, click elements, and fill forms for you.
+- **🗄️ Local backups** — Save notes, calendar, chats, Creations, projects, Skills, Workflows, and safe settings to a folder you control, on demand or on a schedule. Backups are readable without Wizionic, can be restored selectively, and can be archived as a `.zip` or encrypted `.wzb`. Backup is desktop-only.
+- **📱 Mobile as a PWA** — Install the Wizionic web client on Android or iOS. Your phone can sync your data and use one of your more powerful devices for AI chat.
 
 ---
 
@@ -84,12 +87,18 @@ If you have installed Home Assistant (https://github.com/home-assistant) Wizioni
 
 <p align="center"><img src="wwwroot/screenshots/HomeAssistant.png" alt="Home Assistant"></p>
 
-### 3. Sync
+### 3. Creations Tool
+
+Organize generated and uploaded images, video, 3D models, music, sound effects, and voiceovers into albums and preview them in place. Media stays in Creations and can be opened alongside project chats. Eligible media syncs across your devices.
+<p align="center"><img src="wwwroot/screenshots/Gallery.png" alt="Creations Tool"></p>
+
+
+### 4. Sync
 Wizionic is designed for people who use multiple devices.   To keep important your data safe, it is important for the data to exist on multiple devices in the event of an unrecoverable device failure.  The sync feature detects all the devices for the logged in user and allows syncing of data and settings to all devices automatically.  From the Sync settings page, it is possible to disable sync for certain devices or features. 
 <p align="center"><img src="wwwroot/screenshots/Sync.png" alt="Sync"></p>
 
 
-### 4. Tools - Skills - Workflows
+### 5. Tools - Skills - Workflows - Agents
 Available tools including built-in tools, MCP & OAuth tools, Home Assistant as a tool if installed.
 <p align="center"><img src="wwwroot/screenshots/Tools.png" alt="Wizionic Tools"></p>
 
@@ -99,33 +108,26 @@ Import or create Skills that combine multiple tools into reusable AI actions.
 Automate repetitive tasks by scheduling AI Skills to run whenever you want. Import or create **Workflows** and schedule them to run with assigned models.
 <p align="center"><img src="wwwroot/screenshots/Workflows.png" alt="Wizionic Workflows"></p>
 
-**Agents** (Tools → Agents) is the orchestrator. Check **This device is the orchestrator** on one install, pick a skill another online device has published, and send a message. Steps show up under Receipts while that device runs the skill with its own model and tools. **Worked** or **Failed** on a step is saved on the worker so the next run of that skill can repeat what worked or avoid what failed. 
+**Agents** (Tools → Agents) lets one signed-in device ask another online device to run a skill with its own model and tools. Progress streams back as steps, and receipts show what succeeded or failed so later runs can build on it.
 
 Edit Workflows to change their schedule or model they use.  Scheduled workflows will appear on the calendar
 <p align="center"><img src="wwwroot/screenshots/EditWorkflow.png" alt="Wizionic Edit Workflow"></p>
 
-### 5. Browser Tool
+### 6. Browser Tool
 
-Wizionic contains a built-in multi-tab browser tool that can be agentically controlled for navigating, clicking, getting content and filling in fields:  `navigate_to`, `get_page_content`, `click_element`, `fill_field`   Inactive tabs are suspended to reduce memory usage. (for example a tab playing a youtube video will stop when not active).   
+Wizionic includes a built-in multi-tab browser that can optionally be controlled by the AI to navigate, read page content, click elements, and fill in fields. Background tabs are suspended to save memory.
 
-A split view allows you to display multiple sites.  The toolbar on the far right of the screen is for installing Progressive Web Apps (PWAs).  Bookmarks can sync between your devices.
+A split view lets you display multiple sites, and the right-hand toolbar can pin sites and install Progressive Web Apps (PWAs). Bookmarks stay in sync across your devices.
 <p align="center"><img src="wwwroot/screenshots/Browser.png" alt="Browser Tool"></p>
 
-### 6. Notebook Tool
+### 7. Notebook Tool
 
-Wizionic includes a full-featured Notebook tool.  Chat messages can manually be saved to a notebook and notes can be re-ordered, edited, protected with a password, and exported.  The Notebooks can also be controlled by AI agents:
- `list_notebooks`, `list_note_entries`, `create_notebook`, `add_note_entry`, `append_to_note_entry` .
+Wizionic includes full-featured encrypted notebooks. Chat messages can be saved to notebooks, entries can be reordered, edited with rich text, protected with a password, searched, summarized with AI, and exported. Notes can also be linked into projects.
 <p align="center"><img src="wwwroot/screenshots/Notebooks.png" alt="Notebook Tool"></p>
-*Agentic browsing: The AI can navigate to URLs, extract content, and interact with web pages.*
-
-### 7. Creations Tool
-AI-generated images are automatically saved to the "My Media" album. Images from chat can also be organized into custom albums that you create. Chat-generated videos, audio, and 3D models appear in hybrid **Videos**, **Audio**, and **3D Models** views from the chat attachments; **Save to album** materializes a durable copy, and deleting the chat removes unsaved items. Photos and images uploaded to the gallery automatically sync across your devices. The gallery is also available as a tool for AI: `list_gallery_albums`, `list_recent_chat_images`, `save_to_gallery`.
-
-<p align="center"><img src="wwwroot/screenshots/Gallery.png" alt="Creations Tool"></p>
 
 ### 8. Calendar Tool
-Scheduled AI workflows are shown on the workflows calendar. This calendar tool supports multiple calendars and is available to AI as tool through `list_calendars`, `list_events`, `add_calendar_event`, `update_calendar_event`, `delete_calendar_event` .
 
+Scheduled Workflows appear on the calendar. The calendar supports multiple calendars and is available to the AI for listing, adding, updating, and removing events.
 <p align="center"><img src="wwwroot/screenshots/Calendar.png" alt="Calendar Tool"></p>
 
 ### 9. Lemonade Configuration
@@ -153,16 +155,9 @@ This project is currently maintained by @daniellgoodwin .
 - **Bugs:** Open an issue for reproducible bugs.
 - **Security:** Report vulnerabilities privately via [GitHub Security Advisories](SECURITY.md) or `daniellgoodwin@protonmail.com`.
 
-## Architecture Highlights
+## Technical architecture
 
-- **Stack:** .NET 10, Blazor Hybrid, MAUI (Windows/Linux), SQLite, SignalR, WebRTC.
-- **Security:** AES-256-GCM encryption for all local data. Magic-link auth + 2FA (Twilio).
-- **Sync:** WebRTC DataChannels for P2P data sync; SignalR for presence/signaling only.
-- **Projects:** Local encrypted project store with linked chats, notes, and skills; device-local search; shared run panel and grouped run history.
-- **Agents:** One device (the orchestrator) runs a skill on another signed-in device. Skill names ride presence. The run itself is an encrypted [A2A](https://a2a-protocol.org/latest/specification/) frame on SignalR. The worker keeps the log.
-- **Linux Support:** First-class support via GirCore (GTK4/Adwaita) and WebKitGTK.
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical architecture.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the stack, security model, sync, storage, and implementation details.
 
 ## Responsible AI
 
