@@ -99,8 +99,8 @@
             {
                 <label style="font-size:0.8rem;margin:0.75rem 0 0 0;display:block;">
                     Lyrics <span style="color:var(--cf-text-muted);">(optional — leave blank for instrumental)</span>
-                    <textarea class="form-control" rows="3" @bind="_lyrics" disabled="@_busy"
-                              placeholder="[verse]&#10;…&#10;[chorus]&#10;…"
+                    <textarea class="form-control" rows="5" @bind="_lyrics" disabled="@_busy"
+                              placeholder="@("[verse]\nI love my robot dog\n\n[chorus]\nI love my robot dog")"
                               style="margin-top:2px;resize:vertical;"></textarea>
                 </label>
                 <div style="display:flex;gap:0.7rem;flex-wrap:wrap;align-items:flex-end;margin-top:0.65rem;">
