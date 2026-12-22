@@ -14,7 +14,7 @@
 
 ### Your AI workspace for media creation, smart-home automation and P2P sync between devices.
 
-A private and secure AI workspace built for your home: encrypted data that syncs peer-to-peer across your devices.  Wizionic supports the latest AI capabilities such as audio, video, and 3D generation plus it has first-class Home Assistant control through natural language, Skills, Workflows, and Agents.
+A private and secure AI workspace built for your home: encrypted data that syncs peer-to-peer across your devices.  Wizionic brings together local multimodal AI—including STT, TTS, audio FX, music, video, and 3D generation—alongside first-class Home Assistant control via natural language, Skills, Workflows, and Agents.
 
 Built from the ground up for 🍋 **AMD Lemonade Server** and 🦙 **Ollama**, with optional **OpenAI-compatible cloud** providers and first-class **Home Assistant** integration.
 
