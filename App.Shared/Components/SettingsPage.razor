@@ -20,6 +20,7 @@
 @inject App.Shared.Services.Tools.IRequestRouter RequestRouter
 @inject App.Shared.Services.Tools.IToolProvider ToolProvider
 @inject App.Core.Help.IHelpAskService HelpAsk
+@inject App.Core.DataCollection.IDataCollectionService DataCollection
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject HttpClient Http
@@ -29,6 +30,7 @@
 @using App.Core.Sync
 @using App.Core.Chat
 @using App.Core.Cloud
+@using App.Core.DataCollection
 @using App.Core.Lemonade
 @using App.Core.Speech
 @using App.Core.Tools
@@ -1269,6 +1271,97 @@
     }
     </section>
 
+    <!-- Privacy: opt-in feedback and tool-calling traces -->
+    <section class="settings-section @SectionClass("privacy")" data-settings-cat="privacy">
+    <div class="settings-card" style="margin-top: 1rem;">
+        <h3 class="help-heading" style="margin: 0 0 0.25rem;">Feedback &amp; data <HelpGlyph Topic="feedback-data" /></h3>
+        <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
+            Optional. Send a bug report or feature request. Nothing is sent unless you choose to.
+        </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+            <button type="button" class="btn btn-outline-primary btn-sm"
+                    disabled="@(dataCollectionAvailable != true)"
+                    @onclick="() => OpenFeedbackDialog(FeedbackKinds.Bug)">
+                Report a bug
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm"
+                    disabled="@(dataCollectionAvailable != true)"
+                    @onclick="() => OpenFeedbackDialog(FeedbackKinds.Feature)">
+                Request a feature
+            </button>
+        </div>
+        @if (dataCollectionAvailable == false)
+        {
+            <p style="color: var(--color-text-muted); font-size: 0.8em; margin: 0.5rem 0 0;">
+                Feedback is not set up on this Wizionic server yet.
+            </p>
+        }
+
+        <div class="ollama-toggle-row" style="margin-top: 1rem;">
+            <div>
+                <label class="ollama-toggle-label">Share tool-calling traces</label>
+                <p class="theme-setting-desc" style="margin: 0.15rem 0 0;">
+                    Sends this turn's request, tool calls and results, and reply when a chat uses tools.
+                    No system prompt, files, or images. <HelpGlyph Topic="training-traces" />
+                </p>
+            </div>
+            <label class="ollama-toggle">
+                <input type="checkbox"
+                       checked="@trainingConsent"
+                       disabled="@(dataCollectionBusy || dataCollectionAvailable != true)"
+                       @onchange="OnTrainingConsentChanged" />
+                <span class="ollama-toggle-slider"></span>
+            </label>
+        </div>
+        @if (trainingConsent && !string.IsNullOrEmpty(trainingConsentAtText))
+        {
+            <p style="color: var(--color-text-muted); font-size: 0.78em; margin: 0.35rem 0 0;">
+                Consent recorded @trainingConsentAtText. Turn off any time to stop sharing.
+            </p>
+        }
+        @if (!string.IsNullOrEmpty(dataCollectionMessage))
+        {
+            <div class="ollama-save-feedback @(dataCollectionMessageIsError ? "is-error" : "is-success")" role="status">
+                @dataCollectionMessage
+            </div>
+        }
+    </div>
+
+    @if (dataCollectionReceipts.Any())
+    {
+        <div class="settings-card" style="margin-top: 1rem;">
+            <h3 style="margin: 0 0 0.25rem; font-size: 1rem;">Your reports</h3>
+            <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
+                Saved on this device so you can delete a report from the server.
+            </p>
+            <div class="memory-list">
+                @foreach (var receipt in dataCollectionReceipts)
+                {
+                    <div class="memory-row">
+                        <span class="memory-text">
+                            <strong>@(receipt.Kind == FeedbackKinds.Feature ? "Feature request" : "Bug report")</strong>
+                            · @receipt.Title
+                            <span style="color: var(--color-text-muted); font-size: 0.82em;">
+                                · @receipt.CreatedAtUtc.ToLocalTime().ToString("g")
+                            </span>
+                        </span>
+                        <div class="memory-row-actions">
+                            <button type="button"
+                                    class="memory-icon-btn memory-icon-btn-danger"
+                                    title="Delete from server"
+                                    aria-label="Delete submission from server"
+                                    disabled="@(dataCollectionBusy || deletingReceiptId == receipt.Id)"
+                                    @onclick="() => pendingDeleteReceipt = receipt">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    </section>
+
     <section class="settings-section @SectionClass("advanced")" data-settings-cat="advanced">
     <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--color-border);">
         <h4 class="help-heading">Report inappropriate content <HelpGlyph Topic="report-content" /></h4>
@@ -1284,6 +1377,17 @@
     <ReportContentDialog IsVisible="showReportDialog"
                          IsVisibleChanged="v => showReportDialog = v"
                          AllowSurfacePick="true" />
+
+    <FeedbackDialog IsVisible="showFeedbackDialog"
+                    IsVisibleChanged="OnFeedbackDialogVisibilityChanged"
+                    InitialKind="feedbackDialogKind" />
+
+    <ConfirmDialog IsVisible="@(pendingDeleteReceipt is not null)"
+                   Title="Delete submission?"
+                   Message="This removes the submission from the Wizionic collection server. If it was a report, linked tool-calling traces are removed too. This cannot be undone."
+                   ConfirmText="Delete"
+                   OnConfirm="ConfirmDeleteReceipt"
+                   OnCancel="() => pendingDeleteReceipt = null" />
 
     <!-- About (MAUI only) -->
     <section class="settings-section @SectionClass("about")" data-settings-cat="about">
@@ -1410,6 +1514,7 @@
         new("voice", "Voice", "bi-mic"),
         new("you", "You", "bi-person"),
         new("chat", "Chat & AI", "bi-chat-dots"),
+        new("privacy", "Privacy", "bi-shield-lock"),
         new("device", "Device", "bi-pc-display"),
         new("backup", "Backup", "bi-archive"),
         new("advanced", "Advanced", "bi-sliders"),
@@ -1494,6 +1599,17 @@
     private string? latestFeedVersion;
     private bool updatesManagedByStore;
     private bool showReportDialog;
+    private bool showFeedbackDialog;
+    private string feedbackDialogKind = FeedbackKinds.Bug;
+    private bool trainingConsent;
+    private string trainingConsentAtText = "";
+    private bool dataCollectionBusy;
+    private bool? dataCollectionAvailable;
+    private List<DataCollectionReceipt> dataCollectionReceipts = new();
+    private string? dataCollectionMessage;
+    private bool dataCollectionMessageIsError;
+    private string? deletingReceiptId;
+    private DataCollectionReceipt? pendingDeleteReceipt;
     // Default download link for manual install; refined in LoadInstalledVersion on MAUI.
     // Avoid OperatingSystem.* here — that type can fail to resolve in trimmed WASM builds.
     private string installerDownloadUrl = "/releases/windows/Wizionic-win-Setup.exe";
@@ -1629,6 +1745,7 @@
         Auth.OnChanged += OnAuthOrServerChanged;
         ServerEndpoint.OnChanged += OnAuthOrServerChanged;
         NavLayout.OnChanged += OnNavLayoutChangedFromService;
+        DataCollection.Changed += OnDataCollectionServiceChanged;
         if (DesktopShell.IsSupported)
         {
             DesktopShell.OnChanged += OnDesktopShellChanged;
@@ -1652,11 +1769,101 @@
         LoadToolRoutingDraft();
         LoadModelProfilesDraft();
         await LoadHelpModelsDraft();
+        await RefreshDataCollectionAsync();
 
         if (AppEnvironment.IsMaui)
         {
             LoadInstalledVersion();
             RefreshHomeserverStatus();
+        }
+    }
+
+    private void OnDataCollectionServiceChanged() => _ = InvokeAsync(RefreshDataCollectionAsync);
+
+    private async Task RefreshDataCollectionAsync()
+    {
+        try
+        {
+            var settings = await DataCollection.GetSettingsAsync();
+            trainingConsent = DataCollectionPayloads.IsTrainingConsentActive(settings);
+            trainingConsentAtText = settings.TrainingConsentAtUtc?.ToLocalTime().ToString("g") ?? "";
+            dataCollectionReceipts = (await DataCollection.GetReceiptsAsync()).ToList();
+            if (dataCollectionAvailable is null)
+                dataCollectionAvailable = await DataCollection.IsAvailableAsync();
+        }
+        catch
+        {
+            // Leave defaults; the Privacy card stays usable without local settings.
+        }
+    }
+
+    private void OpenFeedbackDialog(string kind)
+    {
+        feedbackDialogKind = FeedbackKinds.IsValid(kind) ? kind : FeedbackKinds.Bug;
+        showFeedbackDialog = true;
+    }
+
+    private async Task OnFeedbackDialogVisibilityChanged(bool visible)
+    {
+        showFeedbackDialog = visible;
+        if (!visible)
+            await RefreshDataCollectionAsync();
+    }
+
+    private async Task OnTrainingConsentChanged(ChangeEventArgs e)
+    {
+        if (dataCollectionBusy)
+            return;
+        bool enabled = IsChecked(e);
+        dataCollectionBusy = true;
+        dataCollectionMessage = null;
+        try
+        {
+            await DataCollection.SetTrainingConsentAsync(enabled);
+            await RefreshDataCollectionAsync();
+            dataCollectionMessageIsError = false;
+            dataCollectionMessage = enabled
+                ? "Tool-calling trace sharing is on."
+                : "Tool-calling trace sharing is off. Nothing new will be sent.";
+        }
+        catch (Exception ex)
+        {
+            dataCollectionMessageIsError = true;
+            dataCollectionMessage = "Could not save: " + ex.Message;
+        }
+        finally
+        {
+            dataCollectionBusy = false;
+        }
+    }
+
+    private async Task ConfirmDeleteReceipt()
+    {
+        var receipt = pendingDeleteReceipt;
+        pendingDeleteReceipt = null;
+        if (receipt is null || dataCollectionBusy)
+            return;
+        dataCollectionBusy = true;
+        deletingReceiptId = receipt.Id;
+        dataCollectionMessage = null;
+        try
+        {
+            var (success, error) = await DataCollection.DeleteSubmissionAsync(receipt);
+            await RefreshDataCollectionAsync();
+            dataCollectionMessageIsError = !success;
+            dataCollectionMessage = success
+                ? "Submission deleted from the server."
+                : error ?? "Could not delete that submission.";
+        }
+        catch (Exception)
+        {
+            dataCollectionMessageIsError = true;
+            dataCollectionMessage = "Could not delete that submission. Try again later.";
+        }
+        finally
+        {
+            dataCollectionBusy = false;
+            deletingReceiptId = null;
         }
     }
 
@@ -2617,6 +2824,7 @@
         NavLayout.OnChanged -= OnNavLayoutChangedFromService;
         MemoryService.Changed -= OnMemoriesChanged;
         SyncService.OnProjectsChanged -= OnMemoriesChanged;
+        DataCollection.Changed -= OnDataCollectionServiceChanged;
         if (DesktopShell.IsSupported)
             DesktopShell.OnChanged -= OnDesktopShellChanged;
     }

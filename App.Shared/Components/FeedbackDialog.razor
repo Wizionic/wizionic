@@ -1,0 +1,211 @@
+@using App.Core.DataCollection
+@inject IDataCollectionService DataCollection
+
+@if (IsVisible)
+{
+    <div class="newnote-overlay" @onclick="Cancel" role="presentation">
+        <div class="newnote-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title"
+             style="max-width: 30rem; width: 92%; max-height: 90vh; overflow-y: auto;"
+             @onclick:stopPropagation="true">
+            <h4 id="feedback-dialog-title" style="margin: 0 0 8px 0; font-size: 1.1rem; color: var(--color-text, #1F2A37);">
+                @Heading
+            </h4>
+
+            @if (_sent)
+            {
+                <p role="status" style="margin: 0 0 10px 0; font-size: 0.9rem; color: #64748b; line-height: 1.45;">
+                    @(_result?.Duplicate == true
+                        ? "Wizionic already has this report."
+                        : "Sent. Thanks for helping improve Wizionic.")
+                </p>
+                @if (!string.IsNullOrWhiteSpace(_result?.Id))
+                {
+                    <p style="margin: 0 0 14px 0; font-size: 0.8rem; color: var(--color-text-muted); overflow-wrap: anywhere;">
+                        Reference: <code>@_result!.Id</code>
+                    </p>
+                }
+                <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                    <button type="button" class="newnote-btn newnote-btn-primary" @onclick="Cancel">Close</button>
+                </div>
+            }
+            else
+            {
+                <p style="margin: 0 0 12px 0; font-size: 0.85rem; color: var(--color-text-muted); line-height: 1.45;">
+                    Sends to Wizionic's opt-in collection service. Nothing is attached beyond what you enter and the metadata below.
+                </p>
+
+                @if (_availabilityChecked && !_available)
+                {
+                    <p role="status" style="margin: 0 0 12px 0; padding: 8px 10px; border-radius: 6px; font-size: 0.85rem; background: var(--color-bg-muted, #f1f5f9); color: var(--color-text-muted);">
+                        Feedback is not set up on this Wizionic server yet, so nothing can be sent.
+                    </p>
+                }
+
+                <label style="display: block; font-size: 0.8rem; margin-bottom: 8px;">
+                    Type
+                    <select class="form-select form-select-sm" @bind="_kind" disabled="@_busy" style="margin-top: 4px;">
+                        <option value="@FeedbackKinds.Bug">Bug report</option>
+                        <option value="@FeedbackKinds.Feature">Feature request</option>
+                    </select>
+                </label>
+
+                <label style="display: block; font-size: 0.8rem; margin-bottom: 8px;">
+                    Title
+                    <input type="text"
+                           class="form-control form-control-sm"
+                           maxlength="@DataCollectionDefaults.MaxTitleLength"
+                           @bind="_title"
+                           @bind:event="oninput"
+                           disabled="@_busy"
+                           style="margin-top: 4px;" />
+                </label>
+
+                <label style="display: block; font-size: 0.8rem; margin-bottom: 8px;">
+                    Details
+                    <textarea class="form-control form-control-sm"
+                              rows="5"
+                              maxlength="@DataCollectionDefaults.MaxBodyLength"
+                              @bind="_body"
+                              @bind:event="oninput"
+                              disabled="@_busy"
+                              placeholder="@(_kind == FeedbackKinds.Feature ? "What would make Wizionic better for you?" : "What happened, and what did you expect?")"
+                              style="margin-top: 4px; resize: vertical;"></textarea>
+                </label>
+
+                <label style="display: block; font-size: 0.8rem; margin-bottom: 10px;">
+                    Contact email (optional)
+                    <input type="email"
+                           class="form-control form-control-sm"
+                           maxlength="@DataCollectionDefaults.MaxContactEmailLength"
+                           @bind="_contact"
+                           @bind:event="oninput"
+                           disabled="@_busy"
+                           autocomplete="email"
+                           placeholder="Only if you want a reply"
+                           style="margin-top: 4px;" />
+                </label>
+
+                <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; margin-bottom: 12px; cursor: pointer;">
+                    <input type="checkbox" @bind="_consent" disabled="@_busy" style="margin-top: 3px;" />
+                    <span>
+                        I agree to send this report, app version, platform, and locale to Wizionic. Stored models and chats are not attached.
+                    </span>
+                </label>
+
+                @if (!string.IsNullOrEmpty(_error))
+                {
+                    <p role="alert" style="color: var(--cf-danger, #c00); font-size: 0.85rem; margin: 0 0 8px 0;">@_error</p>
+                }
+
+                <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                    <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="Cancel" disabled="@_busy">Cancel</button>
+                    <button type="button" class="newnote-btn newnote-btn-primary"
+                            disabled="@(!CanSubmit)"
+                            @onclick="Submit">
+                        @(_busy ? "Sending…" : "Send")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
+    [Parameter] public string InitialKind { get; set; } = FeedbackKinds.Bug;
+
+    private string _kind = FeedbackKinds.Bug;
+    private string _title = "";
+    private string _body = "";
+    private string _contact = "";
+    private bool _consent;
+    private bool _busy;
+    private bool _sent;
+    private bool _wasVisible;
+    private bool _available;
+    private bool _availabilityChecked;
+    private string? _error;
+    private DataCollectionResult? _result;
+
+    private string Heading => _kind == FeedbackKinds.Feature ? "Request a feature" : "Report a bug";
+
+    private bool CanSubmit =>
+        _available
+        && _consent
+        && !_busy
+        && !string.IsNullOrWhiteSpace(_title)
+        && !string.IsNullOrWhiteSpace(_body);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _wasVisible = true;
+            _kind = FeedbackKinds.IsValid(InitialKind) ? InitialKind : FeedbackKinds.Bug;
+            _title = "";
+            _body = "";
+            _contact = "";
+            _consent = false;
+            _busy = false;
+            _sent = false;
+            _error = null;
+            _result = null;
+            _availabilityChecked = false;
+            _available = false;
+            try
+            {
+                _available = await DataCollection.IsAvailableAsync();
+            }
+            catch
+            {
+                _available = false;
+            }
+            _availabilityChecked = true;
+        }
+        else if (!IsVisible && _wasVisible)
+        {
+            _wasVisible = false;
+        }
+    }
+
+    private async Task Submit()
+    {
+        if (!CanSubmit)
+            return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var report = new FeedbackReport(
+                _kind,
+                _title,
+                _body,
+                string.IsNullOrWhiteSpace(_contact) ? null : _contact.Trim());
+            var result = await DataCollection.SubmitFeedbackAsync(report);
+            if (!result.Success)
+            {
+                _error = result.Error ?? "Could not send right now. Try again later.";
+                return;
+            }
+            _result = result;
+            _sent = true;
+        }
+        catch (Exception)
+        {
+            _error = "Could not send right now. Try again later.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task Cancel()
+    {
+        _busy = false;
+        _error = null;
+        await IsVisibleChanged.InvokeAsync(false);
+    }
+}
