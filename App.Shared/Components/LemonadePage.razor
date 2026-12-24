@@ -67,7 +67,7 @@
             <label style="margin-top: 0.5rem;">API key (optional)</label>
             <input type="password" @bind="lemonadeApiKey" @bind:event="oninput" @bind:after="MarkLemonadeApiKeyEdited" placeholder="Only if LEMONADE_API_KEY is set" class="form-control" autocomplete="off" />
             <div style="font-size:0.75em; color:var(--cf-text-muted); margin:2px 0 4px;">
-                Only if your server asks for one.
+                Only if your server asks for one. Remote servers require HTTPS.
             </div>
 
             <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem;">
@@ -613,9 +613,17 @@
         return false;
     }
 
+    /// <summary>Blank is allowed (clears the URL); a key requires HTTPS for non-loopback hosts.</summary>
+    static bool TryValidateLemonadeCredentials(string? input, string? apiKey, out string validationError)
+    {
+        if (!TryValidateLemonadeBaseUrlInput(input, out validationError))
+            return false;
+        return LemonadeModelCatalogResolver.TryValidateApiKeyTransport(input, apiKey, out validationError);
+    }
+
     async Task TestLemonadeConnection()
     {
-        if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+        if (!TryValidateLemonadeCredentials(lemonadeBaseUrl, lemonadeApiKey, out var validationError))
         {
             lemonadeHealthSummary = null;
             await ShowPageFeedbackAsync(validationError, isError: true);
@@ -685,7 +693,7 @@
                 await ShowPageFeedbackAsync("Enter a Lemonade Base URL first.", isError: true);
                 return;
             }
-            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            if (!TryValidateLemonadeCredentials(lemonadeBaseUrl, lemonadeApiKey, out var validationError))
             {
                 await ShowPageFeedbackAsync(validationError, isError: true);
                 return;
@@ -727,7 +735,7 @@
     {
         try
         {
-            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            if (!TryValidateLemonadeCredentials(lemonadeBaseUrl, lemonadeApiKey, out var validationError))
             {
                 await ShowPageFeedbackAsync(validationError, isError: true);
                 return;
@@ -766,7 +774,7 @@
         if (lemonadeEditDraft == null) return;
         try
         {
-            if (!TryValidateLemonadeBaseUrlInput(lemonadeBaseUrl, out var validationError))
+            if (!TryValidateLemonadeCredentials(lemonadeBaseUrl, lemonadeApiKey, out var validationError))
             {
                 await ShowSaveFeedbackAsync(validationError, isError: true);
                 return;

@@ -123,8 +123,55 @@ public static class LemonadeModelCatalogResolver
     public static string OpenAiV1Base(string baseUrl) =>
         NormalizeBaseUrl(baseUrl).TrimEnd('/') + "/v1/";
 
+    private const string ApiKeyTransportError =
+        "Lemonade API keys are only sent over HTTPS to non-local servers. Use an https:// Base URL, connect to localhost, or clear the API key.";
+
+    /// <summary>
+    /// True when an API key may be sent to <paramref name="url"/>: HTTPS, or HTTP on loopback.
+    /// </summary>
+    public static bool IsSecureApiKeyTransport(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return false;
+
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
+            && !string.IsNullOrWhiteSpace(uri.Host)
+            && (uri.Scheme == Uri.UriSchemeHttps
+                || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback));
+    }
+
+    /// <summary>
+    /// A blank key or blank URL is allowed (nothing will be sent). A configured key requires
+    /// HTTPS unless the URL is a loopback address.
+    /// </summary>
+    public static bool TryValidateApiKeyTransport(string? baseUrl, string? apiKey, out string error)
+    {
+        error = "";
+        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(baseUrl))
+            return true;
+
+        if (IsSecureApiKeyTransport(NormalizeBaseUrl(baseUrl)))
+            return true;
+
+        error = ApiKeyTransportError;
+        return false;
+    }
+
+    public static void EnsureApiKeyTransportAllowed(string url, string? apiKey)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey))
+            return;
+
+        var error = ApiKeyTransportError;
+        if (string.IsNullOrWhiteSpace(url) || !TryValidateApiKeyTransport(url, apiKey, out error))
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(error) ? ApiKeyTransportError : error);
+    }
+
     public static HttpRequestMessage CreateRequest(HttpMethod method, string url, string? apiKey)
     {
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            EnsureApiKeyTransportAllowed(url, apiKey);
+
         var req = new HttpRequestMessage(method, url);
         if (!string.IsNullOrWhiteSpace(apiKey))
             req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey.Trim());

@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Chat;
+using App.Core.Lemonade;
 using App.Core.Storage;
 
 namespace App.Shared.Services.Help;
@@ -337,8 +338,12 @@ public sealed class HelpEmbeddingClient
             if (!_keys.IsLemonadeConfigured)
                 throw new InvalidOperationException(
                     "Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
-            var key = string.IsNullOrWhiteSpace(_keys.LemonadeApiKey) ? "lemonade" : _keys.LemonadeApiKey;
-            return (_keys.LemonadeBaseUrl.TrimEnd('/') + "/v1/", key, modelId.Split('/', 2)[1]);
+            var baseUrl = _keys.LemonadeBaseUrl.TrimEnd('/') + "/v1/";
+            var configuredKey = _keys.LemonadeApiKey;
+            if (!string.IsNullOrWhiteSpace(configuredKey))
+                LemonadeModelCatalogResolver.EnsureApiKeyTransportAllowed(baseUrl, configuredKey);
+            var key = string.IsNullOrWhiteSpace(configuredKey) ? "lemonade" : configuredKey;
+            return (baseUrl, key, modelId.Split('/', 2)[1]);
         }
 
         throw new InvalidOperationException(

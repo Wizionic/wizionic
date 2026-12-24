@@ -516,7 +516,12 @@ public sealed class SettingsSyncStore : ISettingsSyncStore
 
         // Secrets are additive: a peer with no key never clears the local key.
         if (!string.IsNullOrWhiteSpace(dto.ApiKey))
-            await _keys.SetLemonadeApiKeyAsync(dto.ApiKey, ct);
+        {
+            if (LemonadeModelCatalogResolver.TryValidateApiKeyTransport(effectiveUrl, dto.ApiKey, out _))
+                await _keys.SetLemonadeApiKeyAsync(dto.ApiKey, ct);
+            else
+                SyncDebugLog.Info("[Lemonade] settings sync ignored the peer API key for a non-HTTPS remote Base URL.");
+        }
         else
             SyncDebugLog.Info("[Lemonade] settings sync kept the local API key (peer sent none).");
 
