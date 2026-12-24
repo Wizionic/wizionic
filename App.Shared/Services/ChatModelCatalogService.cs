@@ -1,6 +1,7 @@
 using App.Contracts;
 using App.Core.Chat;
 using App.Core.Cloud;
+using App.Core.Lemonade;
 using App.Core.Storage;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -49,9 +50,12 @@ public sealed class ChatModelCatalogService : IChatModelCatalog
                     "Lemonade is not configured. Open the Lemonade page and enter a Base URL.");
             var lemonadeModel = modelId.Split('/', 2)[1];
             var baseUrl = _keyStore.LemonadeBaseUrl.TrimEnd('/') + "/v1/";
-            var lemonadeKey = string.IsNullOrWhiteSpace(_keyStore.LemonadeApiKey)
+            var configuredKey = _keyStore.LemonadeApiKey;
+            if (!string.IsNullOrWhiteSpace(configuredKey))
+                LemonadeModelCatalogResolver.EnsureApiKeyTransportAllowed(baseUrl, configuredKey);
+            var lemonadeKey = string.IsNullOrWhiteSpace(configuredKey)
                 ? "lemonade"
-                : _keyStore.LemonadeApiKey!;
+                : configuredKey!;
             var lemonadeCredential = new ApiKeyCredential(lemonadeKey);
             var lemonadeOptions = new OpenAIClientOptions { Endpoint = new Uri(baseUrl) };
             var lemonadeRoot = new OpenAIClient(lemonadeCredential, lemonadeOptions);
