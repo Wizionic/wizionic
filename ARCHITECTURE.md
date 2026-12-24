@@ -409,6 +409,17 @@ Known module names for the AI router: `Native`, `Cloud`, `Lemonade`, `Lemonade3D
 
 **Key files:** `Apis/AiProxyEndpoints.cs`, `Services/AiProviderProxyService.cs`, `Services/AiProviderProxyOptions.cs`, `App.Shared/Services/ServerProxyChatClient.cs`, `ChatModelCatalogService.cs`.
 
+## Opt-in data collection (feedback + tool-calling traces)
+
+The separate collection service (`data.wizionic.com`, FastAPI + PostgreSQL/pgvector) lives in its own repository; the Wizionic host database never stores feedback or chat content. Clients reach it through authenticated host proxy endpoints so the ingest token stays server-side and WASM needs no CORS.
+
+- **Host proxy** (`Apis/DataCollectionEndpoints.cs`, registered in `Program.cs`): `/api/data-collection/status` (GET `{available}`), `/api/data-collection/reports` (POST → `v1/reports`), `/api/data-collection/training/examples` (POST → `v1/training/examples`), `/api/data-collection/submissions/{id:guid}` (DELETE with `X-Receipt-Token`). All use `RequireAuthorization()`. Options come from `DataCollection` config (`DataCollection__BaseUrl`, default `https://data.wizionic.com`; `DataCollection__IngestToken`), mapped to `App.Core.Configuration.DataCollectionOptions`. The proxy caps client bodies at 1 MB (matching the collection server) and upstream responses at 256 KB, adds `Authorization: Bearer <IngestToken>`, maps upstream 401/403 to 503 misconfiguration, preserves 404/413/422/429, and returns 502 for connectivity/other failures. With no ingest token, `/status` reports `available:false` and submissions return 503 (Home Servers without the env var stay disabled).
+- **Client service** (`App.Core/DataCollection/IDataCollectionService.cs`; `App.Shared/Services/DataCollectionService.cs`; `NullDataCollectionService` for host/SSR): WASM and MAUI register the real singleton, the host registers the no-op for `ChatCompletionService`. Consent settings and local receipts live per user in `ISyncPreferencesStore` (`app-data-collection-settings-v1`, `app-data-collection-receipts-v1`) — device-local, not synced. Active training consent requires enabled + timestamp + the current `DataCollectionDefaults.ConsentPolicyVersion`.
+- **Payloads** (`App.Core/DataCollection/DataCollectionPayloads.cs`, `DataCollectionModels.cs`): snake_case builders/parsers with validation and fixed truncation caps. Reports send kind, title, body, optional contact email/locale, app version, platform, consent policy/timestamp, and raw install id (server hashes it). Training traces send `schema_version: "v1"`, model, provider (derived from model id when omitted: `lemonade`, `ollama`, or cloud provider id), app version, messages (user request + final reply), tools (name, description, schema), tool calls (name, arguments JSON, result, status), outcome, tags (`source`, `platform:<label>`), consent fields, and install id. Receipts keep id, token, kind, title, timestamp newest-first (cap 20). No system prompt, earlier turns, attachments, or images are sent.
+- **UI**: Settings category **Privacy** (`SettingsPage.razor`) has Report a bug / Request a feature (disabled unless the host reports available), the **Share tool-calling traces** toggle (off by default; enabling records consent time, disabling clears it), and **Your reports** with confirmed Delete using the stored receipt. `FeedbackDialog.razor` requires explicit consent and handles unavailable/validation/duplicate/error states. Help lives in `privacy-data.md` (`{#feedback}`, `{#training-traces}`) and `settings.md` (`{#privacy}`).
+- **Training capture** (`ChatCompletionService.cs`): checks `IsTrainingConsentActiveAsync()` at turn start; records tool calls only when active, in both the main `FunctionInvoker` and the Ollama raw-JSON fallback (`InvokeToolAsync`), skipping the `load_tools` meta-tool. On a non-drafting, non-cancelled turn with at least one tool call and non-empty user/assistant text it calls `SubmitTrainingAsync` fire-and-forget (never delays or fails chat; service catches all exceptions). Source tag comes from `SkillExecutionContext.Current?.Source` or `chat`.
+- **Consent/deletion**: turning trace sharing off stops future submissions; already-sent traces remain (client has no per-trace receipt; admins can delete in the collection admin UI). Report Delete removes the report via its receipt; the collection server cascades to training rows linked by `source_submission_id` (the client does not set that link today).
+
 ## Vision Proxy (image routing for non-vision models)
 
 Many useful local or cloud models are **text-only** but users still want to attach images or PDFs. Vision proxy is a **routing layer** that sends attachments to a designated vision-capable model first, then injects the description as text into the conversation for the model the user actually selected.
@@ -971,13 +982,15 @@ Shared UI (`App.Shared`), Core contracts, SQLite stores, SIPSorcery sync, Home A
 
 ### Target frameworks (host OS)
 
-Defined in `App.Maui.csproj`:
+Defined in `App.Maui.csproj` as one default desktop `TargetFramework` per host OS so plain `dotnet run` works without `--framework`:
 
-| Host OS | Typical TFMs |
-|---------|----------------|
-| **Linux** | `net10.0` (always); `net10.0-android` if Android SDK present |
-| **Windows** | `net10.0-windows10.0.19041.0` (+ mobile TFMs when configured) |
-| **macOS** | `net10.0-ios`, `net10.0-maccatalyst` (when not on Linux) |
+| Host OS | Default TFM (plain `dotnet run`) | Other targets |
+|---------|----------------------------------|---------------|
+| **Linux** | `net10.0` (GirCore desktop) | choose with `-f` when the workload is installed (for example `-f net10.0-android`) |
+| **Windows** | `net10.0-windows10.0.19041.0` | choose with `-f` (`net10.0-android`, `net10.0-ios`, …) |
+| **macOS** | `net10.0-maccatalyst` | choose with `-f` (`net10.0-ios`, …) |
+
+The pack scripts still pin the desktop TFM through `-p:WizionicPackTarget=windows|linux`.
 
 Linux-only sources: `Platforms/Linux/**`, `Services/Linux/**`. Windows/mobile platforms and `MainPage`/`App` XAML are **removed from compile** when `TargetFramework == net10.0`.
 
@@ -1049,10 +1062,13 @@ GApplication id: **`com.wizionic.app`** (D-Bus / GTK require reverse-DNS). Velop
 ### Build & run
 
 ```bash
-# From repo root (Linux host)
-dotnet build App.Maui/App.Maui.csproj -f net10.0
-dotnet run --project App.Maui/App.Maui.csproj -f net10.0
-# Or run the apphost:
+# From the repo root (Linux or Windows; defaults to the host OS desktop TFM)
+dotnet run --project App.Maui
+
+# Or from inside App.Maui/
+dotnet run
+
+# Or run the Linux apphost after building:
 ./App.Maui/bin/Debug/net10.0/Wizionic
 ```
 
@@ -1067,7 +1083,7 @@ dotnet run --project App.Maui/App.Maui.csproj -f net10.0
 | `Services/Linux/LinuxSideBrowserService.cs` | Side-panel WebView |
 | `Services/Linux/LinuxBrowserOverlayService.cs` | Bounds / visibility from Blazor JS |
 | `Services/Linux/LinuxDesktopIcon.cs` | Icon theme + .desktop + window icon |
-| `App.Maui.csproj` | Multi-target, GirCore packages, Linux compile filters |
+| `App.Maui.csproj` | Default desktop TFM per OS, GirCore packages, Linux compile filters |
 
 ---
 
@@ -1454,6 +1470,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  |------|-------------|
  | `Apis/WasmApiEndpoints.cs` | `/api/auth/*`, `/api/user/encryption-key`, `/api/keys`, `/api/tools/*` (incl. mcp-registry) |
  | `Apis/AiProxyEndpoints.cs` | `/api/proxy/providers`, `/api/proxy/chat` for CORS-restricted models |
+ | `Apis/DataCollectionEndpoints.cs` | Authenticated `/api/data-collection/*` proxy to the separate feedback/trace collection service (host-held ingest token) |
  | `Apis/OAuthEndpoints.cs` | Host OAuth broker start/callback/session handoff |
  | `Apis/ConnectorCatalogEndpoints.cs` | Public connector marketplace catalog from SQLite |
  | `Apis/ConnectorProxyEndpoints.cs` | Authenticated OpenAPI tool proxy using user tokens |
@@ -1596,6 +1613,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  10. For **vision proxy / model routing** → `SettingsPage.razor`, `ModelProfile.cs`, `ChatCompletionService`, `ChatPage.razor`.
  11. For **sync (content + settings)** → `ISyncService`, `WebRtcSyncCoordinator`, `SettingsSyncStore`, `SyncPresencePage.razor`, platform sync services.
  12. For **new API endpoints** → `WasmApiEndpoints.cs`, `AiProxyEndpoints.cs`, OAuth/connector APIs; register in host `Program.cs`.
+ 12b. For **opt-in feedback / tool-calling traces** → `App.Core/DataCollection/*`, `DataCollectionService.cs`, `FeedbackDialog.razor`, Settings → Privacy in `SettingsPage.razor`, host proxy `Apis/DataCollectionEndpoints.cs` + `DataCollectionOptions` (`DataCollection__IngestToken`), capture in `ChatCompletionService.cs`, Help `privacy-data.md` (`{#feedback}`).
  13. For **tools / MCP / OAuth connectors** → `ToolsPage.razor`, `McpToolSource`, `OpenApiConnectorToolSource`, `CompositeToolProvider`, OAuth broker endpoints, SQLite `Connectors` / `OAuthProviders`.
  13b. For **Agent Skills (SKILL.md)** → `App.Core/Skills/*`, `SkillRunner`, `SkillsPanel.razor`, `ISkillStore`, settings sync category `skills`.
  13c. For **Agents (orchestrator / worker)** → `AgentFleetService`, `A2AMessages`, `FleetPanel.razor`, `SyncHub.UpdateAgentCard`, `DevicePresenceService`, Help `docs/user/skills-workflows.md` (`{#agents}`). Not WebRTC note sync.

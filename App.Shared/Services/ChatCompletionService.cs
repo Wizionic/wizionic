@@ -18,6 +18,7 @@ using StoreChatMessage = App.Core.Storage.ChatMessage;
 using App.Core.Browser;
 using App.Core.Chat;
 using App.Core.Cloud;
+using App.Core.DataCollection;
 using App.Core.Lemonade;
 using App.Core.Skills;
 using App.Core.SmartHome;
@@ -49,6 +50,7 @@ public sealed class ChatCompletionService : IChatCompletionService
     private readonly IConversationMediaBuffer _mediaBuffer;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IDataCollectionService _dataCollection;
     private IReadOnlyList<AITool> _currentTools = [];
     private RequestRoute? _currentRoute;
     private static readonly HttpClient OllamaHttp = new() { Timeout = TimeSpan.FromMinutes(10) };
@@ -78,7 +80,8 @@ public sealed class ChatCompletionService : IChatCompletionService
         ISkillEditPolicyStore policies,
         IConversationMediaBuffer mediaBuffer,
         IServiceProvider services,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        IDataCollectionService dataCollection)
     {
         _catalog = catalog;
         _keyStore = keyStore;
@@ -95,6 +98,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         _mediaBuffer = mediaBuffer ?? throw new ArgumentNullException(nameof(mediaBuffer));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _dataCollection = dataCollection ?? throw new ArgumentNullException(nameof(dataCollection));
     }
 
     /// <summary>Configured and not disabled by the user (the provider already applies the gate).</summary>
@@ -114,6 +118,16 @@ public sealed class ChatCompletionService : IChatCompletionService
             return new ChatCompletionResult("", "", "No model selected.");
 
         var wallStart = DateTime.UtcNow;
+        bool collectTrainingTrace = false;
+        try
+        {
+            collectTrainingTrace = await _dataCollection.IsTrainingConsentActiveAsync(ct);
+        }
+        catch
+        {
+            // Opt-in collection must never break chat if local settings are unavailable.
+        }
+        var trainingToolCalls = collectTrainingTrace ? new List<DataCollectionToolCall>() : null;
         var context = messages.LastOrDefault();
         bool drafting = ProjectTurnContext.IsDraft(context);
         if (ProjectTurnContext.IsContext(context)) messages = messages.SkipLast(1).ToList();
@@ -608,8 +622,22 @@ public sealed class ChatCompletionService : IChatCompletionService
                                     return manifest;
                                 }
                                 if (homeTools?.Contains(name) == true && !ProjectHomeIntent.Allows(homeIntent, name))
-                                    return "This Home Assistant action was not requested.";
+                                {
+                                    const string denied = "This Home Assistant action was not requested.";
+                                    trainingToolCalls?.Add(new DataCollectionToolCall(
+                                        name, SerializeTrainingArguments(invocation.Arguments), denied, "failed"));
+                                    return denied;
+                                }
                                 var result = await TraceAndInvokeAsync(invocation, token);
+                                if (trainingToolCalls is not null && invocation.Function is not null)
+                                {
+                                    var resultText = ToolResultText(result);
+                                    trainingToolCalls.Add(new DataCollectionToolCall(
+                                        name,
+                                        SerializeTrainingArguments(invocation.Arguments),
+                                        resultText,
+                                        ToolResultLooksFailed(resultText) ? "failed" : "succeeded"));
+                                }
                                 if (drafting)
                                 {
                                     var text = ToolResultText(result);
@@ -713,7 +741,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                             ? BuildFallbackHistory(chatHistory, response.Messages)
                             : chatHistory;
                         var (fallbackText, fallbackSource) = await TryOllamaRawCompletionAsync(
-                            modelId, historyForFallback, supportsTools, contextSize, ct);
+                            modelId, historyForFallback, supportsTools, contextSize, ct, trainingToolCalls);
                         if (!string.IsNullOrWhiteSpace(fallbackText))
                         {
                             responseText = fallbackText;
@@ -800,7 +828,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                         if (modelId.StartsWith("ollama/", StringComparison.OrdinalIgnoreCase))
                         {
                             var (retryText, retrySource) = await TryOllamaRawCompletionAsync(
-                                modelId, retryHistory, supportsTools: true, contextSize, ct);
+                                modelId, retryHistory, supportsTools: true, contextSize, ct, trainingToolCalls);
                             if (!string.IsNullOrWhiteSpace(retryText))
                             {
                                 responseText = retryText;
@@ -978,6 +1006,9 @@ public sealed class ChatCompletionService : IChatCompletionService
                     // Chat /skill path: persist run history on Skills page (same store as manual/workflow).
                     await TryLogChatSkillRunAsync(
                         modelId, text, toolTrace, cancelled, wallStart, ct);
+
+                    if (!drafting && !cancelled)
+                        TrySubmitTrainingTrace(modelId, lastUserMessage, text, turnTools, trainingToolCalls);
 
                     return new ChatCompletionResult(
                         text, toolTrace, null, resultAttachments, stats,
@@ -2023,6 +2054,75 @@ public sealed class ChatCompletionService : IChatCompletionService
                 EndedAtUtc = DateTimeOffset.UtcNow
             });
             throw;
+        }
+    }
+
+    private static string SerializeTrainingArguments(AIFunctionArguments? args)
+    {
+        if (args is null || args.Count == 0)
+            return "{}";
+        try
+        {
+            return JsonSerializer.Serialize(args);
+        }
+        catch
+        {
+            return "{}";
+        }
+    }
+
+    /// <summary>
+    /// Opt-in only: queue a tool-using chat turn for submission. Fire-and-forget so chat
+    /// latency and availability never depend on the collection service.
+    /// </summary>
+    private void TrySubmitTrainingTrace(
+        string modelId,
+        string userMessage,
+        string assistantText,
+        IReadOnlyList<AITool> tools,
+        List<DataCollectionToolCall>? toolCalls)
+    {
+        if (toolCalls is not { Count: > 0 }
+            || string.IsNullOrWhiteSpace(userMessage)
+            || string.IsNullOrWhiteSpace(assistantText))
+        {
+            return;
+        }
+
+        try
+        {
+            var definitions = tools
+                .OfType<AIFunction>()
+                .Where(f => !string.IsNullOrWhiteSpace(f.Name)
+                            && !f.Name.Equals(ToolEscalationModule.ToolName, StringComparison.OrdinalIgnoreCase))
+                .Select(f => new DataCollectionToolDefinition(
+                    f.Name,
+                    f.Description ?? "",
+                    f.JsonSchema.ValueKind == JsonValueKind.Undefined ? null : f.JsonSchema.GetRawText()))
+                .ToList();
+            var source = App.Shared.Services.Skills.SkillExecutionContext.Current?.Source
+                         ?? SkillRunSource.Chat;
+            var trace = new DataCollectionTrainingTrace(
+                ModelId: modelId,
+                Provider: null,
+                AppVersion: null,
+                Platform: null,
+                Messages:
+                [
+                    new DataCollectionTrainingMessage("user", userMessage),
+                    new DataCollectionTrainingMessage("assistant", assistantText)
+                ],
+                Tools: definitions,
+                ToolCalls: toolCalls.ToList(),
+                Outcome: toolCalls.All(c => string.Equals(c.Status, "failed", StringComparison.OrdinalIgnoreCase))
+                    ? TrainingOutcomes.Error
+                    : TrainingOutcomes.Success,
+                Source: source);
+            _ = _dataCollection.SubmitTrainingAsync(trace, CancellationToken.None);
+        }
+        catch
+        {
+            // Collection is strictly best-effort.
         }
     }
 
@@ -3465,7 +3565,8 @@ public sealed class ChatCompletionService : IChatCompletionService
         IList<AiChatMessage> messages,
         bool supportsTools,
         int contextSize,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<DataCollectionToolCall>? trainingToolCalls = null)
     {
         try
         {
@@ -3522,7 +3623,7 @@ public sealed class ChatCompletionService : IChatCompletionService
 
                 foreach (var tc in toolCalls)
                 {
-                    var result = await InvokeToolAsync(tc.Name, tc.ArgumentsJson, ct);
+                    var result = await InvokeToolAsync(tc.Name, tc.ArgumentsJson, ct, trainingToolCalls);
                     ollamaMessages.Add(new Dictionary<string, object?>
                     {
                         ["role"] = "tool",
@@ -3563,11 +3664,19 @@ public sealed class ChatCompletionService : IChatCompletionService
         return tools;
     }
 
-    private async Task<string> InvokeToolAsync(string name, string argumentsJson, CancellationToken ct)
+    private async Task<string> InvokeToolAsync(
+        string name,
+        string argumentsJson,
+        CancellationToken ct,
+        List<DataCollectionToolCall>? trainingCalls = null)
     {
         var fn = _currentTools.OfType<AIFunction>().FirstOrDefault(f => f.Name == name);
         if (fn == null)
-            return $"Tool '{name}' is not available.";
+        {
+            var unavailable = $"Tool '{name}' is not available.";
+            trainingCalls?.Add(new DataCollectionToolCall(name, argumentsJson, unavailable, "failed"));
+            return unavailable;
+        }
 
         try
         {
@@ -3585,10 +3694,15 @@ public sealed class ChatCompletionService : IChatCompletionService
                     Arguments = new AIFunctionArguments(args)
                 },
                 ct);
-            return ToolResultText(result);
+            var text = ToolResultText(result);
+            trainingCalls?.Add(new DataCollectionToolCall(
+                name, argumentsJson, text, ToolResultLooksFailed(text) ? "failed" : "succeeded"));
+            return text;
         }
         catch (Exception ex)
         {
+            trainingCalls?.Add(new DataCollectionToolCall(
+                name, argumentsJson, $"Tool '{name}' failed: {ex.Message}", "failed"));
             return $"Tool '{name}' failed: {ex.Message}";
         }
     }

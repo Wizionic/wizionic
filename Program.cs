@@ -321,6 +321,15 @@ builder.Services.AddSingleton<KeyProtectionService>();
 builder.Services.AddSingleton<App.Core.Update.IUpdateService>(_ => App.Shared.Services.NullUpdateService.Instance);
 builder.Services.AddScoped<App.Core.Support.IExternalUriOpener, App.Shared.Services.JsExternalUriOpener>();
 builder.Services.AddScoped<App.Core.Support.IContentReportService, App.Shared.Services.ContentReportService>();
+// Host-only proxy endpoints carry the ingest token; SSR/client components get a no-op.
+builder.Services.Configure<App.Core.Configuration.DataCollectionOptions>(
+    builder.Configuration.GetSection(App.Core.Configuration.DataCollectionOptions.SectionName));
+builder.Services.AddHttpClient("data-collection", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddSingleton<App.Core.DataCollection.IDataCollectionService>(
+    _ => App.Shared.Services.NullDataCollectionService.Instance);
 builder.Services.AddSingleton<App.Core.Homeserver.IHomeserverInstallService>(
     _ => App.Shared.Services.NullHomeserverInstallService.Instance);
 builder.Services.AddSingleton<App.Core.Configuration.IAppServerEndpoint>(
@@ -808,6 +817,7 @@ app.MapModelCatalogApis();
 app.MapOAuthApis();
 app.MapConnectorProxyApis();
 app.MapConnectorCatalogApis();
+app.MapDataCollectionApis();
 
 // Live device presence + future WebRTC signaling hub for authenticated WASM clients.
 // The hub itself is marked [Authorize] and relies on the AppAuth cookie

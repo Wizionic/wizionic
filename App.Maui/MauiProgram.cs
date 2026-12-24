@@ -445,6 +445,7 @@ public static class MauiProgram
 		services.AddSingleton<IUriLauncher, MauiUriLauncher>();
 		services.AddSingleton<App.Core.Support.IExternalUriOpener, MauiExternalUriOpener>();
 		services.AddSingleton<App.Core.Support.IContentReportService, ContentReportService>();
+		services.AddSingleton<App.Core.DataCollection.IDataCollectionService, DataCollectionService>();
 		services.AddSingleton<App.Shared.Services.Connectors.ConnectorHttpExecutor>();
 		services.AddSingleton<App.Shared.Services.Connectors.OpenApiConnectorToolSource>();
 		services.AddSingleton<App.Core.Connectors.IOpenApiConnectorRefresher>(sp =>
