@@ -66,7 +66,7 @@
                             <input type="checkbox"
                                    checked="@selected.Contains(id)"
                                    @onchange="e => ToggleSection(id, e)" />
-                            <span>@title <span class="backup-hint">— @section.Items items</span></span>
+                            <span>@title <span class="backup-hint">— @(section.Items) items</span></span>
                         </label>
                         @if (parsedSection is not null &&
                              parsedSection != BackupSection.Browser &&
@@ -157,7 +157,7 @@
                     <strong>@(result.Success ? "Restore complete." : "Restore finished with warnings.")</strong>
                     @foreach (var section in result.Sections)
                     {
-                        <div class="backup-hint">@section.Section: @section.Imported imported, @section.Skipped skipped, @section.Failed failed</div>
+                        <div class="backup-hint">@(section.Section): @(section.Imported) imported, @(section.Skipped) skipped, @(section.Failed) failed</div>
                     }
                     @foreach (var restoreError in result.Errors)
                     {
