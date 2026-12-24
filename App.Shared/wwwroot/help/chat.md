@@ -23,6 +23,8 @@ Click the checklist icon in the **AI Chats** header to enter selection mode. Cli
 
 Replies are rendered as Markdown, including tables. Table cells wrap to the message width, and a reply with a table widens the message column (up to 1320 px) so wide tables stay readable. The composer keeps its normal width.
 
+When a reply used memories, a small brain chip with the count appears under it. Hover the chip for **Used N memories**; click it to expand the **Pinned** and **Recalled** chips. Memory text is resolved from your current stored entries: a deleted memory shows as **Deleted memory**, and an entry changed since the reply is marked **Edited since**.
+
 Markdown styling follows the app theme: headings, bold text, inline code, links, and list markers use accent colors, while body text stays neutral for readability. Assistant message backgrounds always follow the app theme; the Markdown palette changes text and code colors only. Fenced code blocks that declare a language are syntax-highlighted automatically and include a **Copy** button. Pick a different Markdown palette under [Settings → Appearance](/help/settings-appearance) — three light and three dark palettes are available, and each mode remembers its own choice.
 
 ## Model menu

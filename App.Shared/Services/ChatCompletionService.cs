@@ -1,5 +1,7 @@
 using App.Contracts;
+using App.Core.Memory;
 using App.Core.Storage;
+using App.Shared.Services.Memory;
 using Microsoft.Extensions.AI;
 using System.Globalization;
 using System.Net.Http.Json;
@@ -50,6 +52,9 @@ public sealed class ChatCompletionService : IChatCompletionService
     private readonly IConversationMediaBuffer _mediaBuffer;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IMemoryService _memoryService;
+    private readonly MemoryExtractionService _memoryExtraction;
+    private readonly IMemoryConsolidationService _memoryConsolidation;
     private readonly IDataCollectionService _dataCollection;
     private IReadOnlyList<AITool> _currentTools = [];
     private RequestRoute? _currentRoute;
@@ -81,6 +86,9 @@ public sealed class ChatCompletionService : IChatCompletionService
         IConversationMediaBuffer mediaBuffer,
         IServiceProvider services,
         IServiceScopeFactory scopeFactory,
+        IMemoryService memoryService,
+        MemoryExtractionService memoryExtraction,
+        IMemoryConsolidationService memoryConsolidation,
         IDataCollectionService dataCollection)
     {
         _catalog = catalog;
@@ -98,6 +106,9 @@ public sealed class ChatCompletionService : IChatCompletionService
         _mediaBuffer = mediaBuffer ?? throw new ArgumentNullException(nameof(mediaBuffer));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _memoryService = memoryService ?? throw new ArgumentNullException(nameof(memoryService));
+        _memoryExtraction = memoryExtraction ?? throw new ArgumentNullException(nameof(memoryExtraction));
+        _memoryConsolidation = memoryConsolidation ?? throw new ArgumentNullException(nameof(memoryConsolidation));
         _dataCollection = dataCollection ?? throw new ArgumentNullException(nameof(dataCollection));
     }
 
@@ -172,7 +183,13 @@ public sealed class ChatCompletionService : IChatCompletionService
             var chatHistory = BuildChatHistory(effectiveMessages, currentUser, includeImagesInHistory, maxInlineChars);
             var lastUserMessage = ExtractLastUserMessage(messages);
             _toolConvo.LastUserMessage = lastUserMessage;
-            PrependSystemPrompt(chatHistory);
+            MemoryPromptResult memoryPrompt = MemoryPromptResult.Empty;
+            if (!drafting)
+            {
+                try { memoryPrompt = await _memoryService.BuildPromptBlockAsync(lastUserMessage, conversationId, ct); }
+                catch { memoryPrompt = MemoryPromptResult.Empty; }
+            }
+            PrependSystemPrompt(chatHistory, memoryPrompt.Block);
             if (context != null) AppendSystemInstruction(chatHistory, context.Content);
             AppendSystemInstruction(chatHistory, BuildToolAvailabilityPrompt());
             AppendSystemInstruction(chatHistory, BuildImageProviderPreferencePrompt());
@@ -198,6 +215,8 @@ public sealed class ChatCompletionService : IChatCompletionService
             chatHistory = ShrinkOversizedLastUserTurn(chatHistory, contextLimit, reserveOutput);
 
             _trace.Clear();
+            if (memoryPrompt.HasAny)
+                _trace.Record($"🧠 Memory: {memoryPrompt.CoreCount} pinned, {memoryPrompt.RetrievedCount} recalled for this message.");
             _trace.Record(
                 $"🤖 Model: {(string.IsNullOrWhiteSpace(modelInfo?.Label) ? modelId : modelInfo.Label)} " +
                 $"({modelId}) · {modelInfo?.ProviderName ?? "unknown provider"}");
@@ -688,7 +707,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                         {
                             _trace.Record("PDF draft: gathering information with tools");
                             var gather = new List<AiChatMessage>();
-                            PrependSystemPrompt(gather);
+                            PrependSystemPrompt(gather, memoryPrompt.Block);
                             AppendSystemInstruction(gather, "Gather the information or perform the actions explicitly requested by the user. Use the available tools when needed. Do not write the document in this step.");
                             if (homeToolsEnabled && homeIntent != ProjectHomeIntent.Access.None)
                                 AppendSystemInstruction(gather, "For Home Assistant, use the named devices and actions in the request. For status, list entities and read their current state. Do not infer a different device or action.");
@@ -722,7 +741,8 @@ public sealed class ChatCompletionService : IChatCompletionService
                             return new ChatCompletionResult("", trace, "The model did not produce a document.");
                         return new ChatCompletionResult(body.Trim(), trace, null,
                             Stats: new ChatCompletionStats(prepMs, draftTtft, (DateTime.UtcNow - wallStart).TotalMilliseconds, null, null, null, drafted),
-                            InspectorTurnId: ChatHttpInspector.CurrentTurnId);
+                            InspectorTurnId: ChatHttpInspector.CurrentTurnId,
+                            UsedMemories: memoryPrompt.Used);
                     }
 
                     var requestStart = DateTime.UtcNow;
@@ -1007,12 +1027,33 @@ public sealed class ChatCompletionService : IChatCompletionService
                     await TryLogChatSkillRunAsync(
                         modelId, text, toolTrace, cancelled, wallStart, ct);
 
+                    if (!cancelled && !string.IsNullOrWhiteSpace(lastUserMessage) && !string.IsNullOrWhiteSpace(text))
+                    {
+                        try
+                        {
+                            _ = _memoryConsolidation.MaybeAutoConsolidateAsync(modelId, CancellationToken.None);
+                        }
+                        catch { /* automatic consolidation must never affect chat */ }
+                    }
+
+                    if (!cancelled && !string.IsNullOrWhiteSpace(conversationId) &&
+                        !string.IsNullOrWhiteSpace(lastUserMessage) && !string.IsNullOrWhiteSpace(text))
+                    {
+                        try
+                        {
+                            _ = _memoryExtraction.ExtractAsync(
+                                modelId, lastUserMessage, text, conversationId, CancellationToken.None);
+                        }
+                        catch { /* automatic memory must never affect chat */ }
+                    }
+
                     if (!drafting && !cancelled)
                         TrySubmitTrainingTrace(modelId, lastUserMessage, text, turnTools, trainingToolCalls);
 
                     return new ChatCompletionResult(
                         text, toolTrace, null, resultAttachments, stats,
-                        InspectorTurnId: ChatHttpInspector.CurrentTurnId);
+                        InspectorTurnId: ChatHttpInspector.CurrentTurnId,
+                        UsedMemories: memoryPrompt.Used);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -1294,9 +1335,9 @@ public sealed class ChatCompletionService : IChatCompletionService
         }
     }
 
-    private void PrependSystemPrompt(List<AiChatMessage> chatHistory)
+    private void PrependSystemPrompt(List<AiChatMessage> chatHistory, string? memoryBlock = null)
     {
-        var systemText = ResolveSystemPrompt();
+        var systemText = ResolveSystemPrompt(memoryBlock);
         if (string.IsNullOrWhiteSpace(systemText))
             return;
 
@@ -2376,7 +2417,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         return false;
     }
 
-    private string ResolveSystemPrompt()
+    private string ResolveSystemPrompt(string? memoryBlock = null)
     {
         var now = DateTime.Now;
         var formatted = now.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.CurrentCulture) + " (local)";
@@ -2391,11 +2432,14 @@ public sealed class ChatCompletionService : IChatCompletionService
         if (!string.IsNullOrWhiteSpace(userContext))
             text = $"{text}\n\n{userContext}";
 
+        if (!string.IsNullOrWhiteSpace(memoryBlock))
+            text = $"{text}\n\n{memoryBlock.Trim()}";
+
         var custom = _keyStore.GetCustomInstructions();
         if (!string.IsNullOrWhiteSpace(custom))
             text = $"{text}\n\n**Custom instructions (lower authority than operating rules):**\n{custom.Trim()}";
 
-        if (!string.IsNullOrWhiteSpace(userContext) || !string.IsNullOrWhiteSpace(custom))
+        if (!string.IsNullOrWhiteSpace(userContext) || !string.IsNullOrWhiteSpace(custom) || !string.IsNullOrWhiteSpace(memoryBlock))
             text = $"{text}\n\n{KeyStoreDefaults.OperatingRulesRecencyLine}";
 
         return text.Trim();

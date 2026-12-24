@@ -11,6 +11,8 @@ Open **Projects** (the folder icon) and select **＋** beside Projects. Enter a 
 
 Each project can hold several chats. Under the project in the left list, the **＋** adds a new chat and the chat icon adds an existing chat from your general list. Chats appear as sub-items; selecting one opens it with the project's files and instructions. Each chat has a **⋮** menu on hover or touch: **Pin to top** keeps it above the other chats in the project, and **Rename** changes its title. An added chat keeps its history and sync identity; **Remove from project** returns it to the general list without deleting it. **Delete chat** deletes it on every synced device and removes it from the project.
 
+Open **Instructions** to save project guidance. **Use account memories in this project** is on by default; turn it off so chats in this project ignore global account memories and only use project-scoped memories. Project instructions and files still apply.
+
 ## Files and answers
 
 Open **Files → ＋** to add PDFs, Markdown, text, HTML, Word (`.docx`), images, video, audio, or 3D models (32 MB per file). Each row shows when the item was added to the project: files and saved outputs show when they were added, and linked notes or Creations media show when they were linked. Select a filename to preview it beside chat. PDF controls change pages and zoom; video and audio play inline; 3D models open in the orbit viewer; the download icon exports a copy. HTML and Word open as a readable, script-free page; Markdown renders formatted. Images can be attached to a chat for vision analysis. For a project file or linked media, the preview header also has a pencil to rename and a trash button to delete; renaming keeps the preview open.
