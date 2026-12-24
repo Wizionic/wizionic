@@ -23,7 +23,7 @@ We design around [Microsoft’s six Responsible AI principles](https://www.micro
 
 | Principle | How Wizionic applies it |
 |---|---|
-| **Privacy and security** | Chat, notes, gallery, and calendar bodies are AES-256-GCM on the device. The login host is auth, presence, and WebRTC signaling — not a chat archive. Cloud keys stay in the on-device key store. |
+| **Privacy and security** | Chat, notes, gallery, calendar, and memory records are AES-256-GCM on the device. The login host is auth, presence, and WebRTC signaling — not a chat or memory archive. Cloud keys stay in the on-device key store. |
 | **Transparency** | The selected model is visible. Privacy explains what leaves the device (proxied models, search tools you trigger, optional TURN). Open source so the data path can be inspected. |
 | **Reliability and safety** | Locked core system prompt (not user-replaceable): human safety for physical devices; no help creating child sexual abuse material; no help planning or covering up a murder or planning harm to a person; human control (do not resist shutdown or persist yourself); only listed tools. Optional custom instructions, About you, and Memories are additive and cannot override those rules. Password-protected notebooks, chats, and albums are blocked from tools until unlocked in the UI. |
 | **Accountability** | In-app content report; this security policy; operator email. Store listing discloses live generative AI. |
@@ -35,13 +35,13 @@ For this app that means: do not treat the model as the only control. Tool result
 
 ## Scope
 
-Wizionic is local-first. Chat, notes, gallery, and calendar **bodies** are stored on the device and encrypted at rest (AES-256-GCM). The hosted service at [wizionic.com](https://wizionic.com) (or your Home Server) handles authentication, presence, WebRTC signaling, optional tool/model proxies, and OAuth app credentials — not conversation and user content.
+Wizionic is local-first. Chat, notes, gallery, calendar, and memory **bodies** are stored on the device and encrypted at rest (AES-256-GCM). The hosted service at [wizionic.com](https://wizionic.com) (or your Home Server) handles authentication, presence, WebRTC signaling, optional tool/model proxies, and OAuth app credentials — not conversation, memory, and user content.
 
 Please include whether the issue is in the desktop app, the browser client, or the hosted service.
 
 ## Home Server vs Wizionic.com
 
-Wizionic can sign you in against **wizionic.com** or against a **Home Server** on a PC you control. Chat, notes, gallery, and calendar bodies are not stored on either one. What *does* live on the login host is the account record: email, password hash, optional 2FA settings, and the per-user encryption key that your devices use to decrypt synced data.
+Wizionic can sign you in against **wizionic.com** or against a **Home Server** on a PC you control. Chat, notes, gallery, calendar, and memory bodies are not stored on either one. What *does* live on the login host is the account record: email, password hash, optional 2FA settings, and the per-user encryption key that your devices use to decrypt synced data.
 
 **wizionic.com** is a public host on the Internet. Anyone can open the site. The login APIs, the encryption-key endpoint, and the SignalR hub for presence/signaling are reachable from anywhere. We harden that surface (sessions, rate limits, hashed codes, new-device checks), but it is still a server you do not run, on a network you do not control. If that host is compromised, an attacker could mint sessions or read encryption keys for accounts stored there. They would still need a signed-in device (or a new login) to pull your actual notes over sync — the public server does not hold the note bodies — but the *keys* would be in play.
 

@@ -62,6 +62,12 @@ builder.Services.AddSingleton<App.Core.Help.IHelpOverlay>(sp => sp.GetRequiredSe
 builder.Services.AddSingleton<App.Core.Help.IHelpIndex, App.Shared.Services.Help.MemoryHelpIndex>();
 builder.Services.AddScoped<App.Shared.Services.Help.HelpEmbeddingClient>();
 builder.Services.AddScoped<App.Core.Storage.ProjectStore>();
+builder.Services.AddSingleton<App.Core.Memory.IMemoryStore, App.Shared.Services.Memory.MemoryStore>();
+builder.Services.AddScoped<App.Shared.Services.Memory.MemoryService>();
+builder.Services.AddScoped<App.Core.Memory.IMemoryService>(sp => sp.GetRequiredService<App.Shared.Services.Memory.MemoryService>());
+builder.Services.AddScoped<App.Shared.Services.Memory.MemoryExtractionService>();
+builder.Services.AddScoped<App.Shared.Services.Memory.MemoryConsolidationService>();
+builder.Services.AddScoped<App.Core.Memory.IMemoryConsolidationService>(sp => sp.GetRequiredService<App.Shared.Services.Memory.MemoryConsolidationService>());
 builder.Services.AddScoped<App.Shared.Services.MediaRenameService>();
 builder.Services.AddScoped<App.Shared.Services.MediaDeleteService>();
 builder.Services.AddScoped<App.Shared.Services.ProjectRetrieval>();

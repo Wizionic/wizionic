@@ -1,6 +1,9 @@
 @using System.Reflection
+@using App.Core.Memory
 
 @inject App.Core.Storage.IKeyStore KeyStore
+@inject App.Core.Memory.IMemoryService MemoryService
+@inject App.Core.Memory.IMemoryConsolidationService MemoryConsolidation
 @inject App.Core.Storage.ISettingsSyncStore SettingsSync
 @inject App.Core.Sync.ISyncService SyncService
 @inject App.Core.Update.IUpdateService UpdateService
@@ -340,16 +343,125 @@
     <div class="settings-card">
         <h3 class="help-heading" style="margin: 0 0 0.25rem;">Memories <HelpGlyph Topic="settings-memories" /></h3>
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 1rem;">
-            Facts Wizionic remembers in every chat.
+            Facts Wizionic can use in chat. Stored encrypted on your devices; never uploaded to wizionic.com.
         </p>
 
-        <div class="memory-search-wrap">
+        <div class="memory-toggle-list">
+            <div class="ollama-toggle-row memory-toggle-row">
+                <div>
+                    <label class="ollama-toggle-label">Collect memories automatically</label>
+                    <p class="memory-toggle-desc">After replies, your chat model proposes facts worth keeping. Cloud models receive a second request.</p>
+                </div>
+                <label class="ollama-toggle">
+                    <input type="checkbox" checked="@memorySettings.AutoCollect" @onchange="e => SetMemorySetting(MemorySetting.AutoCollect, e)" />
+                    <span class="ollama-toggle-slider"></span>
+                </label>
+            </div>
+            <div class="ollama-toggle-row memory-toggle-row">
+                <div>
+                    <label class="ollama-toggle-label">Use memories in chat</label>
+                    <p class="memory-toggle-desc">Pinned memories are always sent. Other entries are recalled when relevant.</p>
+                </div>
+                <label class="ollama-toggle">
+                    <input type="checkbox" checked="@memorySettings.UseInChat" @onchange="e => SetMemorySetting(MemorySetting.UseInChat, e)" />
+                    <span class="ollama-toggle-slider"></span>
+                </label>
+            </div>
+            <div class="ollama-toggle-row memory-toggle-row">
+                <div>
+                    <label class="ollama-toggle-label">Include sensitive topics</label>
+                    <p class="memory-toggle-desc">Allow health, beliefs, relationships and similar topics. Off by default.</p>
+                </div>
+                <label class="ollama-toggle">
+                    <input type="checkbox" checked="@memorySettings.IncludeSensitive" @onchange="e => SetMemorySetting(MemorySetting.IncludeSensitive, e)" />
+                    <span class="ollama-toggle-slider"></span>
+                </label>
+            </div>
+            <div class="ollama-toggle-row memory-toggle-row">
+                <div>
+                    <label class="ollama-toggle-label">Consolidate memories automatically</label>
+                    <p class="memory-toggle-desc">Checks after replies or when Settings opens, at most once a day. Uses your active chat model.</p>
+                </div>
+                <label class="ollama-toggle">
+                    <input type="checkbox" checked="@memorySettings.ConsolidateAutomatically" @onchange="e => SetMemorySetting(MemorySetting.ConsolidateAutomatically, e)" />
+                    <span class="ollama-toggle-slider"></span>
+                </label>
+            </div>
+        </div>
+
+        <div class="memory-consolidation-block">
+            <div class="memory-consolidation-head">
+                <div>
+                    <strong>Consolidate now</strong>
+                    <p class="memory-toggle-desc">Merge duplicates and supersede stale facts. Source entries stay visible and can be restored.</p>
+                </div>
+                <div class="memory-consolidation-actions">
+                    <button type="button" class="btn btn-outline-primary btn-sm"
+                            @onclick="ConsolidateMemoriesNow"
+                            disabled="@(consolidating || memoryBusy || string.IsNullOrWhiteSpace(KeyStore.LastSelectedModel))">
+                        @(consolidating ? "Consolidating…" : "Consolidate now")
+                    </button>
+                    @if (LastConsolidationRun != null)
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                @onclick="UndoLastConsolidation"
+                                disabled="@(consolidating || memoryBusy)">
+                            Undo last
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (string.IsNullOrWhiteSpace(KeyStore.LastSelectedModel))
+            {
+                <p class="memory-toggle-desc">Select a chat model first.</p>
+            }
+            else
+            {
+                <p class="memory-toggle-desc">Uses <code>@KeyStore.LastSelectedModel</code>; cloud models receive memory text only, not chats.</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(consolidationFeedback))
+            {
+                <div class="memory-consolidation-feedback @(consolidationFeedbackIsError ? "is-error" : "is-success")" role="status" aria-live="polite">
+                    @consolidationFeedback
+                </div>
+            }
+            @if (ConsolidationRuns.Any())
+            {
+                <details class="memory-details memory-consolidation-history">
+                    <summary>Consolidation history (@ConsolidationRuns.Count())</summary>
+                    @foreach (var run in ConsolidationRuns)
+                    {
+                        <div class="memory-history-run">
+                            <div>
+                                <strong>@run.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</strong>
+                                @if (!string.IsNullOrWhiteSpace(run.ModelId))
+                                {
+                                    <span> · <code>@run.ModelId</code></span>
+                                }
+                            </div>
+                            <ul>
+                                @foreach (var item in run.Items)
+                                {
+                                    <li>
+                                        <span class="memory-badge">@(item.Generated.ConsolidationAction == "supersede" ? "Superseded" : "Merged")</span>
+                                        @MemoryRules.NormalizeText(item.Generated.Text)
+                                        <span class="memory-meta-text">from @item.SourceCount source@(item.SourceCount == 1 ? "" : "s")</span>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </details>
+            }
+        </div>
+
+        <div class="memory-search-wrap" style="margin-top: 1rem;">
             <i class="bi bi-search memory-search-icon"></i>
             <input type="text"
                    @bind="memorySearch"
                    @bind:event="oninput"
                    class="form-control memory-search-input"
-                   placeholder="Search for a memory" />
+                   placeholder="Search memories" />
         </div>
 
         @if (FilteredMemories.Any())
@@ -365,22 +477,105 @@
                                    class="form-control"
                                    @onkeydown="(e) => HandleMemoryEditKey(e, memory.Id)" />
                             <div class="memory-row-actions">
-                                <button type="button" class="memory-icon-btn" title="Save" @onclick="() => SaveMemoryEdit(memory.Id)">
+                                <button type="button" class="memory-icon-btn" title="Save" aria-label="Save memory" @onclick="() => SaveMemoryEdit(memory.Id)">
                                     <i class="bi bi-check-lg"></i>
                                 </button>
-                                <button type="button" class="memory-icon-btn" title="Cancel" @onclick="CancelMemoryEdit">
+                                <button type="button" class="memory-icon-btn" title="Cancel" aria-label="Cancel edit" @onclick="CancelMemoryEdit">
                                     <i class="bi bi-x-lg"></i>
                                 </button>
                             </div>
                         }
                         else
                         {
-                            <span class="memory-text">@memory.Text</span>
+                            <div class="memory-main">
+                                <div class="memory-text">@memory.Text</div>
+                                <div class="memory-meta">
+                                    <span class="memory-badge">@MemoryKinds.Label(memory.Kind)</span>
+                                    @if (memory.Pinned)
+                                    {
+                                        <span class="memory-badge is-pinned">Pinned</span>
+                                    }
+                                    @if (memory.Sensitive)
+                                    {
+                                        <span class="memory-badge is-sensitive">Sensitive</span>
+                                    }
+                                    <span class="memory-badge">@OriginLabel(memory)</span>
+                                    @if (!string.Equals(memory.Status, MemoryStatuses.Active, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="memory-badge is-muted">@memory.Status</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.ConsolidationRunId))
+                                    {
+                                        <span class="memory-badge is-consolidated">Consolidated</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.SourceConversationId))
+                                    {
+                                        <span class="memory-badge" title="Learned from a chat">From chat</span>
+                                    }
+                                    <span class="memory-meta-text">@ScopeLabel(memory.Scope) · @memory.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd")</span>
+                                </div>
+                                <details class="memory-details">
+                                    <summary>Stored details</summary>
+                                    <div>Kind: @MemoryKinds.Label(memory.Kind) · Origin: @OriginLabel(memory) · Status: @memory.Status</div>
+                                    <div>Scope: @ScopeLabel(memory.Scope) · Sensitive: @(memory.Sensitive ? "yes" : "no") · Pinned: @(memory.Pinned ? "yes" : "no")</div>
+                                    <div>Created: @memory.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") · Updated: @memory.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</div>
+                                    @if (!string.IsNullOrWhiteSpace(memory.SubjectKey))
+                                    {
+                                        <div>Subject key: <code>@memory.SubjectKey</code></div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.ExtractorModelId))
+                                    {
+                                        <div>Extracted by: <code>@memory.ExtractorModelId</code>@(memory.Confidence is double c ? $" · confidence {c:0.00}" : "")</div>
+                                    }
+                                    @if (memory.ValidUntilUtc is DateTime until)
+                                    {
+                                        <div>Valid until: @until.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.SourceExcerpt))
+                                    {
+                                        <div>Source excerpt: “@memory.SourceExcerpt”</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.SourceConversationId))
+                                    {
+                                        <div>Source chat: <code>@memory.SourceConversationId</code></div>
+                                    }
+                                    @if (memory.ConsolidatedAtUtc is DateTime consolidatedAt)
+                                    {
+                                        <div>Consolidated: @consolidatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") · @memory.ConsolidationAction@(string.IsNullOrWhiteSpace(memory.ConsolidatorModelId) ? "" : $" · by {memory.ConsolidatorModelId}")</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.ConsolidationRunId))
+                                    {
+                                        <div>Consolidation run: <code>@memory.ConsolidationRunId</code></div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.ConsolidationReason))
+                                    {
+                                        <div>Consolidation note: “@memory.ConsolidationReason”</div>
+                                    }
+                                    @if (memory.ConsolidatedFromIds is { Length: > 0 })
+                                    {
+                                        <div>Built from: @string.Join(", ", memory.ConsolidatedFromIds)</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.SupersedesId))
+                                    {
+                                        <div>Supersedes: <code>@memory.SupersedesId</code></div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(memory.SupersededById))
+                                    {
+                                        <div>Superseded by: <code>@memory.SupersededById</code></div>
+                                    }
+                                </details>
+                            </div>
                             <div class="memory-row-actions">
-                                <button type="button" class="memory-icon-btn" title="Edit" @onclick="() => StartMemoryEdit(memory)">
+                                <button type="button" class="memory-icon-btn"
+                                        title="@(memory.Pinned ? "Unpin" : "Pin")"
+                                        aria-label="@(memory.Pinned ? "Unpin memory" : "Pin memory")"
+                                        @onclick="() => ToggleMemoryPinned(memory)">
+                                    <i class="bi @(memory.Pinned ? "bi-pin-fill" : "bi-pin-angle")"></i>
+                                </button>
+                                <button type="button" class="memory-icon-btn" title="Edit" aria-label="Edit memory" @onclick="() => StartMemoryEdit(memory)">
                                     <i class="bi bi-pencil"></i>
                                 </button>
-                                <button type="button" class="memory-icon-btn memory-icon-btn-danger" title="Delete" @onclick="() => DeleteMemory(memory.Id)">
+                                <button type="button" class="memory-icon-btn memory-icon-btn-danger" title="Delete" aria-label="Delete memory" @onclick="() => DeleteMemory(memory.Id)">
                                     <i class="bi bi-trash"></i>
                                 </button>
                             </div>
@@ -395,31 +590,80 @@
         }
         else
         {
-            <div style="color: var(--color-text-muted); font-size: 0.9em; padding: 0.75rem 0;">No memories yet. Add one below.</div>
+            <div style="color: var(--color-text-muted); font-size: 0.9em; padding: 0.75rem 0;">No memories yet. Add one below or turn on automatic collection.</div>
         }
 
         @if (showAddMemory)
         {
-            <div style="margin-top: 0.75rem;">
+            <div class="memory-add-box">
                 <input type="text"
                        @bind="newMemoryText"
                        class="form-control"
-                      
+                       placeholder="e.g. Prefers concise answers with bullet points"
                        @onkeydown="HandleNewMemoryKey" />
+                <div class="memory-add-row">
+                    <select class="form-select form-select-sm" @bind="newMemoryKind" aria-label="Memory kind">
+                        @foreach (var kind in MemoryKinds.All)
+                        {
+                            <option value="@kind">@MemoryKinds.Label(kind)</option>
+                        }
+                    </select>
+                    <select class="form-select form-select-sm" @bind="newMemoryScope" aria-label="Memory scope">
+                        @foreach (var scope in memoryScopes)
+                        {
+                            <option value="@scope.Id">@scope.Label</option>
+                        }
+                    </select>
+                    <label class="memory-check"><input type="checkbox" @bind="newMemoryPinned" /> Always include</label>
+                    <label class="memory-check"><input type="checkbox" @bind="newMemorySensitive" /> Sensitive</label>
+                </div>
                 <div style="margin-top: 0.5rem; display: flex; gap: 0.5rem;">
-                    <button @onclick="AddMemory" class="btn btn-primary btn-sm">Save memory</button>
-                    <button @onclick="CancelAddMemory" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                    <button type="button" @onclick="AddMemory" class="btn btn-primary btn-sm" disabled="@memoryBusy">Save memory</button>
+                    <button type="button" @onclick="CancelAddMemory" class="btn btn-outline-secondary btn-sm">Cancel</button>
                 </div>
             </div>
         }
 
         <div class="memory-footer-actions">
-            <button @onclick="ShowAddMemoryForm" class="btn btn-outline-primary btn-sm" disabled="@showAddMemory">Add new memory</button>
-            <button @onclick="ConfirmDeleteAllMemories"
+            <button type="button" @onclick="ShowAddMemoryForm" class="btn btn-outline-primary btn-sm" disabled="@showAddMemory">Add new memory</button>
+            <button type="button" @onclick="ConfirmDeleteAllMemories"
                     class="btn btn-outline-danger btn-sm"
-                    disabled="@(!memories.Any())">
+                    disabled="@(memoryBusy || !memories.Any())">
                 Delete all memories
             </button>
+        </div>
+
+        <div class="memory-export-block">
+            <div class="memory-export-head">Export and import</div>
+            <label class="memory-check">
+                <input type="checkbox" @bind="includeSensitiveExport" /> Include sensitive items in exports
+            </label>
+            <div class="memory-export-actions">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CopyMemoriesForAi">Copy for another AI</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ExportMemoriesMarkdown">Export Markdown</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ExportMemoriesJson">Export JSON</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showImportMemory = !showImportMemory">Import</button>
+            </div>
+            <p class="memory-toggle-desc" style="margin-top: 0.4rem;">
+                Exports are plain text files generated on this device. Review them before sharing.
+            </p>
+
+            @if (showImportMemory)
+            {
+                <div class="memory-import-box">
+                    <p class="memory-toggle-desc" style="margin: 0 0 0.5rem;">
+                        Paste memories from another AI or a Wizionic export. Use Markdown bullets, <code>[date] - memory</code> lines, or Wizionic JSON.
+                    </p>
+                    <textarea class="form-control" rows="4" @bind="importMemoryText" placeholder="Paste memories here…"></textarea>
+                    <div class="memory-import-actions">
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="ImportMemoriesFromText" disabled="@(memoryBusy || string.IsNullOrWhiteSpace(importMemoryText))">Import pasted text</button>
+                        <label class="btn btn-outline-secondary btn-sm memory-file-picker">
+                            Import file
+                            <InputFile OnChange="OnMemoryImportFile" accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain" />
+                        </label>
+                    </div>
+                </div>
+            }
         </div>
     </div>
     </section>
@@ -1123,7 +1367,7 @@
 
 <ConfirmDialog IsVisible="@showDeleteAllConfirm"
                Title="Delete all memories?"
-               Message="This permanently removes every saved memory from this browser. This cannot be undone."
+               Message="This permanently removes every saved memory, including automatic ones, from your synced devices. This cannot be undone."
                ConfirmText="Delete all"
                OnConfirm="DeleteAllMemories"
                OnCancel="() => showDeleteAllConfirm = false" />
@@ -1214,13 +1458,28 @@
 
     private string systemPromptDraft = "";
     private App.Core.Storage.UserProfileSettings profileDraft = new();
-    private List<App.Core.Storage.UserMemory> memories = new();
+    private List<MemoryEntry> memories = new();
+    private MemorySettings memorySettings = new();
+    private List<MemoryScopeOption> memoryScopes = new();
     private string memorySearch = "";
     private string? editingMemoryId;
     private string editingMemoryText = "";
     private bool showAddMemory;
     private string newMemoryText = "";
+    private string newMemoryKind = MemoryKinds.Fact;
+    private string newMemoryScope = MemoryScopes.Global;
+    private bool newMemoryPinned = true;
+    private bool newMemorySensitive;
+    private bool includeSensitiveExport;
+    private bool showImportMemory;
+    private string importMemoryText = "";
+    private bool memoryBusy;
     private bool showDeleteAllConfirm;
+    private bool consolidating;
+    private string? consolidationFeedback;
+    private bool consolidationFeedbackIsError;
+
+    private enum MemorySetting { AutoCollect, UseInChat, IncludeSensitive, ConsolidateAutomatically }
 
     private string? saveFeedback;
     private bool saveFeedbackIsError;
@@ -1335,10 +1594,29 @@
         _ => updateCheckResult?.Message ?? "Update check complete."
     };
 
-    private IEnumerable<App.Core.Storage.UserMemory> FilteredMemories =>
+    private IEnumerable<MemoryEntry> FilteredMemories =>
         string.IsNullOrWhiteSpace(memorySearch)
             ? memories
             : memories.Where(m => m.Text.Contains(memorySearch.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private sealed record ConsolidationRunItem(MemoryEntry Generated, int SourceCount);
+    private sealed record ConsolidationRunView(string RunId, DateTime AtUtc, string? ModelId, List<ConsolidationRunItem> Items);
+
+    private IEnumerable<ConsolidationRunView> ConsolidationRuns => memories
+        .Where(e => !string.IsNullOrWhiteSpace(e.ConsolidationRunId) && e.ConsolidatedFromIds is { Length: > 0 })
+        .GroupBy(e => e.ConsolidationRunId!, StringComparer.Ordinal)
+        .Select(g => new ConsolidationRunView(
+            g.Key,
+            g.Max(e => e.ConsolidatedAtUtc ?? e.UpdatedAtUtc),
+            g.Select(e => e.ConsolidatorModelId).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)),
+            g.OrderBy(e => e.CreatedAtUtc)
+                .Select(e => new ConsolidationRunItem(e, e.ConsolidatedFromIds?.Length ?? 0))
+                .ToList()))
+        .OrderByDescending(r => r.AtUtc)
+        .ThenByDescending(r => r.RunId, StringComparer.Ordinal)
+        .ToList();
+
+    private ConsolidationRunView? LastConsolidationRun => ConsolidationRuns.FirstOrDefault();
 
     private string NavLayoutModeValue =>
         NavLayout.Mode == NavLayoutMode.Left ? "left" : "top";
@@ -1365,7 +1643,11 @@
         systemPromptDraft = KeyStore.GetCustomInstructions();
         profileDraft = KeyStore.GetUserProfile();
         notesSttDraft = profileDraft.NotesSttModelId ?? "";
-        ReloadMemories();
+        ReloadMemoriesDraft();
+        MemoryService.Changed += OnMemoriesChanged;
+        SyncService.OnProjectsChanged += OnMemoriesChanged;
+        await ReloadMemoriesAsync();
+        _ = MemoryConsolidation.MaybeAutoConsolidateAsync(KeyStore.LastSelectedModel);
         maxOutputDraft = KeyStore.MaxOutputTokens;
         LoadToolRoutingDraft();
         LoadModelProfilesDraft();
@@ -2333,6 +2615,8 @@
         Auth.OnChanged -= OnAuthOrServerChanged;
         ServerEndpoint.OnChanged -= OnAuthOrServerChanged;
         NavLayout.OnChanged -= OnNavLayoutChangedFromService;
+        MemoryService.Changed -= OnMemoriesChanged;
+        SyncService.OnProjectsChanged -= OnMemoriesChanged;
         if (DesktopShell.IsSupported)
             DesktopShell.OnChanged -= OnDesktopShellChanged;
     }
@@ -2394,7 +2678,128 @@
     private static bool IsChecked(ChangeEventArgs e)
         => e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
 
-    private void ReloadMemories() => memories = KeyStore.GetMemories().ToList();
+    private void ReloadMemoriesDraft()
+    {
+        memorySettings = MemoryService.GetSettings();
+    }
+
+    private async Task ReloadMemoriesAsync()
+    {
+        try
+        {
+            memories = await MemoryService.LoadAsync();
+            memorySettings = MemoryService.GetSettings();
+            if (memoryScopes.Count == 0)
+                memoryScopes = await MemoryService.GetScopeOptionsAsync();
+            if (!memoryScopes.Any(s => s.Id == newMemoryScope))
+                newMemoryScope = MemoryScopes.Global;
+        }
+        catch
+        {
+            memories = new();
+        }
+    }
+
+    private void OnMemoriesChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadMemoriesAsync();
+            StateHasChanged();
+        });
+    }
+
+    private static string OriginLabel(MemoryEntry memory) => MemoryOrigins.Normalize(memory.Origin) switch
+    {
+        MemoryOrigins.Auto => "Automatic",
+        MemoryOrigins.Import => "Imported",
+        _ => "Manual"
+    };
+
+    private string ScopeLabel(string scope)
+    {
+        var normalized = MemoryScopes.Normalize(scope);
+        return memoryScopes.FirstOrDefault(s => s.Id == normalized)?.Label
+               ?? (normalized == MemoryScopes.Global ? "Global" : "Project");
+    }
+
+    private async Task SetMemorySetting(MemorySetting setting, ChangeEventArgs e)
+    {
+        try
+        {
+            var next = MemoryService.GetSettings();
+            var on = IsChecked(e);
+            if (setting == MemorySetting.AutoCollect) next.AutoCollect = on;
+            else if (setting == MemorySetting.UseInChat) next.UseInChat = on;
+            else if (setting == MemorySetting.IncludeSensitive) next.IncludeSensitive = on;
+            else next.ConsolidateAutomatically = on;
+            await MemoryService.SaveSettingsAsync(next);
+            memorySettings = MemoryService.GetSettings();
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not save memory settings: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ConsolidateMemoriesNow()
+    {
+        if (consolidating) return;
+        var modelId = KeyStore.LastSelectedModel;
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            consolidationFeedback = "Select a chat model first.";
+            consolidationFeedbackIsError = true;
+            return;
+        }
+        consolidating = true;
+        consolidationFeedback = null;
+        consolidationFeedbackIsError = false;
+        try
+        {
+            var outcome = await MemoryConsolidation.ConsolidateAsync(modelId);
+            consolidationFeedback = outcome.Summary;
+            consolidationFeedbackIsError = false;
+            await ReloadMemoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            consolidationFeedback = "Could not consolidate memories: " + ex.Message;
+            consolidationFeedbackIsError = true;
+        }
+        finally
+        {
+            consolidating = false;
+        }
+    }
+
+    private async Task UndoLastConsolidation()
+    {
+        if (consolidating) return;
+        consolidating = true;
+        consolidationFeedback = null;
+        consolidationFeedbackIsError = false;
+        try
+        {
+            var restored = await MemoryConsolidation.UndoLastConsolidationAsync();
+            consolidationFeedback = restored == 0
+                ? "Nothing to undo."
+                : restored == 1
+                    ? "Restored 1 memory from the last consolidation."
+                    : $"Restored {restored} memories from the last consolidation.";
+            consolidationFeedbackIsError = false;
+            await ReloadMemoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            consolidationFeedback = "Could not undo consolidation: " + ex.Message;
+            consolidationFeedbackIsError = true;
+        }
+        finally
+        {
+            consolidating = false;
+        }
+    }
 
     private async Task SaveProfile()
     {
@@ -2415,6 +2820,10 @@
     {
         showAddMemory = true;
         newMemoryText = "";
+        newMemoryKind = MemoryKinds.Fact;
+        newMemoryScope = MemoryScopes.Global;
+        newMemoryPinned = true;
+        newMemorySensitive = false;
         editingMemoryId = null;
     }
 
@@ -2433,22 +2842,32 @@
             return;
         }
 
+        memoryBusy = true;
         try
         {
-            await KeyStore.AddMemoryAsync( text);
-            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Memories);
-            ReloadMemories();
+            await MemoryService.AddAsync(
+                text,
+                newMemoryKind,
+                newMemoryScope,
+                newMemoryPinned,
+                newMemorySensitive,
+                MemoryOrigins.Manual);
             showAddMemory = false;
             newMemoryText = "";
+            await ReloadMemoriesAsync();
             await ShowSaveFeedbackAsync("Memory added.", isError: false);
         }
         catch (Exception ex)
         {
             await ShowSaveFeedbackAsync($"Could not add memory: {ex.Message}", isError: true);
         }
+        finally
+        {
+            memoryBusy = false;
+        }
     }
 
-    private void StartMemoryEdit(App.Core.Storage.UserMemory memory)
+    private void StartMemoryEdit(MemoryEntry memory)
     {
         editingMemoryId = memory.Id;
         editingMemoryText = memory.Text;
@@ -2463,34 +2882,70 @@
 
     private async Task SaveMemoryEdit(string id)
     {
+        var memory = memories.FirstOrDefault(m => m.Id == id);
+        if (memory is null) return;
+
+        memoryBusy = true;
         try
         {
-            await KeyStore.UpdateMemoryAsync( id, editingMemoryText);
-            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Memories);
-            ReloadMemories();
+            await MemoryService.UpdateAsync(
+                id,
+                editingMemoryText,
+                memory.Kind,
+                memory.Scope,
+                memory.Pinned,
+                memory.Sensitive);
             CancelMemoryEdit();
+            await ReloadMemoriesAsync();
             await ShowSaveFeedbackAsync("Memory updated.", isError: false);
         }
         catch (Exception ex)
         {
             await ShowSaveFeedbackAsync($"Could not update memory: {ex.Message}", isError: true);
         }
+        finally
+        {
+            memoryBusy = false;
+        }
+    }
+
+    private async Task ToggleMemoryPinned(MemoryEntry memory)
+    {
+        memoryBusy = true;
+        try
+        {
+            await MemoryService.UpdateAsync(
+                memory.Id, memory.Text, memory.Kind, memory.Scope, !memory.Pinned, memory.Sensitive);
+            await ReloadMemoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not update memory: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            memoryBusy = false;
+        }
     }
 
     private async Task DeleteMemory(string id)
     {
+        memoryBusy = true;
         try
         {
-            await KeyStore.RemoveMemoryAsync( id);
-            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Memories);
-            ReloadMemories();
+            await MemoryService.DeleteAsync(id);
             if (editingMemoryId == id)
                 CancelMemoryEdit();
+            await ReloadMemoriesAsync();
             await ShowSaveFeedbackAsync("Memory deleted.", isError: false);
         }
         catch (Exception ex)
         {
             await ShowSaveFeedbackAsync($"Could not delete memory: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            memoryBusy = false;
         }
     }
 
@@ -2499,18 +2954,118 @@
     private async Task DeleteAllMemories()
     {
         showDeleteAllConfirm = false;
+        memoryBusy = true;
         try
         {
-            await KeyStore.ClearMemoriesAsync();
-            await SettingsSyncHooks.AfterLocalSaveAsync(SettingsSync, SyncService, SettingsSyncCategory.Memories);
-            ReloadMemories();
+            await MemoryService.DeleteAllAsync();
             CancelMemoryEdit();
             CancelAddMemory();
+            await ReloadMemoriesAsync();
             await ShowSaveFeedbackAsync("All memories deleted.", isError: false);
         }
         catch (Exception ex)
         {
             await ShowSaveFeedbackAsync($"Could not delete memories: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            memoryBusy = false;
+        }
+    }
+
+    private async Task CopyMemoriesForAi()
+    {
+        try
+        {
+            var markdown = await MemoryService.ExportMarkdownAsync(includeSensitiveExport);
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", markdown);
+            await ShowSaveFeedbackAsync("Memories copied as Markdown for pasting into another AI.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not copy memories: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExportMemoriesMarkdown()
+    {
+        try
+        {
+            var content = await MemoryService.ExportMarkdownAsync(includeSensitiveExport);
+            await DownloadMemoryTextAsync("wizionic-memories.md", content, "text/markdown;charset=utf-8");
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not export memories: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExportMemoriesJson()
+    {
+        try
+        {
+            var content = await MemoryService.ExportJsonAsync(includeSensitiveExport);
+            await DownloadMemoryTextAsync("wizionic-memories.json", content, "application/json;charset=utf-8");
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not export memories: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task DownloadMemoryTextAsync(string fileName, string content, string mime)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            await ShowSaveFeedbackAsync("No memories to export.", isError: true);
+            return;
+        }
+        var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(content));
+        await JS.InvokeVoidAsync("downloadBase64File", base64, fileName, mime);
+        await ShowSaveFeedbackAsync($"Exported {fileName}. It is plain text — review before sharing.", isError: false);
+    }
+
+    private async Task ImportMemoriesFromText()
+    {
+        if (string.IsNullOrWhiteSpace(importMemoryText))
+        {
+            await ShowSaveFeedbackAsync("Paste memories or choose a file first.", isError: true);
+            return;
+        }
+
+        memoryBusy = true;
+        try
+        {
+            var text = importMemoryText;
+            var added = await MemoryService.ImportAsync(text);
+            importMemoryText = "";
+            await ReloadMemoriesAsync();
+            await ShowSaveFeedbackAsync(
+                added > 0 ? $"Imported {added} {(added == 1 ? "memory" : "memories")}." : "No new memories found in that text.",
+                isError: false);
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not import memories: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            memoryBusy = false;
+        }
+    }
+
+    private async Task OnMemoryImportFile(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var stream = e.File.OpenReadStream(1024 * 1024);
+            using var reader = new StreamReader(stream);
+            importMemoryText = await reader.ReadToEndAsync();
+            await ImportMemoriesFromText();
+        }
+        catch (Exception ex)
+        {
+            await ShowSaveFeedbackAsync($"Could not read that file: {ex.Message}", isError: true);
         }
     }
 

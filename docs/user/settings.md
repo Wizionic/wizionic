@@ -63,7 +63,19 @@ Optional name and occupation sent with every chat when **Remember details about 
 
 ## Memories {#memories}
 
-Short facts sent with every chat. They are not uploaded to wizionic.com as a memory service. They cannot override Wizionic’s operating rules.
+**Add new memory** stores a fact you write yourself. Choose a kind, a scope (global or a project), **Always include** for pinned entries that are sent with every chat in scope, and **Sensitive** when the entry touches health, beliefs, relationships, or similar topics. Pinned entries are always considered; other entries are recalled when relevant.
+
+**Collect memories automatically** is off by default. When on, after a reply the active chat model reviews that exchange for durable facts and preferences you stated, then saves short entries with their source chat. Cloud models receive an extra request for this. Entries learned in a project chat stay scoped to that project. Passwords, API keys, account numbers, and card numbers are rejected. Health, beliefs, politics, and similar topics are skipped unless **Include sensitive topics** is on. Wizionic does not search old chats for memory; only completed exchanges while this is on are considered.
+
+**Use memories in chat** controls whether pinned and recalled entries are sent to the model. Recall is local: keyword matching always works, and selecting a local embeddings model under **Chat & AI → Help answers** adds semantic similarity. Project chats see global and project memories; turn off **Use account memories in this project** on a project's **Instructions** tab to ignore global account memories there while keeping that project's memories. Memories are stored encrypted on your devices, not in a wizionic.com memory service, and sync with the **Memories** sync toggle. They cannot override Wizionic’s operating rules.
+
+**Consolidate now** asks your active chat model to merge duplicates and supersede stale facts among related active memories in the same scope. Source entries stay stored as **Superseded** and the new entry shows what it was built from; the run appears under **Consolidation history**. **Undo last** restores the previous entries and removes the generated entry. **Consolidate memories automatically** is off by default; when on, Wizionic checks after replies and when Settings opens (at most once every 24 hours) when related memories exist. Cloud models receive memory text only, not chats. Secrets are rejected and sensitive entries follow **Include sensitive topics**.
+
+Every entry shows its kind, origin (Manual, Automatic, or Imported), scope, status, and date; **Stored details** shows the full record (status, timestamps, subject key, extractor model/confidence, source excerpt, source chat id, and consolidation provenance when present). Pin, edit, or delete any entry. **Delete all memories** removes every entry from your synced devices; text already used in an older chat stays in that chat.
+
+Assistant replies that used memories show a small brain chip with the count. Hover it for **Used N memories**; click it to expand the **Pinned** and **Recalled** chips. The chat stores memory ids and hashes, not copied memory text, so a deleted memory shows as **Deleted memory** and a changed entry is marked **Edited since**.
+
+**Export and import:** **Copy for another AI** copies Markdown bullets formatted `[date] - memory`; **Export Markdown** downloads the same text for pasting into another assistant’s memory import; **Export JSON** saves a lossless Wizionic file. Exports are plain text and omit sensitive entries unless **Include sensitive items in exports** is checked. **Import** accepts Wizionic JSON, Markdown exports, `[date] - memory` lines, or bullet/plain lists, and skips duplicates. Imported text is not uploaded anywhere.
 
 ## Reply length {#reply-length}
 

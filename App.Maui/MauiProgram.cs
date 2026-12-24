@@ -321,6 +321,12 @@ public static class MauiProgram
 		services.AddSingleton<App.Core.Help.IHelpIndex, SqliteHelpIndex>();
 		services.AddSingleton<App.Shared.Services.Help.HelpEmbeddingClient>();
 		services.AddScoped<App.Core.Storage.ProjectStore>();
+		services.AddSingleton<App.Core.Memory.IMemoryStore, App.Shared.Services.Memory.MemoryStore>();
+		services.AddSingleton<App.Shared.Services.Memory.MemoryService>();
+		services.AddSingleton<App.Core.Memory.IMemoryService>(sp => sp.GetRequiredService<App.Shared.Services.Memory.MemoryService>());
+		services.AddSingleton<App.Shared.Services.Memory.MemoryExtractionService>();
+		services.AddSingleton<App.Shared.Services.Memory.MemoryConsolidationService>();
+		services.AddSingleton<App.Core.Memory.IMemoryConsolidationService>(sp => sp.GetRequiredService<App.Shared.Services.Memory.MemoryConsolidationService>());
 		services.AddScoped<App.Shared.Services.MediaRenameService>();
 		services.AddScoped<App.Shared.Services.MediaDeleteService>();
 		services.AddScoped<App.Shared.Services.ProjectRetrieval>();

@@ -278,9 +278,16 @@
       <section class="project-section">
         <div class="project-section-head">
           <div><h3>Project instructions</h3><p class="project-muted">Guidance the assistant should follow for this project.</p></div>
-          <button type="button" class="btn btn-primary btn-sm" disabled="@(instructions==info.Instructions)" @onclick="SaveInstructions"><i class="bi bi-check2"></i> Save</button>
+          <button type="button" class="btn btn-primary btn-sm" disabled="@(instructions==info.Instructions && useAccountMemoryDraft==info.UseAccountMemory)" @onclick="SaveInstructions"><i class="bi bi-check2"></i> Save</button>
         </div>
         <textarea class="project-textarea" aria-label="Project instructions" maxlength="8000" @bind="instructions" @bind:event="oninput"></textarea>
+        <label class="project-memory-toggle">
+          <input type="checkbox" @bind="useAccountMemoryDraft" />
+          <span>
+            <strong>Use account memories in this project</strong>
+            <span class="project-muted">When off, chats here only use project memories and ignore global account memories.</span>
+          </span>
+        </label>
       </section>
     }
 
@@ -699,7 +706,7 @@
     private SkillRunLog? LastRunForSkill(string skillId) =>
         projectSkillRuns.FirstOrDefault(l =>
             string.Equals(l.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
-    ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow=""; string? renameMediaId; string renameMediaText="";
+    ProjectInfo? info; string? project,chat,status,draft,rename; string tab="Chat",newName="",projectName="",instructions="",renameText="",workflow=""; string? renameMediaId; string renameMediaText=""; bool useAccountMemoryDraft=true;
     Preview? preview; Preview? previewRenameTarget; string previewRenameText=""; string? previewRenameError; PendingDelete? pendingDelete; bool deleteBusy; ChatPage? chatView;
     ProjectNotePreview? notePanel; string? notePreviewId, notePreviewEntryId; string notePreviewTitle="";
     ElementReference previewResizer, previewPane;
@@ -919,7 +926,7 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    void Changed()=>_=InvokeAsync(async()=>{await Refresh();if(project is {} id){var current=await Store.ReadAsync<ProjectInfo>(id);if(project!=id)return;if(current==null)await Select(null);else{if(instructions==info?.Instructions)instructions=current.Instructions;if(projectName==info?.Name)projectName=current.Name;info=current;}}StateHasChanged();});
+    void Changed()=>_=InvokeAsync(async()=>{await Refresh();if(project is {} id){var current=await Store.ReadAsync<ProjectInfo>(id);if(project!=id)return;if(current==null)await Select(null);else{if(instructions==info?.Instructions)instructions=current.Instructions;if(projectName==info?.Name)projectName=current.Name;if(useAccountMemoryDraft==info?.UseAccountMemory)useAccountMemoryDraft=current.UseAccountMemory;info=current;}}StateHasChanged();});
     void ChatsChanged()=>_=InvokeAsync(async()=>{await RefreshChats();StateHasChanged();});
     async Task Guard(Func<Task> action){try{await action();}catch(Exception ex){status=ex.Message;}}
     async Task Refresh(){var owner=loadedWorkspace;if(owner==null)return;var storedRows=await Store.IndexAsync();var storedUnfiled=await Library.LoadIndexAsync();if(owner!=loadedWorkspace)return;rows=storedRows;unfiled=storedUnfiled;var id=project;if(id==null)return;
@@ -963,7 +970,7 @@
             var current=await Store.ReadAsync<ProjectInfo>(id);
             if(project!=id)return;
             if(current==null){project=null;status="That project record is missing. It may still be syncing.";await Refresh();return;}
-            info=current;projectName=info.Name??"";instructions=info.Instructions??"";
+            info=current;projectName=info.Name??"";instructions=info.Instructions??"";useAccountMemoryDraft=info.UseAccountMemory;
             var chatId=preferredChat is {} wanted && chats.Any(c=>c.Id==wanted)
                 ? wanted
                 : chats.FirstOrDefault()?.Id;
@@ -1078,7 +1085,7 @@
             pending=[];if(failed.Count>0)status="Could not add "+string.Join("; ",failed);
         }catch(Exception ex){dialogError=ex.Message;}finally{submitting=false;}
     }
-    Task SaveInstructions()=>Guard(async()=>{if(project==null||info==null)return;var updated=info with{Instructions=instructions};await Store.SaveAsync(project,info.Name,updated);info=updated;Sync.ScheduleProjectSync();});
+    Task SaveInstructions()=>Guard(async()=>{if(project==null||info==null)return;var updated=info with{Instructions=instructions,UseAccountMemory=useAccountMemoryDraft};await Store.SaveAsync(project,info.Name,updated);info=updated;Sync.ScheduleProjectSync();});
     Task RemoveProject(LibraryDocument row)=>Guard(async()=>{
         var id=row.Id;if(!await JS.InvokeAsync<bool>("confirm",$"Delete {row.Name}, its files and its chats on all synced devices?"))return;
         foreach(var c in (await Conversations.LoadIndexAsync()).Where(c=>c.Id.StartsWith(ProjectStore.ChatPrefix(id)))){

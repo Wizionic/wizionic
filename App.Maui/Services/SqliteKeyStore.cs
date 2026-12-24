@@ -3,6 +3,7 @@ using App.Core.Cloud;
 using App.Core.Connectors;
 using App.Core.Diagnostics;
 using App.Core.Lemonade;
+using App.Core.Memory;
 using App.Core.ModelsDev;
 using App.Core.Ollama;
 using App.Core.SmartHome;
@@ -39,6 +40,7 @@ public class SqliteKeyStore : IKeyStore
     private const string SystemPromptKey = "wasm-system-prompt";
     private const string UserProfileKey = "wasm-user-profile";
     private const string UserMemoriesKey = "wasm-user-memories";
+    private const string MemorySettingsKey = "wasm-memory-settings";
     private const string AssistantNameKey = "wasm-assistant-name";
     private const string HomeAssistantConfigKey = "wasm-home-assistant-config";
     private const string EncPrefix = "enc:";
@@ -63,6 +65,7 @@ public class SqliteKeyStore : IKeyStore
     private bool _systemPromptCustomized;
     private UserProfileSettings _userProfile = new();
     private List<UserMemory> _userMemories = new();
+    private MemorySettings _memorySettings = new();
     private OllamaConfig _ollamaConfig = new();
     private LemonadeConfig _lemonadeConfig = new();
     private HashSet<string> _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
@@ -275,6 +278,17 @@ public class SqliteKeyStore : IKeyStore
                 _userMemories = loaded;
         }
 
+        var memorySettingsJson = await GetItemAsync(MemorySettingsKey, ct);
+        if (!string.IsNullOrEmpty(memorySettingsJson))
+        {
+            try
+            {
+                var loaded = JsonSerializer.Deserialize<MemorySettings>(memorySettingsJson);
+                if (loaded != null) _memorySettings = loaded;
+            }
+            catch { /* keep defaults */ }
+        }
+
         var profilesJson = await GetItemAsync(ModelProfilesKey, ct);
         if (!string.IsNullOrEmpty(profilesJson))
         {
@@ -355,6 +369,7 @@ public class SqliteKeyStore : IKeyStore
         _systemPromptCustomized = false;
         _userProfile = new();
         _userMemories = new();
+        _memorySettings = new();
         _ollamaConfig = new();
         _lemonadeConfig = new();
         _disabledBuiltinTools = new(StringComparer.OrdinalIgnoreCase);
@@ -471,6 +486,14 @@ public class SqliteKeyStore : IKeyStore
     public IReadOnlyList<UserMemory> GetMemories() =>
         _userMemories.OrderByDescending(m => m.CreatedAtUtc).ToList();
 
+    public MemorySettings GetMemorySettings() => _memorySettings.Clone();
+
+    public async Task SetMemorySettingsAsync(MemorySettings settings, CancellationToken ct = default)
+    {
+        _memorySettings = (settings ?? new MemorySettings()).Clone();
+        await SetItemAsync(MemorySettingsKey, JsonSerializer.Serialize(_memorySettings), ct);
+    }
+
     public async Task<UserMemory> AddMemoryAsync(string text, CancellationToken ct = default)
     {
         var trimmed = (text ?? "").Trim();
@@ -532,16 +555,6 @@ public class SqliteKeyStore : IKeyStore
                 parts.Add("**About the user:**");
                 parts.AddRange(aboutLines);
             }
-        }
-
-        if (_userMemories.Count > 0)
-        {
-            if (parts.Count > 0)
-                parts.Add("");
-
-            parts.Add("**User memories (facts Wizionic should remember):**");
-            foreach (var memory in _userMemories.OrderByDescending(m => m.CreatedAtUtc))
-                parts.Add($"- {memory.Text.Trim()}");
         }
 
         return string.Join("\n", parts).Trim();

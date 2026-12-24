@@ -1,3 +1,4 @@
+using App.Core.Memory;
 using App.Core.Storage;
 using App.Core.Tools;
 
@@ -33,6 +34,8 @@ public sealed class NullKeyStore : IKeyStore
     public Task UpdateMemoryAsync(string id, string text, CancellationToken ct = default) => Task.CompletedTask;
     public Task RemoveMemoryAsync(string id, CancellationToken ct = default) => Task.CompletedTask;
     public Task ClearMemoriesAsync(CancellationToken ct = default) => Task.CompletedTask;
+    public MemorySettings GetMemorySettings() => new();
+    public Task SetMemorySettingsAsync(MemorySettings settings, CancellationToken ct = default) => Task.CompletedTask;
     public string BuildUserContextForPrompt() => "";
 
     public Task SetLastSelectedModelAsync(string modelId, CancellationToken ct = default) => Task.CompletedTask;

@@ -59,8 +59,8 @@ App/
 - Data namespace: `u-{userId}-`. Signed-out UI prefs may still use a historical `wasmchat-` prefix so they never land on authenticated keys.
 
 ### At-rest encryption
-- Conversation, note, gallery image, and calendar event **content blobs** are AES-256-GCM encrypted before local write (`WasmCryptoService` + JS helpers on WASM; native crypto on MAUI).
-- Metadata (titles, dates, album/calendar names, sync flags) is cleartext for fast listing.
+- Conversation, note, gallery image, calendar event, project record, and **memory** content blobs are AES-256-GCM encrypted before local write (`WasmCryptoService` + JS helpers on WASM; native crypto on MAUI).
+- Metadata (titles, dates, album/calendar names, sync flags, memory record ids/revisions) is cleartext for fast listing. Memory text, source excerpts, and persisted vector caches are encrypted; derived memory vectors live in local-only `:index` records.
 - User OAuth access tokens and MCP tokens live in `IKeyStore` (encrypted when signed in), not in the central server DB.
 
 ---
@@ -74,7 +74,8 @@ User types in ChatPage.razor
 ChatCompletionService.CompleteAsync()  (Shared)
         │
         ├── Build history from IConversationStore (decrypted messages)
-        ├── Prepend locked core system prompt (KeyStoreDefaults) + About you / Memories / custom instructions from IKeyStore
+        ├── Prepend locked core system prompt (KeyStoreDefaults) + About you / custom instructions from IKeyStore
+        │   + pinned and relevant memories recalled locally by MemoryService (project scope when in a project chat)
         ├── Trim history to context window (reserve room for reply); track stats
         ├── If model supports tools → CompositeRequestRouter (Rules / AI / Hybrid)
         │       ├── Native tools (search_web, summarize_url, get_time, …) via /api/tools/*
@@ -93,10 +94,29 @@ ChatCompletionService.CompleteAsync()  (Shared)
         ▼
 Streaming tokens → UI (TTFT / total / ctx used/limit); IConversationStore saves encrypted JSON
         │
-        └── If authenticated + auto-sync on → ISyncService queues WebRTC sync
+        ├── If authenticated + auto-sync on → ISyncService queues WebRTC sync
+        └── If automatic memory is on → MemoryExtractionService asks the active chat model for durable user facts
+            and saves independent encrypted memory records with provenance
 ```
 
 **Context compact:** Toolbar button summarizes older turns to free window space without clearing the chat.
+
+### Memories (`App.Core/Memory`, `App.Shared/Services/Memory`)
+
+Memories are one record per entry, not a RAG database and not a settings blob.
+
+| Piece | Detail |
+|-------|--------|
+| **Model** | `MemoryEntry` — `Id` (`mem:<32hex>`), scope (`global` or `proj:<id>`), kind (profile/preference/instruction/person/project/goal/event/fact/correction), text, status (active/superseded/archived), pinned, sensitive, origin (manual/auto/import), optional subject key, source conversation/excerpt, extractor model, confidence, valid-until, timestamps, and consolidation provenance (`ConsolidatedFromIds`, action, run id, reason, model, timestamp, supersedes/superseded-by links). `MemoryService` migrates legacy `IKeyStore` memories into independent records (pinned, manual) and clears the old key; `IKeyStore` additionally stores `MemorySettings` (auto-collect off by default, use-in-chat on, include-sensitive off, auto-consolidate off, last consolidation attempt time). |
+| **Storage** | `MemoryStore` writes each entry through `ProjectStore` / `IDocumentStore` under its `mem:` id, so bytes are encrypted at rest in IndexedDB (WASM) or SQLite (MAUI) and the entries appear in the project-record index. Local-only `mem:<id>:index` cache records hold `MemoryVector` (model id, text hash, vector, timestamp); cache records are excluded from sync and backups, invalidated by tombstones, and rebuilt lazily. |
+| **Sync and backup** | Memory entries travel as project-style `ProjectBlock` records with per-record revisions and tombstone versions (`Z...`). `WebRtcSyncCoordinator` filters outgoing/incoming memory records by `AutoSyncMemories` (other project records follow `AutoSyncChatHistory`), so deletions win and stale peers cannot resurrect entries. `ProjectsBackupSection` includes memory records as raw project blocks with project backups and labels them `memory` (backups are plaintext by default). Vectors never sync. |
+| **Recall** | `MemoryService.BuildPromptBlockAsync` filters active, non-expired, sensitivity-allowed entries in scope. Project chats read `ProjectInfo.UseAccountMemory` (default true, legacy JSON compatible); when off, global/account entries are excluded while project-scoped entries remain. Pinned entries go into the core block (budget ~6k chars). Non-pinned entries are ranked locally with keyword overlap + cosine similarity when `Keys.HelpEmbedModelId` is set (otherwise keyword only), top 6 / ~3.2k chars, wrapped as user facts lower than the operating rules. The trace records pinned/recalled counts; the result also returns `MemoryPromptRef` (id, pinned flag, text hash — no copied text) for message chips. |
+| **Automatic extraction** | After a successful non-draft reply, `ChatCompletionService` fires `MemoryExtractionService.ExtractAsync` (same chat model, extra request, 60 s timeout, serialized). The model returns JSON add/update/supersede operations; `MemoryExtractionParser` validates them, secrets are rejected, sensitive topics require the opt-in, duplicates/subject keys update existing entries, and project chats write project-scoped entries. Project override also limits existing/target candidates to in-scope entries. Failures never affect chat. |
+| **Consolidation** | `MemoryConsolidationService` groups related active entries locally per scope (`MemoryConsolidationPlanner`), asks the active chat model for structured merge/supersede/flag ops (`MemoryConsolidationPrompt`), validates ids/scope/secrets/sensitivity (`MemoryConsolidationValidator`), and applies merge/supersede as a new active entry plus superseded source entries (`MemoryConsolidationApplier`). Source text and provenance remain stored; generated entries record `ConsolidatedFromIds`, action, run id, model, and reason. Manual **Consolidate now** uses the last selected chat model; opt-in automatic checks are throttled to 24 h and triggered after replies and on Settings load. **Undo last** restores the source entries and tombstones the generated entry for the newest run. |
+| **Export / import** | `MemoryService.ExportMarkdownAsync` produces paste-compatible Markdown (`[yyyy-MM-dd] - text`, grouped by kind, optional About you/custom instructions section); `ExportJsonAsync` emits versioned `wizionic.memories` JSON; `ImportAsync` accepts Wizionic JSON, Markdown exports, `[date] - text` lines, and bullet/plain lists with text dedupe. Sensitive items are excluded unless explicitly selected. Pure formatters/parsers/ranking/consolidation rules live in `MemoryHelpers.cs`. |
+| **UI** | Settings → You → **Memories**: auto-collect/use/sensitive/auto-consolidate toggles; **Consolidate now**, **Undo last**, feedback, and **Consolidation history**; add form (text, kind, global/project scope, always include, sensitive); searchable list with kind/origin/scope/status/consolidated badges, pin/edit/delete; delete all; copy-for-another-AI, Markdown/JSON export, clipboard/file import. **Stored details** exposes timestamps, source, and consolidation provenance. Local edits schedule project sync and reload via `MemoryService.Changed` / `OnProjectsChanged`. Assistant replies with used memories show a hover-labelled brain/count chip that expands on click to Pinned/Recalled chips resolved live from memory ids/hashes stored on `ChatMessage.UsedMemories`; missing entries show Deleted memory without resurrecting text. Project → **Instructions** includes **Use account memories in this project**. |
+
+No memory text, sources, vectors, or extraction data are stored on wizionic.com. With a cloud chat model, automatic extraction sends the same exchange (plus a few existing memory lines) to that provider as a second request.
 
 **Sidebar pins:** `LocalConvo.IsPinned` / `PinnedChangedTicks` drive a pinned group above unpinned chats. Pins sync through `ConvoSyncPayload` with LWW; sidebar `SortOrder` stays device-local. Pinned rows use click only (`appNotesReorder.start(..., canReorder=false)`), and reorder/drop filters pinned chats out of the unpinned list. SQLite uses `conversation_meta.is_pinned` / `pinned_changed_ticks`; WASM stores the same fields in `StoredMeta`.
 
@@ -1227,7 +1247,7 @@ Exported/applied by `SettingsSyncStore` over WebRTC (`SyncItemKind.Settings`):
 | `tools` | Enabled MCP, MCP tokens, custom MCP URLs, OAuth connector installs/tokens (auto-sync toggle on Sync page) |
 | `skills` | User SKILL.md library (markdown + enabled flags); auto-sync toggle on Sync page |
 | `system-prompt` | Additive custom instructions (locked core is not synced) |
-| `memories` | User memory list |
+| `memories` | Legacy migration only. User memory entries now sync as `mem:` project records under the **Memories** toggle; new auto/manual memories are never placed in the settings blob. |
 | `appearance` | Theme + nav layout preferences |
 
 After local saves, `SettingsSyncHooks.AfterLocalSaveAsync` touches category timestamps so peers pick up deltas.
@@ -1312,7 +1332,7 @@ Installs prefer OS services (Windows Service / systemd) when supported. Admin ac
 | `OAuthProviders` | App-level OAuth ClientId/secret (github, google, …) for the host broker |
 | `Connectors` | Marketplace catalog for OAuth/OpenAPI tiles (name, icon, scopes, featured) |
 
-**Not stored on the central server:** WASM/MAUI conversation history, note bodies, gallery bytes, calendar events, user provider API keys, user OAuth access tokens, or WebRTC sync payloads. Those stay on devices (KeyStore / IndexedDB / SQLite).
+**Not stored on the central server:** WASM/MAUI conversation history, note bodies, gallery bytes, calendar events, memory entries/vectors, user provider API keys, user OAuth access tokens, or WebRTC sync payloads. Those stay on devices (KeyStore / IndexedDB / SQLite).
 
 A **Home Server** install uses its own DB path (not overwritten by desktop app updates).
 
@@ -1482,7 +1502,7 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Components/SyncPresencePage.razor` | `/sync` | Device list, sync targets (incl. gallery/calendar/settings), AI server pick |
  | `Components/LocalAiPage.razor` | `/local-ai` | Ollama + Lemonade URLs, model discovery, shared model edit card, tool routing model |
  | `Components/CloudProvidersPage.razor` | `/cloud-providers` | Add OpenAI-compatible cloud providers (name, base URL, key); refresh models |
- | `Components/SettingsPage.razor` | `/settings` | Voice (wake word), profile, custom instructions (additive), help answer/embed models, preferences, setup wizard entry |
+ | `Components/SettingsPage.razor` | `/settings` | Voice (wake word), profile, memories (auto-collect/use/sensitive toggles, add/pin/edit/delete, export/import), custom instructions (additive), help answer/embed models, preferences, setup wizard entry |
  | `Components/HelpPage.razor` | `/help` | Full-page help (browse + optional Ask) |
  | `Components/HelpView.razor` | (in `/help` + modal) | TOC, articles, Ask box, citations |
  | `Components/HelpPanel.razor` | (overlay) | Centered resizable help modal |
@@ -1527,6 +1547,12 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Services/Tools/AiRequestRouter.cs` | Small-model module classifier (local: `CompleteRouterAsync` with thinking off) |
  | `Services/Tools/HomeAssistantFallback.cs` | Structured REST recovery when the chat model skips HA tools |
  | `Services/SettingsSyncStore.cs` | Settings category export/import for WebRTC |
+ | `Services/Memory/MemoryStore.cs` | Encrypted independent `mem:` records + local-only vector caches via `ProjectStore` |
+ | `Services/Memory/MemoryService.cs` | Memory CRUD, legacy migration, project scope options, local recall, export/import |
+ | `Services/Memory/MemoryExtractionService.cs` | Opt-in post-reply JSON extraction with validation and dedupe (project override aware) |
+ | `Services/Memory/MemoryConsolidationService.cs` | LLM duplicate/stale consolidation, opt-in automatic run, history-derived undo |
+ | `Services/Memory/MemoryProjectPolicy.cs` | Reads `ProjectInfo.UseAccountMemory` for project scope decisions |
+ | `Services/Memory/NullMemoryService.cs` | Host/SSR no-op `IMemoryService` / consolidation |
  | `Services/Help/HelpCatalogService.cs` | Embedded help catalog + markdown |
  | `Services/Help/HelpAskService.cs` | Keyword/vector retrieve + help completion |
  | `Services/Help/HelpChunker.cs` | Split articles on headings; catalog hash |
@@ -1542,7 +1568,9 @@ A cloud answer model **does** send the question plus a few shipped excerpts to t
  | `Storage/IGalleryStore.cs` | Albums, thumbs, encrypted images, display URLs |
  | `Storage/ICalendarStore.cs` | Calendars + events |
  | `Storage/ICryptoService.cs` | Interface for AES-GCM encryption/decryption |
- | `Storage/IKeyStore.cs` | Settings, Ollama/Lemonade, API keys, MCP, OAuth installs, tool routing, help models |
+ | `Storage/IKeyStore.cs` | Settings, Ollama/Lemonade, API keys, MCP, OAuth installs, tool routing, help models, memory settings (legacy memory list for migration only) |
+ | `Memory/MemoryModels.cs` | Memory entry/vector/settings, prompt refs, export/import/extraction/consolidation DTOs, `IMemoryStore`, `IMemoryService`, `IMemoryConsolidationService` |
+ | `Memory/MemoryHelpers.cs` | Pure memory rules (secret/sensitive detection), ranking, prompt/export formatting, import/extraction/consolidation parsing and validation |
  | `Help/IHelpCatalog.cs` | Shipped help topics + markdown |
  | `Help/IHelpOverlay.cs` | In-app help modal open/close |
  | `Help/IHelpAskService.cs` | Optional Ask (retrieve + complete) |

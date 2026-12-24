@@ -1,4 +1,5 @@
 using App.Core.Connectors;
+using App.Core.Memory;
 using App.Core.Tools;
 
 namespace App.Core.Storage;
@@ -44,6 +45,8 @@ public interface IKeyStore
     Task UpdateMemoryAsync(string id, string text, CancellationToken ct = default);
     Task RemoveMemoryAsync(string id, CancellationToken ct = default);
     Task ClearMemoriesAsync(CancellationToken ct = default);
+    MemorySettings GetMemorySettings();
+    Task SetMemorySettingsAsync(MemorySettings settings, CancellationToken ct = default);
     string BuildUserContextForPrompt();
 
     Task SetLastSelectedModelAsync(string modelId, CancellationToken ct = default);

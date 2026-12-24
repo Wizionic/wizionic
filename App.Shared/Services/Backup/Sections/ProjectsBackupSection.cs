@@ -222,7 +222,7 @@ public sealed class ProjectsBackupSection : IBackupSectionHandler
 
         foreach (var group in groups)
         {
-            var title = group.Key;
+            var title = group.Key == "other" ? "Memories and other records" : group.Key;
             if (ProjectStore.IsProject(group.Key))
             {
                 try
@@ -256,6 +256,7 @@ public sealed class ProjectsBackupSection : IBackupSectionHandler
     private static string RecordType(string id)
     {
         if (ProjectStore.IsProject(id)) return "project";
+        if (ProjectStore.IsMemory(id)) return "memory";
         if (id.Contains(":w:", StringComparison.Ordinal)) return "workflow link";
         if (id.Contains(":n:", StringComparison.Ordinal)) return "note link";
         if (id.Contains(":c:", StringComparison.Ordinal)) return "chat link";

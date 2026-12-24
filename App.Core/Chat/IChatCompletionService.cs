@@ -1,4 +1,5 @@
 using App.Core.Storage;
+using App.Core.Memory;
 
 namespace App.Core.Chat;
 
@@ -29,7 +30,9 @@ public record ChatCompletionResult(
     IReadOnlyList<Attachment>? Attachments = null,
     ChatCompletionStats? Stats = null,
     /// <summary>Session-only id for Chat HTTP inspector. Not stored in the conversation.</summary>
-    string? InspectorTurnId = null);
+    string? InspectorTurnId = null,
+    /// <summary>Memory entries injected into this prompt (ids + hashes only, no copied text).</summary>
+    IReadOnlyList<MemoryPromptRef>? UsedMemories = null);
 
 /// <summary>Timing and token metrics for a completion (streaming or not).</summary>
 public record ChatCompletionStats(
