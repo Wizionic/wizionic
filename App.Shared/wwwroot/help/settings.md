@@ -59,7 +59,7 @@ Voice mode listens for the wake word, captures until you pause, sends the comman
 
 ## Privacy {#privacy}
 
-Optional. **Report a bug** and **Request a feature** open a short form; you review it and tick consent before sending. **Share tool-calling traces** is off by default. **Your reports** keeps local receipts so you can delete a report from the server. Consent choice and receipts stay on this device. See [Feedback and opt-in data](/help/privacy-data) for exactly what is sent.
+Optional. **Report a bug** and **Request a feature** open a short form; you can add screenshots and choose whether to attach chat/tool context from a chat menu, then tick consent before sending. **Share tool-calling traces** is off by default. **Your reports** keeps local receipts so you can delete a report (and its attachments) from the server. Consent choice and receipts stay on this device. See [Feedback and opt-in data](/help/privacy-data) for exactly what is sent.
 
 ## About you {#about-you}
 

@@ -29,6 +29,7 @@ public sealed class NullDataCollectionService : IDataCollectionService
 
     public Task<DataCollectionResult> SubmitFeedbackAsync(
         FeedbackReport report,
+        IReadOnlyList<DataCollectionAttachment>? attachments = null,
         CancellationToken ct = default) =>
         Task.FromResult(DataCollectionResult.Failed("Data collection is not available in this environment."));
 

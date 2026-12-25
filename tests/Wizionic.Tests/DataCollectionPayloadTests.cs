@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using App.Core.DataCollection;
 
@@ -321,5 +322,156 @@ public class DataCollectionPayloadTests
     public void Loose_email_check(string value, bool expected)
     {
         Assert.Equal(expected, DataCollectionPayloads.IsLooseEmail(value));
+    }
+
+    [Fact]
+    public void Content_kind_is_valid_and_included_with_metadata()
+    {
+        Assert.True(FeedbackKinds.IsValid(FeedbackKinds.Content));
+        Assert.Equal("Content report", FeedbackKinds.Label(FeedbackKinds.Content));
+
+        var report = new FeedbackReport(
+            FeedbackKinds.Content,
+            "Harmful response",
+            "Describe the response",
+            AppVersion: "1.2.3",
+            Platform: "browser",
+            Metadata: new Dictionary<string, string>
+            {
+                ["source"] = "chat",
+                ["surface"] = "chat",
+                ["model_id"] = "lemonade/qwen"
+            });
+        Assert.True(DataCollectionPayloads.TryBuildFeedbackJson(
+            report, InstallId, ConsentTime, out var json, out var error), error);
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal("content", doc.RootElement.GetProperty("kind").GetString());
+        Assert.Equal("chat", doc.RootElement.GetProperty("metadata").GetProperty("source").GetString());
+        Assert.Equal("chat", doc.RootElement.GetProperty("metadata").GetProperty("surface").GetString());
+        Assert.Equal("lemonade/qwen", doc.RootElement.GetProperty("metadata").GetProperty("model_id").GetString());
+    }
+
+    [Fact]
+    public void Chat_transcript_includes_messages_models_and_attachment_summaries()
+    {
+        var context = new FeedbackChatContext(
+            "Crash on launch",
+            "lemonade/qwen",
+            [
+                new FeedbackContextMessage(
+                    "user",
+                    "What happened?",
+                    Timestamp: new DateTimeOffset(2026, 12, 25, 10, 30, 0, TimeSpan.Zero),
+                    AttachmentSummaries: ["screen.png (image/png, 123 bytes)"]),
+                new FeedbackContextMessage(
+                    "assistant",
+                    "It crashed.",
+                    ModelUsed: "lemonade/qwen",
+                    Timestamp: new DateTimeOffset(2026, 12, 25, 10, 30, 5, TimeSpan.Zero),
+                    StatsLine: "total 1.23s",
+                    ToolTrace: "[10:30:02] 🔧 tool()")
+            ]);
+
+        var transcript = DataCollectionPayloads.BuildChatTranscript(context);
+        Assert.Contains("Chat: Crash on launch", transcript);
+        Assert.Contains("Model: lemonade/qwen", transcript);
+        Assert.Contains("## 1. user", transcript);
+        Assert.Contains("What happened?", transcript);
+        Assert.Contains("screen.png (image/png, 123 bytes)", transcript);
+        Assert.Contains("## 2. assistant", transcript);
+        Assert.Contains("It crashed.", transcript);
+        Assert.DoesNotContain("ToolTrace", transcript);
+        Assert.DoesNotContain("[10:30:02]", transcript);
+        Assert.DoesNotContain("total 1.23s", transcript);
+    }
+
+    [Fact]
+    public void Tool_trace_log_includes_stats_and_trace_only_for_turns_with_trace()
+    {
+        var context = new FeedbackChatContext(
+            "Trace chat",
+            null,
+            [
+                new FeedbackContextMessage("user", "Hi"),
+                new FeedbackContextMessage(
+                    "assistant",
+                    "Done",
+                    ModelUsed: "ollama/llama3",
+                    StatsLine: "total 2.00s",
+                    ToolTrace: "[12:00:00] 🔧 weather()")
+            ]);
+        Assert.True(DataCollectionPayloads.HasToolTrace(context));
+        var log = DataCollectionPayloads.BuildToolTraceLog(context);
+        Assert.Contains("=== Turn 2 · assistant ===", log);
+        Assert.Contains("Model: ollama/llama3", log);
+        Assert.Contains("Stats: total 2.00s", log);
+        Assert.Contains("Trace:", log);
+        Assert.Contains("weather()", log);
+
+        var noTrace = new FeedbackChatContext(null, null, [new FeedbackContextMessage("user", "Hi")]);
+        Assert.False(DataCollectionPayloads.HasToolTrace(noTrace));
+        Assert.Contains("No tool trace", DataCollectionPayloads.BuildToolTraceLog(noTrace));
+    }
+
+    [Fact]
+    public void Transcript_and_trace_are_truncated_to_configured_caps()
+    {
+        var huge = new FeedbackChatContext(
+            null,
+            null,
+            [
+                new FeedbackContextMessage(
+                    "assistant",
+                    new string('x', DataCollectionDefaults.MaxTranscriptChars + 100),
+                    ToolTrace: new string('t', DataCollectionDefaults.MaxToolTraceChars + 100))
+            ]);
+        var transcript = DataCollectionPayloads.BuildChatTranscript(huge);
+        Assert.True(transcript.Length <= DataCollectionDefaults.MaxTranscriptChars);
+        Assert.Contains("[Transcript truncated.]", transcript);
+        var trace = DataCollectionPayloads.BuildToolTraceLog(huge);
+        Assert.True(trace.Length <= DataCollectionDefaults.MaxToolTraceChars);
+        Assert.Contains("[Tool trace truncated.]", trace);
+    }
+
+    [Fact]
+    public void Attachment_validation_checks_count_size_type_and_content()
+    {
+        var png = new DataCollectionAttachment("shot.png", "image/png", [1, 2, 3]);
+        Assert.Null(DataCollectionPayloads.ValidateAttachments([png]));
+        Assert.Null(DataCollectionPayloads.ValidateAttachments([]));
+
+        Assert.Contains("empty", DataCollectionPayloads.ValidateAttachments(
+            [new DataCollectionAttachment("empty.png", "image/png", [])]));
+
+        Assert.Contains("supported", DataCollectionPayloads.ValidateAttachments(
+            [new DataCollectionAttachment("x.html", "text/html", [1])]));
+
+        Assert.Contains("too large", DataCollectionPayloads.ValidateAttachments(
+            [new DataCollectionAttachment(
+                "big.png",
+                "image/png",
+                new byte[DataCollectionDefaults.MaxAttachmentBytes + 1])]));
+
+        var tooMany = Enumerable.Range(0, DataCollectionDefaults.MaxAttachments + 1)
+            .Select(i => new DataCollectionAttachment($"shot{i}.png", "image/png", [1]))
+            .ToList();
+        Assert.Contains("at most", DataCollectionPayloads.ValidateAttachments(tooMany));
+    }
+
+    [Fact]
+    public void Attachment_filename_is_sanitized_and_gets_extension()
+    {
+        Assert.Equal("shot_1_.png", DataCollectionPayloads.SafeAttachmentFileName("C:\\tmp\\shot<1>", "image/png"));
+        Assert.Equal("shot.jpg", DataCollectionPayloads.SafeAttachmentFileName("shot", "image/jpeg"));
+        Assert.Equal("trace.txt", DataCollectionPayloads.SafeAttachmentFileName("", "text/plain", "trace"));
+        Assert.Equal("notes.md", DataCollectionPayloads.SafeAttachmentFileName("notes.md", "text/markdown"));
+    }
+
+    [Fact]
+    public void Text_attachment_uses_utf8_bytes()
+    {
+        var attachment = DataCollectionPayloads.CreateTextAttachment("trace.txt", "text/plain", "hello ✓");
+        Assert.Equal("text/plain", attachment.ContentType);
+        Assert.Equal("hello ✓", Encoding.UTF8.GetString(attachment.Content));
     }
 }

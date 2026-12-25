@@ -1276,7 +1276,7 @@
     <div class="settings-card" style="margin-top: 1rem;">
         <h3 class="help-heading" style="margin: 0 0 0.25rem;">Feedback &amp; data <HelpGlyph Topic="feedback-data" /></h3>
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0 0 0.75rem;">
-            Optional. Send a bug report or feature request. Nothing is sent unless you choose to.
+            Optional. Send a bug report or feature request with screenshots. Nothing is sent unless you choose to.
         </p>
         <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
             <button type="button" class="btn btn-outline-primary btn-sm"
@@ -1339,7 +1339,7 @@
                 {
                     <div class="memory-row">
                         <span class="memory-text">
-                            <strong>@(receipt.Kind == FeedbackKinds.Feature ? "Feature request" : "Bug report")</strong>
+                            <strong>@FeedbackKinds.Label(receipt.Kind)</strong>
                             · @receipt.Title
                             <span style="color: var(--color-text-muted); font-size: 0.82em;">
                                 · @receipt.CreatedAtUtc.ToLocalTime().ToString("g")
@@ -1368,19 +1368,16 @@
         <p style="color: var(--color-text-muted); font-size: 0.85em; margin: 0.25rem 0 0.75rem;">
             Generated output can be reported to Wizionic. Local models are not moderated by Wizionic.
         </p>
-        <button type="button" class="btn btn-outline-secondary" @onclick="() => showReportDialog = true">
+        <button type="button" class="btn btn-outline-secondary" @onclick="() => OpenFeedbackDialog(FeedbackKinds.Content)">
             Report inappropriate content
         </button>
     </div>
     </section>
 
-    <ReportContentDialog IsVisible="showReportDialog"
-                         IsVisibleChanged="v => showReportDialog = v"
-                         AllowSurfacePick="true" />
-
     <FeedbackDialog IsVisible="showFeedbackDialog"
                     IsVisibleChanged="OnFeedbackDialogVisibilityChanged"
-                    InitialKind="feedbackDialogKind" />
+                    InitialKind="feedbackDialogKind"
+                    AllowContentReport="true" />
 
     <ConfirmDialog IsVisible="@(pendingDeleteReceipt is not null)"
                    Title="Delete submission?"
@@ -1598,7 +1595,6 @@
     private string? buildStamp;
     private string? latestFeedVersion;
     private bool updatesManagedByStore;
-    private bool showReportDialog;
     private bool showFeedbackDialog;
     private string feedbackDialogKind = FeedbackKinds.Bug;
     private bool trainingConsent;

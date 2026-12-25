@@ -21,7 +21,10 @@ public interface IDataCollectionService
 
     Task<IReadOnlyList<DataCollectionReceipt>> GetReceiptsAsync(CancellationToken ct = default);
 
-    Task<DataCollectionResult> SubmitFeedbackAsync(FeedbackReport report, CancellationToken ct = default);
+    Task<DataCollectionResult> SubmitFeedbackAsync(
+        FeedbackReport report,
+        IReadOnlyList<DataCollectionAttachment>? attachments = null,
+        CancellationToken ct = default);
 
     Task<DataCollectionResult> SubmitTrainingAsync(DataCollectionTrainingTrace trace, CancellationToken ct = default);
 

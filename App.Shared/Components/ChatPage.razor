@@ -8,6 +8,7 @@
 @using App.Core.Lemonade
 @using App.Core.Memory
 @using App.Core.Cloud
+@using App.Core.DataCollection
 @using App.Core.Speech
 @using App.Core.Storage
 @using App.Core.Sync
@@ -1010,7 +1011,7 @@
                 }
                 <div @onclick="OpenReportForBotMessage">
                     <button type="button" class="menu-button"><i class="bi bi-flag"></i></button>
-                    Report this response
+                    Report / feedback…
                 </div>
                 <div @onclick="() => PromptDeleteMessage(openMenuId)">
                     <button type="button" class="menu-button"><i class="cf-icon bi bi-trash3-fill"></i></button>
@@ -1350,10 +1351,12 @@
                OnConfirm="ConfirmPendingDelete"
                OnCancel="CancelPendingDelete" />
 
-<ReportContentDialog IsVisible="showReportDialog"
-                     IsVisibleChanged="v => showReportDialog = v"
-                     Surface="ContentReportSurface.Chat"
-                     ModelId="@reportModelId" />
+<FeedbackDialog IsVisible="showFeedbackDialog"
+                IsVisibleChanged="v => showFeedbackDialog = v"
+                InitialKind="@FeedbackKinds.Bug"
+                AllowContentReport="true"
+                ModelId="@reportModelId"
+                ChatContext="@feedbackChatContext" />
 
 @if (renameConvoId is not null)
 {
@@ -2107,8 +2110,9 @@
     const string BotMenuPrefix = "bot-";
     const string UserMenuPrefix = "user-";
     int? _botMenuMessageIndex;
-    bool showReportDialog;
+    bool showFeedbackDialog;
     string? reportModelId;
+    FeedbackChatContext? feedbackChatContext;
     int? _userMenuMessageIndex;
 
     bool IsBotMenuOpen => openMenuId != null && openMenuId.StartsWith(BotMenuPrefix, StringComparison.Ordinal);
@@ -6125,8 +6129,49 @@
     {
         var model = EffectiveChatModelId;
         reportModelId = string.IsNullOrWhiteSpace(model) ? "unknown / local" : model;
-        showReportDialog = true;
+        feedbackChatContext = BuildFeedbackChatContext();
+        showFeedbackDialog = true;
         CloseMenu();
+    }
+
+    FeedbackChatContext BuildFeedbackChatContext()
+    {
+        var title = localConvos.FirstOrDefault(c => c.Id == activeConvoId)?.Title;
+        var contextMessages = new List<FeedbackContextMessage>();
+        foreach (var msg in messages)
+        {
+            if (msg.DeletedAt is not null || NotesChatContext.Is(msg))
+                continue;
+            var role = msg.Role == "user" || string.Equals(msg.User, currentUser, StringComparison.OrdinalIgnoreCase)
+                ? "user"
+                : "assistant";
+            if (string.IsNullOrWhiteSpace(msg.Content)
+                && string.IsNullOrWhiteSpace(msg.ToolTrace)
+                && string.IsNullOrWhiteSpace(msg.StatsLine)
+                && msg.Attachments is not { Count: > 0 })
+            {
+                continue;
+            }
+            var attachments = msg.Attachments?
+                .Where(a => !string.IsNullOrWhiteSpace(a.Name))
+                .Select(a => $"{a.Name} ({a.ContentType}, {a.Size} bytes)")
+                .ToList();
+            DateTimeOffset? timestamp = null;
+            if (msg.Timestamp.HasValue)
+                timestamp = new DateTimeOffset(DateTime.SpecifyKind(msg.Timestamp.Value, DateTimeKind.Utc));
+            contextMessages.Add(new FeedbackContextMessage(
+                role,
+                msg.Content ?? "",
+                msg.ModelUsed,
+                timestamp,
+                attachments,
+                msg.ToolTrace,
+                msg.StatsLine));
+        }
+        return new FeedbackChatContext(
+            title,
+            string.IsNullOrWhiteSpace(EffectiveChatModelId) ? null : EffectiveChatModelId,
+            contextMessages);
     }
 
     void ToggleUserMenu(int index)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using App.Core.Cloud;
 
@@ -142,6 +143,22 @@ public static class DataCollectionPayloads
             payload["locale"] = locale;
         if (email.Length > 0)
             payload["contact_email"] = email;
+        if (report.Metadata is { Count: > 0 })
+        {
+            var meta = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var pair in report.Metadata)
+            {
+                var key = (pair.Key ?? "").Trim();
+                if (key.Length == 0 || key.Length > 64)
+                    continue;
+                var value = (pair.Value ?? "").Trim();
+                if (value.Length > 256)
+                    value = value[..256];
+                meta[key] = value;
+            }
+            if (meta.Count > 0)
+                payload["metadata"] = meta;
+        }
 
         json = JsonSerializer.Serialize(payload);
         return true;
@@ -373,6 +390,163 @@ public static class DataCollectionPayloads
         && value.IndexOf('@') < value.Length - 1
         && value.IndexOf('.', value.IndexOf('@')) > value.IndexOf('@')
         && !value.Any(char.IsWhiteSpace);
+
+
+    public static string? ValidateAttachments(IReadOnlyList<DataCollectionAttachment>? attachments)
+    {
+        if (attachments is null || attachments.Count == 0)
+            return null;
+        if (attachments.Count > DataCollectionDefaults.MaxAttachments)
+            return $"Attach at most {DataCollectionDefaults.MaxAttachments} files.";
+
+        foreach (var attachment in attachments)
+        {
+            if (attachment is null || attachment.Content is null || attachment.Content.Length == 0)
+                return "An attachment is empty.";
+            if (attachment.Content.Length > DataCollectionDefaults.MaxAttachmentBytes)
+                return $"“{ShortAttachmentName(attachment.FileName)}” is too large (max 5 MB).";
+            if (!IsAllowedAttachmentType(attachment.ContentType))
+                return $"“{ShortAttachmentName(attachment.FileName)}” is not a supported attachment type.";
+        }
+        return null;
+    }
+
+    public static bool IsAllowedAttachmentType(string? contentType) =>
+        (contentType ?? "").Trim().Split(';', 2)[0].Trim().ToLowerInvariant()
+        is "image/png" or "image/jpeg" or "image/webp"
+            or "text/plain" or "text/markdown" or "application/json";
+
+    public static string SafeAttachmentFileName(string? fileName, string contentType, string fallback = "attachment")
+    {
+        var raw = (fileName ?? "").Replace('\\', '/');
+        var slash = raw.LastIndexOf('/');
+        if (slash >= 0)
+            raw = raw[(slash + 1)..];
+        var clean = new string(raw.Trim().Select(c =>
+            char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or ' ' ? c : '_').ToArray()).Trim(' ', '.');
+        if (clean.Length == 0)
+            clean = fallback;
+        if (clean.Length > 200)
+            clean = clean[..200];
+        var normalized = (contentType ?? "").Split(';', 2)[0].Trim().ToLowerInvariant();
+        var ext = normalized switch
+        {
+            "image/png" => ".png",
+            "image/jpeg" => ".jpg",
+            "image/webp" => ".webp",
+            "text/plain" => ".txt",
+            "text/markdown" => ".md",
+            "application/json" => ".json",
+            _ => ""
+        };
+        if (ext.Length > 0 && !clean.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            clean += ext;
+        return clean.Length > 255 ? clean[..255] : clean;
+    }
+
+    public static bool HasToolTrace(FeedbackChatContext? context) =>
+        context?.Messages is { Count: > 0 } messages
+        && messages.Any(m => !string.IsNullOrWhiteSpace(m.ToolTrace) || !string.IsNullOrWhiteSpace(m.StatsLine));
+
+    public static string BuildChatTranscript(FeedbackChatContext context)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Wizionic chat transcript");
+        if (!string.IsNullOrWhiteSpace(context.ConversationTitle))
+            sb.AppendLine($"Chat: {context.ConversationTitle.Trim()}");
+        if (!string.IsNullOrWhiteSpace(context.ModelId))
+            sb.AppendLine($"Model: {context.ModelId.Trim()}");
+        sb.AppendLine($"Exported: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+        sb.AppendLine();
+
+        var count = 0;
+        foreach (var message in context.Messages ?? Array.Empty<FeedbackContextMessage>())
+        {
+            if (message is null)
+                continue;
+            if (sb.Length >= DataCollectionDefaults.MaxTranscriptChars)
+            {
+                sb.AppendLine("[Transcript truncated; more messages were not included.]");
+                break;
+            }
+            count++;
+            var role = string.IsNullOrWhiteSpace(message.Role) ? "unknown" : message.Role.Trim();
+            sb.AppendLine($"## {count}. {role}");
+            if (message.Timestamp.HasValue)
+                sb.AppendLine($"- Time: {message.Timestamp.Value.ToUniversalTime():yyyy-MM-dd HH:mm:ss} UTC");
+            if (!string.IsNullOrWhiteSpace(message.ModelUsed))
+                sb.AppendLine($"- Model: {message.ModelUsed.Trim()}");
+            if (message.AttachmentSummaries is { Count: > 0 })
+                sb.AppendLine($"- Attachments: {string.Join("; ", message.AttachmentSummaries)}");
+            sb.AppendLine();
+            sb.AppendLine((message.Content ?? "").Trim());
+            sb.AppendLine();
+        }
+        if (count == 0)
+            sb.AppendLine("(No visible messages.)");
+        return TruncateWithNote(sb.ToString(), DataCollectionDefaults.MaxTranscriptChars, "[Transcript truncated.]");
+    }
+
+    public static string BuildToolTraceLog(FeedbackChatContext context)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Wizionic tool & model trace");
+        if (!string.IsNullOrWhiteSpace(context.ConversationTitle))
+            sb.AppendLine($"Chat: {context.ConversationTitle.Trim()}");
+        sb.AppendLine($"Exported: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+        sb.AppendLine();
+
+        var index = 0;
+        var messages = context.Messages ?? Array.Empty<FeedbackContextMessage>();
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var message = messages[i];
+            if (message is null || (string.IsNullOrWhiteSpace(message.ToolTrace) && string.IsNullOrWhiteSpace(message.StatsLine)))
+                continue;
+            if (sb.Length >= DataCollectionDefaults.MaxToolTraceChars)
+            {
+                sb.AppendLine("[Tool trace truncated; more turns were not included.]");
+                break;
+            }
+            index++;
+            var role = string.IsNullOrWhiteSpace(message.Role) ? "assistant" : message.Role.Trim();
+            sb.AppendLine($"=== Turn {i + 1} · {role} ===");
+            if (!string.IsNullOrWhiteSpace(message.ModelUsed))
+                sb.AppendLine($"Model: {message.ModelUsed.Trim()}");
+            if (!string.IsNullOrWhiteSpace(message.StatsLine))
+                sb.AppendLine($"Stats: {message.StatsLine.Trim()}");
+            if (!string.IsNullOrWhiteSpace(message.ToolTrace))
+            {
+                sb.AppendLine("Trace:");
+                sb.AppendLine(message.ToolTrace.Trim());
+            }
+            sb.AppendLine();
+        }
+        if (index == 0)
+            sb.AppendLine("(No tool trace was recorded for this chat.)");
+        return TruncateWithNote(sb.ToString(), DataCollectionDefaults.MaxToolTraceChars, "[Tool trace truncated.]");
+    }
+
+    public static DataCollectionAttachment CreateTextAttachment(
+        string fileName,
+        string contentType,
+        string text) =>
+        new(fileName, contentType, Encoding.UTF8.GetBytes(text ?? ""));
+
+    private static string ShortAttachmentName(string? name)
+    {
+        var value = string.IsNullOrWhiteSpace(name) ? "attachment" : name.Trim();
+        return value.Length > 60 ? value[..60] + "…" : value;
+    }
+
+    private static string TruncateWithNote(string value, int maxChars, string note)
+    {
+        if (value.Length <= maxChars)
+            return value;
+        var suffix = "\n\n" + note;
+        var take = Math.Max(0, maxChars - suffix.Length);
+        return value[..take] + suffix;
+    }
 
     private static string FormatUtc(DateTimeOffset value) =>
         value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
