@@ -19,6 +19,14 @@ public static class DataCollectionDefaults
     public const int MaxModelLength = 128;
     public const int MaxReceipts = 20;
 
+    public const int MaxScreenshots = 4;
+    public const int MaxAttachments = 8;
+    public const int MaxAttachmentBytes = 5_000_000;
+    public const int MaxScreenshotEdge = 1920;
+    public const int MaxScreenshotUploadBytes = 4_000_000;
+    public const int MaxTranscriptChars = 200_000;
+    public const int MaxToolTraceChars = 100_000;
+
     public const int MaxMessageChars = 8_000;
     public const int MaxToolArgumentsChars = 4_000;
     public const int MaxToolResultChars = 4_000;
@@ -34,8 +42,16 @@ public static class FeedbackKinds
 {
     public const string Bug = "bug";
     public const string Feature = "feature";
+    public const string Content = "content";
 
-    public static bool IsValid(string? kind) => kind is Bug or Feature;
+    public static bool IsValid(string? kind) => kind is Bug or Feature or Content;
+
+    public static string Label(string? kind) => kind switch
+    {
+        Feature => "Feature request",
+        Content => "Content report",
+        _ => "Bug report"
+    };
 }
 
 public static class TrainingOutcomes
@@ -73,7 +89,29 @@ public sealed record FeedbackReport(
     string? ContactEmail = null,
     string? AppVersion = null,
     string? Platform = null,
-    string? Locale = null);
+    string? Locale = null,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+/// <summary>A file attached to a feedback report (screenshot, chat transcript, tool trace).</summary>
+public sealed record DataCollectionAttachment(
+    string FileName,
+    string ContentType,
+    byte[] Content);
+
+public sealed record FeedbackContextMessage(
+    string Role,
+    string Content,
+    string? ModelUsed = null,
+    DateTimeOffset? Timestamp = null,
+    IReadOnlyList<string>? AttachmentSummaries = null,
+    string? ToolTrace = null,
+    string? StatsLine = null);
+
+/// <summary>Visible chat context attached to a feedback report when the user opts in.</summary>
+public sealed record FeedbackChatContext(
+    string? ConversationTitle,
+    string? ModelId,
+    IReadOnlyList<FeedbackContextMessage> Messages);
 
 public sealed record DataCollectionResult(
     bool Success,
@@ -81,17 +119,22 @@ public sealed record DataCollectionResult(
     string? Id,
     string? ReceiptToken,
     DateTimeOffset? CreatedAtUtc,
-    string? Error)
+    string? Error,
+    IReadOnlyList<string>? Warnings = null)
 {
     public static DataCollectionResult Ok(
         string id,
         bool duplicate,
         string? receiptToken,
-        DateTimeOffset? createdAtUtc) =>
-        new(true, duplicate, id, receiptToken, createdAtUtc, null);
+        DateTimeOffset? createdAtUtc,
+        IReadOnlyList<string>? warnings = null) =>
+        new(true, duplicate, id, receiptToken, createdAtUtc, null, warnings);
 
     public static DataCollectionResult Failed(string error) =>
         new(false, false, null, null, null, error);
+
+    public DataCollectionResult WithWarnings(IReadOnlyList<string>? warnings) =>
+        warnings is { Count: > 0 } ? this with { Warnings = warnings } : this;
 }
 
 /// <summary>Local receipt for a submission so the user can delete it later.</summary>

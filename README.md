@@ -44,7 +44,7 @@ Windows 10 and 11. The Store app is signed and updates itself.
 ### Built-in tools for 💬 chat,  🏠 smart-home control, 📝 notes, 📸 galleries, 📅calendar, 🌐 browser, 🔨 MCP
 
 - **🔒 Private by design** — Your content stays encrypted on your devices and syncs directly between them. No Wizionic cloud storage is required.
-- **✉️ Optional feedback** — Report a bug or request a feature from Settings, and opt in to share tool-calling traces that help improve Wizionic. Nothing is sent unless you choose it.
+- **✉️ Optional feedback** — Report a bug or request a feature (with screenshots and optional chat/tool trace) from chat or Settings, and opt in to share tool-calling traces that help improve Wizionic. Nothing is sent unless you choose it.
 - **🔄 Peer-to-peer sync** — Keep chats, notes, calendar, Creations, projects, Skills, installed Tools, and safe settings in step across your devices. Workflows stay local to the device where they are scheduled.
 - **🏠 Home Assistant** — Control your smart home with natural language. *"Hey Wizionic, set all the lights in my house to random colors and play some wild music"*.
 - **✨ Local AI that creates** — Chat with models on your own computer through **AMD Lemonade** or **Ollama**, or bring your own OpenAI-compatible cloud provider. Generate and edit images, create video from text or a source image, build 3D models from images, compose music and sound effects, and create spoken voiceovers. Vision, speech-to-text, and voice conversations are supported too.

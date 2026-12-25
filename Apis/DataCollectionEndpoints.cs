@@ -13,6 +13,7 @@ namespace App.Apis;
 public static class DataCollectionEndpoints
 {
     private const int MaxBodyBytes = 1_000_000;
+    private const int MaxAttachmentBodyBytes = 6_000_000;
     private const int MaxUpstreamResponseBytes = 256 * 1024;
 
     public static IEndpointRouteBuilder MapDataCollectionApis(this IEndpointRouteBuilder endpoints)
@@ -31,6 +32,32 @@ public static class DataCollectionEndpoints
             "/training/examples",
             (HttpContext ctx, IHttpClientFactory httpFactory, IOptions<DataCollectionOptions> options, CancellationToken ct) =>
                 ForwardPostAsync(ctx, httpFactory, options.Value, "v1/training/examples", ct));
+
+        group.MapPost(
+            "/submissions/{id:guid}/attachments",
+            async (Guid id, HttpContext ctx, IHttpClientFactory httpFactory, IOptions<DataCollectionOptions> options, CancellationToken ct) =>
+            {
+                var receipt = ctx.Request.Headers["X-Receipt-Token"].ToString();
+                if (string.IsNullOrWhiteSpace(receipt))
+                    return Results.BadRequest(new { detail = "Missing receipt token." });
+
+                var contentType = (ctx.Request.ContentType ?? "").Split(';', 2)[0].Trim();
+                if (string.IsNullOrWhiteSpace(contentType))
+                    return Results.BadRequest(new { detail = "Missing attachment content type." });
+
+                var bodyResult = await ReadBodyAsync(ctx, MaxAttachmentBodyBytes, ct);
+                if (bodyResult.Error is not null)
+                    return bodyResult.Error;
+
+                var filename = ctx.Request.Query["filename"].ToString().Trim();
+                var relativePath = $"v1/submissions/{id:D}/attachments";
+                if (filename.Length > 0)
+                    relativePath += "?filename=" + Uri.EscapeDataString(filename);
+
+                return await ForwardAsync(
+                    ctx, httpFactory, options.Value, HttpMethod.Post,
+                    relativePath, bodyResult.Body, receipt.Trim(), ct, contentType);
+            });
 
         group.MapDelete(
             "/submissions/{id:guid}",
@@ -57,38 +84,44 @@ public static class DataCollectionEndpoints
         if (!options.IsConfigured)
             return NotConfigured();
 
-        if (ctx.Request.ContentLength is > MaxBodyBytes)
-            return PayloadTooLarge();
-
-        byte[] body;
-        using (var ms = new MemoryStream())
-        {
-            var buffer = new byte[8192];
-            while (true)
-            {
-                int read;
-                try
-                {
-                    read = await ctx.Request.Body.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-                }
-                catch (BadHttpRequestException)
-                {
-                    return PayloadTooLarge();
-                }
-
-                if (read <= 0)
-                    break;
-                if (ms.Length + read > MaxBodyBytes)
-                    return PayloadTooLarge();
-                ms.Write(buffer, 0, read);
-            }
-            body = ms.ToArray();
-        }
-
-        if (body.Length == 0)
+        var bodyResult = await ReadBodyAsync(ctx, MaxBodyBytes, ct);
+        if (bodyResult.Error is not null)
+            return bodyResult.Error;
+        if (bodyResult.Body is not { Length: > 0 })
             return Results.BadRequest(new { detail = "Request body is required." });
 
-        return await ForwardAsync(ctx, httpFactory, options, HttpMethod.Post, path, body, null, ct);
+        return await ForwardAsync(ctx, httpFactory, options, HttpMethod.Post, path, bodyResult.Body, null, ct);
+    }
+
+    private static async Task<(byte[]? Body, IResult? Error)> ReadBodyAsync(
+        HttpContext ctx,
+        int maxBytes,
+        CancellationToken ct)
+    {
+        if (ctx.Request.ContentLength is long declared && declared > maxBytes)
+            return (null, PayloadTooLarge());
+
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        while (true)
+        {
+            int read;
+            try
+            {
+                read = await ctx.Request.Body.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+            }
+            catch (BadHttpRequestException)
+            {
+                return (null, PayloadTooLarge());
+            }
+
+            if (read <= 0)
+                break;
+            if (ms.Length + read > maxBytes)
+                return (null, PayloadTooLarge());
+            ms.Write(buffer, 0, read);
+        }
+        return (ms.ToArray(), null);
     }
 
     private static async Task<IResult> ForwardAsync(
@@ -99,7 +132,8 @@ public static class DataCollectionEndpoints
         string relativePath,
         byte[]? body,
         string? receiptToken,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? contentType = null)
     {
         if (!options.IsConfigured)
             return NotConfigured();
@@ -115,7 +149,7 @@ public static class DataCollectionEndpoints
             if (body is not null)
             {
                 request.Content = new ByteArrayContent(body);
-                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType ?? "application/json");
             }
 
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

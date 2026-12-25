@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using App.Core.Auth;
@@ -124,8 +125,13 @@ public sealed class DataCollectionService : IDataCollectionService
 
     public async Task<DataCollectionResult> SubmitFeedbackAsync(
         FeedbackReport report,
+        IReadOnlyList<DataCollectionAttachment>? attachments = null,
         CancellationToken ct = default)
     {
+        var attachmentError = DataCollectionPayloads.ValidateAttachments(attachments);
+        if (attachmentError is not null)
+            return DataCollectionResult.Failed(attachmentError);
+
         string installId;
         try
         {
@@ -150,9 +156,17 @@ public sealed class DataCollectionService : IDataCollectionService
         }
 
         var result = await PostAsync("api/data-collection/reports", json, ct, expectReceipt: true);
-        if (result.Success && !result.Duplicate
-            && !string.IsNullOrWhiteSpace(result.Id)
-            && !string.IsNullOrWhiteSpace(result.ReceiptToken))
+        if (!result.Success)
+            return result;
+
+        if (result.Duplicate)
+        {
+            return attachments is { Count: > 0 }
+                ? result.WithWarnings(["This report matched an earlier one, so its screenshots/attachments were not uploaded."])
+                : result;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.Id) && !string.IsNullOrWhiteSpace(result.ReceiptToken))
         {
             await SaveReceiptAsync(new DataCollectionReceipt(
                 result.Id!,
@@ -160,6 +174,13 @@ public sealed class DataCollectionService : IDataCollectionService
                 prepared.Kind,
                 DataCollectionPayloads.ShortReceiptTitle(prepared.Title),
                 result.CreatedAtUtc ?? DateTimeOffset.UtcNow), ct);
+
+            if (attachments is { Count: > 0 })
+            {
+                var warnings = await UploadAttachmentsAsync(
+                    result.Id!, result.ReceiptToken!, attachments, ct);
+                return result.WithWarnings(warnings);
+            }
         }
         return result;
     }
@@ -234,6 +255,57 @@ public sealed class DataCollectionService : IDataCollectionService
         {
             return (false, "Could not reach Wizionic. Check your connection.");
         }
+    }
+
+
+    private async Task<List<string>> UploadAttachmentsAsync(
+        string submissionId,
+        string receiptToken,
+        IReadOnlyList<DataCollectionAttachment> attachments,
+        CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        foreach (var attachment in attachments)
+        {
+            var fileName = DataCollectionPayloads.SafeAttachmentFileName(
+                attachment.FileName, attachment.ContentType);
+            try
+            {
+                var path = "api/data-collection/submissions/"
+                           + Uri.EscapeDataString(submissionId)
+                           + "/attachments?filename="
+                           + Uri.EscapeDataString(fileName);
+                using var request = new HttpRequestMessage(HttpMethod.Post, path);
+                request.Headers.TryAddWithoutValidation("X-Receipt-Token", receiptToken);
+                var content = new ByteArrayContent(attachment.Content);
+                var contentType = attachment.ContentType.Split(';', 2)[0].Trim().ToLowerInvariant();
+                content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                request.Content = content;
+                using var response = await _http.SendAsync(request, ct);
+                if (!response.IsSuccessStatusCode)
+                {
+                    var mapped = MapFailure(response.StatusCode);
+                    warnings.Add($"Could not attach “{fileName}”: {mapped.Error}");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (TaskCanceledException)
+            {
+                warnings.Add($"Could not attach “{fileName}”: the upload timed out.");
+            }
+            catch (HttpRequestException)
+            {
+                warnings.Add($"Could not attach “{fileName}”: could not reach Wizionic.");
+            }
+            catch (Exception)
+            {
+                warnings.Add($"Could not attach “{fileName}”: upload failed.");
+            }
+        }
+        return warnings;
     }
 
     private async Task<DataCollectionResult> PostAsync(

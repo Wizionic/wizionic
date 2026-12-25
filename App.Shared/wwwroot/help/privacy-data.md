@@ -35,17 +35,27 @@ Provider templates and model context/capability details come from the open [mode
 
 ## Report inappropriate content {#report-content}
 
-Assistant messages have a ⋮ menu with **Report this response**. Settings has the same form for image, speech, browser, or Home Assistant output with no single message.
+Assistant messages have a ⋮ menu with **Report / feedback…**. Choose **Report inappropriate content** to send it to Wizionic. The same option is under **Settings → Advanced → Report inappropriate content** (and in the **Type** dropdown of any feedback report).
 
-The report opens an email to daniellgoodwin@protonmail.com with app version, time, model id, and your description. It does not attach the chat or note body. Wizionic does not run a central moderation pipeline on models you run locally.
+The report goes through the same opt-in collection service as bug reports and feature requests; you can choose to attach screenshots and the current chat/tool trace before sending. Wizionic does not run a central moderation pipeline on models you run locally.
 
 ## Feedback and opt-in data {#feedback}
 
 **Settings → Privacy** has **Report a bug**, **Request a feature**, and the **Share tool-calling traces** toggle. Nothing is sent unless you choose it. The toggle and your local receipts stay on this device (not synced).
 
+You can also open **Report / feedback…** from an assistant message’s ⋮ menu. The **Type** dropdown offers **Bug report**, **Feature request**, and **Report inappropriate content**.
+
 ### Send feedback {#feedback-reports}
 
-The report dialog shows what will be sent before you send it: type, title, details, optional contact email, app version, platform, locale, a random install id, and the consent policy version and time. The Wizionic host forwards the report to Wizionic’s collection service. Generated models, chat history, notes, and files are not attached.
+The report dialog shows what will be sent before you send it: type, title, details, optional contact email, app version, platform, locale, a random install id, and the consent policy version and time. The Wizionic host forwards the report to Wizionic’s collection service. Generated models, notes, and chat history are not attached unless you choose to include chat context.
+
+**Screenshots:** paste an image (Ctrl+V), drop images onto the dialog, or use **Add image**. Up to four screenshots are uploaded after the report is created; large images are resized/compressed first.
+
+**Chat context:** when reporting from a chat message menu, two checkboxes are on by default:
+- **Include chat transcript** attaches a text file with the visible chat messages (role, time, model, message text, and attachment names/types/sizes; no image bytes or deleted messages).
+- **Include tool & model trace logs** attaches the model/stats/tool trace shown under responses for the chat. It does not include system prompts or the HTTP inspector dump.
+
+Chat context is attached only to that report; it does not turn on the continuous **Share tool-calling traces** toggle.
 
 ### Share tool-calling traces {#training-traces}
 
@@ -55,7 +65,9 @@ It does **not** send the system prompt, earlier chat turns, attached files or im
 
 ### Your reports {#delete-submission}
 
-Each report you send returns a receipt stored on this device and listed under **Settings → Privacy → Your reports**. **Delete** removes that report from the collection server. Training traces are not listed individually; server admins can remove them on request. Turning off trace sharing does not delete earlier traces.
+Each report you send returns a receipt stored on this device and listed under **Settings → Privacy → Your reports**. **Delete** removes that report and its uploaded screenshots/chat attachments from the collection server. Training traces are not listed individually; server admins can remove them on request. Turning off trace sharing does not delete earlier traces.
+
+If a report matches one you already sent, Wizionic returns the existing report and does not upload duplicate screenshots or attachments.
 
 ## Signed-in data
 

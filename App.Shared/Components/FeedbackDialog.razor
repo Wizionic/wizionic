@@ -1,11 +1,15 @@
 @using App.Core.DataCollection
+@using System.Text.Json.Serialization
+@implements IDisposable
 @inject IDataCollectionService DataCollection
+@inject IJSRuntime JS
 
 @if (IsVisible)
 {
     <div class="newnote-overlay" @onclick="Cancel" role="presentation">
-        <div class="newnote-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title"
-             style="max-width: 30rem; width: 92%; max-height: 90vh; overflow-y: auto;"
+        <div class="newnote-modal" @ref="_dialogElement"
+             role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title"
+             style="max-width: 34rem; width: 94%; max-height: 92vh; overflow-y: auto;"
              @onclick:stopPropagation="true">
             <h4 id="feedback-dialog-title" style="margin: 0 0 8px 0; font-size: 1.1rem; color: var(--color-text, #1F2A37);">
                 @Heading
@@ -18,6 +22,18 @@
                         ? "Wizionic already has this report."
                         : "Sent. Thanks for helping improve Wizionic.")
                 </p>
+                @if (_result?.Warnings is { Count: > 0 } warnings)
+                {
+                    <div role="status" style="margin: 0 0 12px 0; padding: 8px 10px; border-radius: 6px; font-size: 0.82rem; background: #fff8e1; border: 1px solid #f1d38a; color: #6b4e00;">
+                        <strong>The report was sent, but:</strong>
+                        <ul style="margin: 4px 0 0 1.1rem; padding: 0;">
+                            @foreach (var warning in warnings)
+                            {
+                                <li>@warning</li>
+                            }
+                        </ul>
+                    </div>
+                }
                 @if (!string.IsNullOrWhiteSpace(_result?.Id))
                 {
                     <p style="margin: 0 0 14px 0; font-size: 0.8rem; color: var(--color-text-muted); overflow-wrap: anywhere;">
@@ -31,7 +47,7 @@
             else
             {
                 <p style="margin: 0 0 12px 0; font-size: 0.85rem; color: var(--color-text-muted); line-height: 1.45;">
-                    Sends to Wizionic's opt-in collection service. Nothing is attached beyond what you enter and the metadata below.
+                    Sends to Wizionic's opt-in collection service. Nothing is attached beyond what you choose below.
                 </p>
 
                 @if (_availabilityChecked && !_available)
@@ -46,11 +62,15 @@
                     <select class="form-select form-select-sm" @bind="_kind" disabled="@_busy" style="margin-top: 4px;">
                         <option value="@FeedbackKinds.Bug">Bug report</option>
                         <option value="@FeedbackKinds.Feature">Feature request</option>
+                        @if (AllowContentReport)
+                        {
+                            <option value="@FeedbackKinds.Content">Report inappropriate content</option>
+                        }
                     </select>
                 </label>
 
                 <label style="display: block; font-size: 0.8rem; margin-bottom: 8px;">
-                    Title
+                    @(_kind == FeedbackKinds.Content ? "Summary" : "Title")
                     <input type="text"
                            class="form-control form-control-sm"
                            maxlength="@DataCollectionDefaults.MaxTitleLength"
@@ -61,14 +81,14 @@
                 </label>
 
                 <label style="display: block; font-size: 0.8rem; margin-bottom: 8px;">
-                    Details
+                    @(_kind == FeedbackKinds.Content ? "What happened" : "Details")
                     <textarea class="form-control form-control-sm"
                               rows="5"
                               maxlength="@DataCollectionDefaults.MaxBodyLength"
                               @bind="_body"
                               @bind:event="oninput"
                               disabled="@_busy"
-                              placeholder="@(_kind == FeedbackKinds.Feature ? "What would make Wizionic better for you?" : "What happened, and what did you expect?")"
+                              placeholder="@DetailPlaceholder"
                               style="margin-top: 4px; resize: vertical;"></textarea>
                 </label>
 
@@ -85,10 +105,75 @@
                            style="margin-top: 4px;" />
                 </label>
 
+                <div style="margin-bottom: 10px;">
+                    <div style="font-size: 0.8rem; margin-bottom: 4px;">Screenshots (optional)</div>
+                    <div style="font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 6px;">
+                        Paste a screenshot (Ctrl+V), drop images here, or add files. Up to @DataCollectionDefaults.MaxScreenshots.
+                    </div>
+                    @if (_images.Count > 0)
+                    {
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                            @foreach (var image in _images)
+                            {
+                                var captured = image;
+                                <div style="position: relative; width: 68px; height: 68px; border: 1px solid var(--color-border); border-radius: 6px; overflow: hidden; background: var(--color-bg-subtle);">
+                                    <img src="data:@captured.ContentType;base64,@captured.Base64"
+                                         alt="@captured.FileName"
+                                         style="width: 100%; height: 100%; object-fit: cover;" />
+                                    <button type="button"
+                                            title="Remove screenshot"
+                                            aria-label="Remove screenshot @captured.FileName"
+                                            disabled="@_busy"
+                                            @onclick="() => RemoveImage(captured)"
+                                            style="position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: 0; border-radius: 50%; background: rgba(0,0,0,0.65); color: #fff; line-height: 1; cursor: pointer;">
+                                        ×
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    <InputFile id="feedback-image-input"
+                               accept="image/png,image/jpeg,image/webp"
+                               multiple
+                               style="display: none;"
+                               OnChange="OnImagesSelected"
+                               disabled="@_busy" />
+                    <button type="button"
+                            class="btn btn-outline-secondary btn-sm"
+                            disabled="@(_busy || _images.Count >= DataCollectionDefaults.MaxScreenshots)"
+                            @onclick="PickImages">
+                        <i class="bi bi-image" aria-hidden="true"></i> Add image
+                    </button>
+                    <span style="font-size: 0.75rem; color: var(--color-text-muted); margin-left: 6px;">
+                        @_images.Count / @DataCollectionDefaults.MaxScreenshots
+                    </span>
+                </div>
+
+                @if (HasChatContext)
+                {
+                    <div style="margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-subtle);">
+                        <div style="font-size: 0.8rem; font-weight: 600; margin-bottom: 4px;">Chat context</div>
+                        <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; margin-bottom: 4px; cursor: pointer;">
+                            <input type="checkbox" @bind="_includeTranscript" disabled="@_busy" style="margin-top: 3px;" />
+                            <span>Include chat transcript (@ChatMessageCount messages)</span>
+                        </label>
+                        @if (HasToolTrace)
+                        {
+                            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; margin-bottom: 4px; cursor: pointer;">
+                                <input type="checkbox" @bind="_includeToolTrace" disabled="@_busy" style="margin-top: 3px;" />
+                                <span>Include tool &amp; model trace logs (@TraceTurnCount turns)</span>
+                            </label>
+                        }
+                        <div style="font-size: 0.75rem; color: var(--color-text-muted); margin-top: 4px;">
+                            Attached as text files. Chat images and files are not embedded; deleted messages are excluded.
+                        </div>
+                    </div>
+                }
+
                 <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; margin-bottom: 12px; cursor: pointer;">
                     <input type="checkbox" @bind="_consent" disabled="@_busy" style="margin-top: 3px;" />
                     <span>
-                        I agree to send this report, app version, platform, and locale to Wizionic. Stored models and chats are not attached.
+                        I agree to send this report, any attached files, app version, platform, and locale to Wizionic.
                     </span>
                 </label>
 
@@ -114,11 +199,38 @@
     [Parameter] public bool IsVisible { get; set; }
     [Parameter] public EventCallback<bool> IsVisibleChanged { get; set; }
     [Parameter] public string InitialKind { get; set; } = FeedbackKinds.Bug;
+    [Parameter] public bool AllowContentReport { get; set; }
+    [Parameter] public string? ModelId { get; set; }
+    [Parameter] public FeedbackChatContext? ChatContext { get; set; }
+
+    private sealed record FeedbackImage(
+        string FileName,
+        string ContentType,
+        string Base64,
+        byte[] Bytes,
+        long Size);
+
+    private sealed class PreparedImage
+    {
+        [JsonPropertyName("base64")]
+        public string Base64 { get; set; } = "";
+        [JsonPropertyName("mime")]
+        public string Mime { get; set; } = "image/png";
+        [JsonPropertyName("size")]
+        public long Size { get; set; }
+    }
+
+    private ElementReference _dialogElement;
+    private DotNetObjectReference<FeedbackDialog>? _dotNetRef;
+    private bool _pasteBound;
+    private readonly List<FeedbackImage> _images = new();
 
     private string _kind = FeedbackKinds.Bug;
     private string _title = "";
     private string _body = "";
     private string _contact = "";
+    private bool _includeTranscript;
+    private bool _includeToolTrace;
     private bool _consent;
     private bool _busy;
     private bool _sent;
@@ -128,7 +240,23 @@
     private string? _error;
     private DataCollectionResult? _result;
 
-    private string Heading => _kind == FeedbackKinds.Feature ? "Request a feature" : "Report a bug";
+    private string Heading => _kind == FeedbackKinds.Feature
+        ? "Request a feature"
+        : _kind == FeedbackKinds.Content
+            ? "Report inappropriate content"
+            : "Report a bug";
+
+    private string DetailPlaceholder => _kind == FeedbackKinds.Feature
+        ? "What would make Wizionic better for you?"
+        : _kind == FeedbackKinds.Content
+            ? "What was inappropriate or harmful, and where did you see it?"
+            : "What happened, and what did you expect?";
+
+    private bool HasChatContext => ChatContext?.Messages is { Count: > 0 };
+    private int ChatMessageCount => ChatContext?.Messages.Count ?? 0;
+    private bool HasToolTrace => DataCollectionPayloads.HasToolTrace(ChatContext);
+    private int TraceTurnCount => ChatContext?.Messages.Count(m =>
+        !string.IsNullOrWhiteSpace(m.ToolTrace) || !string.IsNullOrWhiteSpace(m.StatsLine)) ?? 0;
 
     private bool CanSubmit =>
         _available
@@ -137,15 +265,21 @@
         && !string.IsNullOrWhiteSpace(_title)
         && !string.IsNullOrWhiteSpace(_body);
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
         if (IsVisible && !_wasVisible)
         {
             _wasVisible = true;
-            _kind = FeedbackKinds.IsValid(InitialKind) ? InitialKind : FeedbackKinds.Bug;
+            _kind = FeedbackKinds.IsValid(InitialKind)
+                    && (InitialKind != FeedbackKinds.Content || AllowContentReport)
+                ? InitialKind
+                : FeedbackKinds.Bug;
             _title = "";
             _body = "";
             _contact = "";
+            _images.Clear();
+            _includeTranscript = HasChatContext;
+            _includeToolTrace = HasToolTrace;
             _consent = false;
             _busy = false;
             _sent = false;
@@ -153,20 +287,160 @@
             _result = null;
             _availabilityChecked = false;
             _available = false;
-            try
-            {
-                _available = await DataCollection.IsAvailableAsync();
-            }
-            catch
-            {
-                _available = false;
-            }
-            _availabilityChecked = true;
+            _pasteBound = false;
+            _ = CheckAvailabilityAsync();
         }
         else if (!IsVisible && _wasVisible)
         {
             _wasVisible = false;
+            _pasteBound = false;
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (!IsVisible || _pasteBound || _dialogElement.Context is null)
+            return;
+        _pasteBound = true;
+        _dotNetRef ??= DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("setupFeedbackImagePaste", _dotNetRef, _dialogElement);
+        }
+        catch
+        {
+            _pasteBound = false;
+        }
+    }
+
+    private async Task CheckAvailabilityAsync()
+    {
+        try
+        {
+            _available = await DataCollection.IsAvailableAsync();
+        }
+        catch
+        {
+            _available = false;
+        }
+        _availabilityChecked = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PickImages()
+    {
+        if (_busy || _images.Count >= DataCollectionDefaults.MaxScreenshots)
+            return;
+        try
+        {
+            await JS.InvokeVoidAsync("eval", "document.getElementById('feedback-image-input').click()");
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private async Task OnImagesSelected(InputFileChangeEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        IReadOnlyList<Microsoft.AspNetCore.Components.Forms.IBrowserFile> files;
+        try
+        {
+            files = e.GetMultipleFiles(DataCollectionDefaults.MaxScreenshots);
+        }
+        catch (InvalidOperationException)
+        {
+            _error = $"You can attach up to {DataCollectionDefaults.MaxScreenshots} screenshots.";
+            StateHasChanged();
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            if (_images.Count >= DataCollectionDefaults.MaxScreenshots)
+            {
+                _error = $"You can attach up to {DataCollectionDefaults.MaxScreenshots} screenshots.";
+                break;
+            }
+            if (file is null)
+                continue;
+            const long maxInput = 15 * 1024 * 1024;
+            if (file.Size > maxInput)
+            {
+                _error = $"{file.Name} is too large (max 15 MB before resizing).";
+                continue;
+            }
+            try
+            {
+                using var stream = file.OpenReadStream(maxInput);
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                var base64 = Convert.ToBase64String(ms.ToArray());
+                var mime = string.IsNullOrWhiteSpace(file.ContentType) ? "image/png" : file.ContentType;
+                var dataUrl = $"data:{mime};base64,{base64}";
+                var prepared = await JS.InvokeAsync<PreparedImage>(
+                    "prepareFeedbackImage",
+                    dataUrl,
+                    DataCollectionDefaults.MaxScreenshotEdge,
+                    DataCollectionDefaults.MaxScreenshotUploadBytes);
+                AddPreparedImage(prepared.Base64, prepared.Mime, file.Name, prepared.Size);
+            }
+            catch (Exception)
+            {
+                _error = $"Could not read {file.Name}.";
+            }
+        }
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnFeedbackImageAdded(string base64, string mimeType, string? fileName, long size)
+    {
+        AddPreparedImage(base64, mimeType, fileName, size);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void AddPreparedImage(string? base64, string? mimeType, string? fileName, long size)
+    {
+        if (string.IsNullOrWhiteSpace(base64))
+            return;
+        var mime = (mimeType ?? "image/png").Split(';', 2)[0].Trim().ToLowerInvariant();
+        if (mime is not ("image/png" or "image/jpeg" or "image/webp"))
+            mime = "image/png";
+        if (_images.Count >= DataCollectionDefaults.MaxScreenshots)
+        {
+            _error = $"You can attach up to {DataCollectionDefaults.MaxScreenshots} screenshots.";
+            return;
+        }
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(base64);
+        }
+        catch
+        {
+            _error = "Could not read that screenshot.";
+            return;
+        }
+        if (bytes.Length == 0)
+            return;
+        if (bytes.Length > DataCollectionDefaults.MaxAttachmentBytes)
+        {
+            _error = "That screenshot is too large to attach.";
+            return;
+        }
+        var name = DataCollectionPayloads.SafeAttachmentFileName(fileName, mime, "screenshot");
+        _images.Add(new FeedbackImage(name, mime, base64, bytes, size > 0 ? size : bytes.Length));
+        _error = null;
+    }
+
+    private void RemoveImage(FeedbackImage image)
+    {
+        _images.Remove(image);
     }
 
     private async Task Submit()
@@ -178,12 +452,46 @@
         _error = null;
         try
         {
+            var attachments = _images
+                .Select(image => new DataCollectionAttachment(image.FileName, image.ContentType, image.Bytes))
+                .ToList();
+            if (_includeTranscript && ChatContext is not null)
+            {
+                attachments.Add(DataCollectionPayloads.CreateTextAttachment(
+                    "chat-transcript.md",
+                    "text/markdown",
+                    DataCollectionPayloads.BuildChatTranscript(ChatContext)));
+            }
+            if (_includeToolTrace && ChatContext is not null)
+            {
+                attachments.Add(DataCollectionPayloads.CreateTextAttachment(
+                    "tool-trace.txt",
+                    "text/plain",
+                    DataCollectionPayloads.BuildToolTraceLog(ChatContext)));
+            }
+            var attachmentError = DataCollectionPayloads.ValidateAttachments(attachments);
+            if (attachmentError is not null)
+            {
+                _error = attachmentError;
+                return;
+            }
+
+            var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["source"] = ChatContext is not null ? "chat" : "settings"
+            };
+            if (!string.IsNullOrWhiteSpace(ModelId))
+                metadata["model_id"] = ModelId.Trim();
+            if (_kind == FeedbackKinds.Content)
+                metadata["surface"] = "chat";
+
             var report = new FeedbackReport(
                 _kind,
                 _title,
                 _body,
-                string.IsNullOrWhiteSpace(_contact) ? null : _contact.Trim());
-            var result = await DataCollection.SubmitFeedbackAsync(report);
+                string.IsNullOrWhiteSpace(_contact) ? null : _contact.Trim(),
+                Metadata: metadata);
+            var result = await DataCollection.SubmitFeedbackAsync(report, attachments);
             if (!result.Success)
             {
                 _error = result.Error ?? "Could not send right now. Try again later.";
@@ -206,6 +514,12 @@
     {
         _busy = false;
         _error = null;
+        _images.Clear();
         await IsVisibleChanged.InvokeAsync(false);
+    }
+
+    public void Dispose()
+    {
+        _dotNetRef?.Dispose();
     }
 }

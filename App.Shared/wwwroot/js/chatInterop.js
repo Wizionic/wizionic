@@ -1082,3 +1082,134 @@ window.appVoiceListenStop = async function () {
     state.stream = null;
     state.chunks = [];
 };
+
+// --- Feedback dialog image paste / drop / compression -----------------------
+window.prepareFeedbackImage = async function (dataUrl, maxEdge, maxBytes) {
+    const match = /^data:([^;,]+)[;,]/i.exec(dataUrl || '');
+    const originalMime = (match && match[1] || 'image/png').toLowerCase();
+    const comma = (dataUrl || '').indexOf(',');
+    if (comma < 0) throw new Error('Invalid image data.');
+    const originalBase64 = dataUrl.substring(comma + 1);
+    const estimateBytes = function (b64) { return Math.floor((b64.length * 3) / 4); };
+
+    const loadImage = function (src) {
+        return new Promise(function (resolve, reject) {
+            const img = new Image();
+            img.onload = function () { resolve(img); };
+            img.onerror = function () { reject(new Error('Could not read image.')); };
+            img.src = src;
+        });
+    };
+
+    const img = await loadImage(dataUrl);
+    const longest = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const edge = maxEdge || 1920;
+    const limit = maxBytes || 4000000;
+    const originalSize = estimateBytes(originalBase64);
+    if (longest <= edge && originalSize <= limit &&
+        (originalMime === 'image/png' || originalMime === 'image/jpeg' || originalMime === 'image/webp')) {
+        return { base64: originalBase64, mime: originalMime, size: originalSize };
+    }
+
+    const scale0 = Math.min(1, edge / Math.max(1, longest));
+    let scale = scale0;
+    let last = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas is not available.');
+        ctx.drawImage(img, 0, 0, w, h);
+        for (const mime of ['image/webp', 'image/jpeg']) {
+            for (const quality of [0.9, 0.8, 0.7, 0.6, 0.5]) {
+                const out = canvas.toDataURL(mime, quality);
+                if (mime === 'image/webp' && !out.startsWith('data:image/webp')) continue;
+                const commaAt = out.indexOf(',');
+                const b64 = out.substring(commaAt + 1);
+                const size = estimateBytes(b64);
+                last = { base64: b64, mime: out.substring(5, out.indexOf(';')), size: size };
+                if (size <= limit) return last;
+            }
+        }
+        scale *= 0.75;
+    }
+    if (last && last.size <= limit) return last;
+    throw new Error('Image is too large to attach.');
+};
+
+window.setupFeedbackImagePaste = function (dotnetHelper, element) {
+    if (!element || !dotnetHelper) return;
+    if (element.__feedbackPasteBound) {
+        element.__feedbackDotNet = dotnetHelper;
+        return;
+    }
+    element.__feedbackPasteBound = true;
+    element.__feedbackDotNet = dotnetHelper;
+
+    const blobToDataUrl = function (blob) {
+        return new Promise(function (resolve, reject) {
+            const reader = new FileReader();
+            reader.onload = function (e) { resolve(e.target.result); };
+            reader.onerror = function () { reject(new Error('Could not read file.')); };
+            reader.readAsDataURL(blob);
+        });
+    };
+
+    const sendBlob = async function (blob, name) {
+        try {
+            const dataUrl = await blobToDataUrl(blob);
+            const prepared = await window.prepareFeedbackImage(dataUrl, 1920, 4000000);
+            const ext = (prepared.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+            const fileName = name || ('pasted-image-' + Date.now() + '.' + ext);
+            await element.__feedbackDotNet.invokeMethodAsync(
+                'OnFeedbackImageAdded', prepared.base64, prepared.mime, fileName, prepared.size);
+        } catch (e) {
+            console.warn('feedback image paste failed', e);
+        }
+    };
+
+    const collectImages = function (dataTransfer) {
+        const files = [];
+        if (!dataTransfer) return files;
+        if (dataTransfer.files && dataTransfer.files.length > 0) {
+            for (let i = 0; i < dataTransfer.files.length; i++) {
+                const f = dataTransfer.files[i];
+                if (f && f.type && f.type.indexOf('image/') === 0) files.push(f);
+            }
+        }
+        if (files.length === 0 && dataTransfer.items) {
+            for (let i = 0; i < dataTransfer.items.length; i++) {
+                const item = dataTransfer.items[i];
+                if (item.type && item.type.indexOf('image/') === 0) {
+                    const f = item.getAsFile && item.getAsFile();
+                    if (f) files.push(f);
+                }
+            }
+        }
+        return files;
+    };
+
+    element.addEventListener('paste', function (ev) {
+        const files = collectImages(ev.clipboardData);
+        if (files.length === 0) return;
+        ev.preventDefault();
+        for (const file of files) sendBlob(file, file.name);
+    });
+
+    element.addEventListener('dragover', function (ev) {
+        if (ev.dataTransfer && ev.dataTransfer.types &&
+            Array.prototype.indexOf.call(ev.dataTransfer.types, 'Files') >= 0) {
+            ev.preventDefault();
+        }
+    });
+
+    element.addEventListener('drop', function (ev) {
+        const files = collectImages(ev.dataTransfer);
+        if (files.length === 0) return;
+        ev.preventDefault();
+        for (const file of files) sendBlob(file, file.name);
+    });
+};
