@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace App.Core.Storage;
 
 public record ProjectFile(string Id, string Name, string Mime, int Size, int Parts, string? ConversationId, string? MessageId, long CreatedTicks = 0);
-public record ProjectInfo(string Name, string Instructions, string? Description = null);
+public record ProjectInfo(string Name, string Instructions, string? Description = null, bool UseAccountMemory = true);
 public record ProjectWorkflow(string Id, string Name, string Yaml, string? DeviceId);
 public record ProjectNoteLink(string NoteId, string? EntryId, string Title, string? ChatId = null, long CreatedTicks = 0);
 public record ProjectMediaLink(string AlbumId, string ImageId, string Title, string Mime, long CreatedTicks = 0);
@@ -19,6 +19,7 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
     private static readonly SemaphoreSlim Writes = new(1);
     public static string NewId() => "proj:" + Guid.NewGuid().ToString("N");
     public static bool IsProject(string id) => id.StartsWith("proj:") && id.Length == 37;
+    public static bool IsMemory(string id) => id.StartsWith("mem:", StringComparison.Ordinal) && id.Length >= 36;
     public static bool IsCache(string id) => id.EndsWith(":index", StringComparison.Ordinal);
     public static bool Deleted(LibraryDocument d) => d.Source?.StartsWith('Z') == true;
     public static bool IsChat(string id) => id.StartsWith("project-chat:", StringComparison.Ordinal);
@@ -58,7 +59,7 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
 
     public async Task<bool> ApplyAsync(ProjectBlock b, bool local = false)
     {
-        if (!Regex.IsMatch(b.Id, @"^proj:[0-9a-f]{32}(?::(?:f|w|n|c|s|m):[0-9a-f]{32}(?::(?:[0-9]{1,3}|index))?)?$") || (!local && IsCache(b.Id)) ||
+        if (!Regex.IsMatch(b.Id, @"^(?:proj:[0-9a-f]{32}(?::(?:f|w|n|c|s|m):[0-9a-f]{32}(?::(?:[0-9]{1,3}|index))?)?|mem:[0-9a-f]{32}(?::index)?)$") || (!local && IsCache(b.Id)) ||
             !Regex.IsMatch(b.Version, "^[VZ][0-9]{19}[0-9a-f]{32}$") || b.Name.Length > 512 || b.Bytes.Length == 0 || (!IsCache(b.Id) && b.Bytes.Length > PartSize))
             throw new InvalidDataException("Invalid project record.");
         await Writes.WaitAsync();
@@ -76,7 +77,8 @@ public sealed class ProjectStore(IDocumentStore documents, IStorageQuotaService 
             if (IsCache(b.Id) && !rows.Any(x=>x.Id==b.Id[..^6] && !Deleted(x))) return false;
             if (b.Bytes.Length > (old?.Size ?? 0) && !await quota.CanAcceptBytesAsync(b.Bytes.Length - (old?.Size ?? 0))) throw new IOException("Device storage quota exceeded.");
             await documents.PutAsync(b.Id, b.Name, "application/octet-stream", b.Bytes, b.Version, null);
-            if(b.Version.StartsWith('Z') && b.Id.Contains(":f:") && b.Id.Count(c=>c==':')==3)await documents.DeleteAsync(b.Id+":index");
+            // A tombstone invalidates every derived cache for the record (file text index, memory vector).
+            if (b.Version.StartsWith('Z')) await documents.DeleteAsync(b.Id + ":index");
             return true;
         }
         finally { Writes.Release(); }

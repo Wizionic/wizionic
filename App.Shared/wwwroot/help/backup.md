@@ -14,10 +14,10 @@ to a local folder.
   calendar.
 - **Chats** — conversations, messages, attachments, titles, and pinned/protected flags.
 - **Creations** — albums and their original images, videos, audio, and 3D models.
-- **Projects** — project records, files, note/media/chat/skill links, and project workflows.
+- **Projects** — project records, files, note/media/chat/skill links, project workflows, and memory records.
 - **Skills** — portable `SKILL.md` files and their enabled state.
 - **Workflows** — YAML definitions and enabled state.
-- **Settings** — safe categories only: about-you, memories, custom instructions, appearance,
+- **Settings** — safe categories only: about-you, custom instructions, appearance,
   model profiles, and local-AI URLs/models. API keys and tokens are not included.
 - **Browser** — bookmark folders, bookmarks, and pinned sidebar apps (desktop only).
   Browser history is not included.

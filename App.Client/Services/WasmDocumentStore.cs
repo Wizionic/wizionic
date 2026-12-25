@@ -45,7 +45,8 @@ public sealed class WasmDocumentStore : IDocumentStore
         var list = new List<LibraryDocument>();
         foreach (var m in metas)
         {
-            if (m.Id.StartsWith("proj:", StringComparison.Ordinal) != project) continue;
+            var projectLike = m.Id.StartsWith("proj:", StringComparison.Ordinal) || m.Id.StartsWith("mem:", StringComparison.Ordinal);
+            if (projectLike != project) continue;
             if (!DateTime.TryParse(m.LastUpdated, out var last))
                 last = DateTime.UtcNow;
             list.Add(new LibraryDocument(

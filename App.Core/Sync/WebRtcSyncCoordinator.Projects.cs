@@ -9,7 +9,7 @@ public sealed partial class WebRtcSyncCoordinator
     public event Action? OnProjectsChanged;
     public void ScheduleProjectSync()
     {
-        if (!AutoSyncChatHistory || _projects == null) return;
+        if ((!AutoSyncChatHistory && !AutoSyncMemories) || _projects == null) return;
         _ = DebouncedAutoSyncAsync("projects", async () =>
         {
             if (EnsureConnectedAsync != null) await EnsureConnectedAsync();
@@ -22,6 +22,9 @@ public sealed partial class WebRtcSyncCoordinator
         var ack = await LoadPeerAckStateAsync(peer);
         foreach (var row in (await _projects.IndexAsync()).Where(d => !ProjectStore.IsCache(d.Id)).OrderBy(d => d.Id))
         {
+            // Memories follow the Memories sync toggle; project records follow chat-history sync.
+            var enabled = ProjectStore.IsMemory(row.Id) ? AutoSyncMemories : AutoSyncChatHistory;
+            if (!enabled) continue;
             if (ack.GetValueOrDefault(GetAckItemKey(SyncItemKind.Project, row.Id)) == row.Source) continue;
             await EnqueueSyncAsync(peer, new SyncQueueItem { Kind = SyncItemKind.Project, ItemId = row.Id,
                 DataJson = JsonSerializer.Serialize(row), ContentFingerprint = row.Source });
@@ -45,6 +48,11 @@ public sealed partial class WebRtcSyncCoordinator
         if (json == null || json.Length > 512 * 1024) return true;
         var block = JsonSerializer.Deserialize<ProjectBlock>(json);
         if (block == null || block.Id != msg.itemId) return true;
+        if (ProjectStore.IsMemory(block.Id) && !AutoSyncMemories)
+        {
+            await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(new DataChannelMessage("project-sync-ack", itemId: block.Id, requestRevision: block.Version)));
+            return true;
+        }
         var changed = await _projects.ApplyAsync(block);
         await _webrtc.SendDataAsync(peer, SerializeDataChannelMessage(new DataChannelMessage("project-sync-ack", itemId: block.Id, requestRevision: block.Version)));
         if (changed)

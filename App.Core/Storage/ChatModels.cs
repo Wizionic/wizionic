@@ -1,3 +1,5 @@
+using App.Core.Memory;
+
 namespace App.Core.Storage;
 
 public record LocalConvo(
@@ -144,6 +146,8 @@ public record ChatMessage(
     int? NotePosition = null,
     long? NotePositionClock = null,
     List<ProjectSource>? ProjectSources = null,
-    List<ProjectSource>? ProjectOutputs = null);
+    List<ProjectSource>? ProjectOutputs = null,
+    /// <summary>Memory ids injected into this reply (resolved live in the UI; no copied memory text).</summary>
+    List<MemoryPromptRef>? UsedMemories = null);
 
 public record ProjectSource(string FileId, string Name, int Page);

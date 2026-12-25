@@ -350,6 +350,10 @@ builder.Services.AddSingleton<App.Core.UI.IUrlEmbedOverlay>(
 // WASM/MAUI; the host only needs a no-op so SSR DI can construct those components.
 builder.Services.AddSingleton<App.Core.Storage.IKeyStore>(
     _ => App.Shared.Services.NullKeyStore.Instance);
+builder.Services.AddSingleton<App.Core.Memory.IMemoryService>(
+    _ => App.Shared.Services.Memory.NullMemoryService.Instance);
+builder.Services.AddSingleton<App.Core.Memory.IMemoryConsolidationService>(
+    _ => App.Shared.Services.Memory.NullMemoryConsolidationService.Instance);
 builder.Services.AddScoped<App.Shared.Services.LocalAiCatalogWarmup>();
 // Skills storage/runner live on WASM/MAUI clients. Host only needs no-ops for SSR DI.
 builder.Services.AddSingleton<App.Core.Skills.ISkillStore>(
