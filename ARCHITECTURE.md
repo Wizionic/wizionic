@@ -732,7 +732,7 @@ Optional **Start with session** writes `~/.config/autostart/com.wizionic.app.des
 | **Catalog** | SQLite `Connectors` table → `GET /api/connectors/catalog` (DB-only; empty table ⇒ no OAuth tiles) |
 | **App credentials** | SQLite `OAuthProviders` (`ClientId` / protected secret) or env fallbacks |
 | **Flow** | Host OAuth broker (`OAuthEndpoints`) + PKCE/session handoff; user tokens land in **client KeyStore** only |
-| **MAUI** | In-app browser / URI launcher + `MauiOAuthInterceptor`; `IAppNavigation` returns to Tools after connect |
+| **MAUI** | Authenticated, no-redirect start handoff through `MauiOAuthInterceptor` → provider URL in the in-app browser / URI launcher; `IAppNavigation` returns to Tools after connect |
 | **Proxy** | `ConnectorProxyEndpoints` + `OpenApiConnectorToolSource` — curated OpenAPI tools executed with the stored access token |
 | **Sync** | Installed connector config + tokens travel in settings category **Tools** (encrypted local storage → WebRTC) |
 
