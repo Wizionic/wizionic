@@ -43,6 +43,8 @@ Add an MCP server if you want extra tools (GitHub, Notion, and so on). Discovery
 
 Gmail, Google Calendar, GitHub, Notion, Stripe, and similar **app** logins. Wizionic’s client id lives on the host; **your access token stays on this device**.
 
+Keep Wizionic signed in while connecting. If a connection fails, sign in again and retry from Tools.
+
 Enable only what you need. The model should prefer the smallest set of tools that finishes the request.
 
 ## Skills, workflows, and agents

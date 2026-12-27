@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using App.Core.Browser;
 using App.Core.Connectors;
@@ -24,6 +25,7 @@ public sealed class MauiOAuthInterceptor : IDisposable
     private readonly OAuthReturnBridge _bridge;
     private readonly IKeyStore _keys;
     private readonly HttpClient _http;
+    private readonly MauiAuthCookieStore _cookieStore;
     private readonly IOpenApiConnectorRefresher? _openApi;
     private readonly ISettingsSyncStore? _settingsSync;
     private readonly ISyncService? _sync;
@@ -41,6 +43,7 @@ public sealed class MauiOAuthInterceptor : IDisposable
         OAuthReturnBridge bridge,
         IKeyStore keys,
         HttpClient http,
+        MauiAuthCookieStore cookieStore,
         IOpenApiConnectorRefresher? openApi = null,
         ISettingsSyncStore? settingsSync = null,
         ISyncService? sync = null,
@@ -55,6 +58,7 @@ public sealed class MauiOAuthInterceptor : IDisposable
         _bridge = bridge;
         _keys = keys;
         _http = http;
+        _cookieStore = cookieStore;
         _openApi = openApi;
         _settingsSync = settingsSync;
         _sync = sync;
@@ -67,6 +71,50 @@ public sealed class MauiOAuthInterceptor : IDisposable
         _browser.UrlChanged += OnUrlChanged;
         _subscribed = true;
     }
+
+    /// <summary>
+    /// Starts OAuth through the app's authenticated HTTP session, without following the
+    /// redirect. The embedded browser has a separate cookie jar and cannot satisfy the
+    /// start endpoint's authorization requirement on its own.
+    /// </summary>
+    public async Task<string> ResolveOAuthStartUrlAsync(string url, CancellationToken ct = default)
+    {
+        using var client = new HttpClient(new PersistCookiesHandler(_cookieStore)
+        {
+            InnerHandler = new HttpClientHandler
+            {
+                CookieContainer = _cookieStore.Container,
+                UseCookies = true,
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.All
+            }
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        var statusCode = (int)response.StatusCode;
+        if (statusCode is >= 300 and <= 399)
+        {
+            var authorizationUrl = OAuthStartUrlHelper.ResolveAuthorizationUrl(
+                url, response.Headers.Location?.OriginalString);
+            if (authorizationUrl is not null)
+                return authorizationUrl;
+
+            throw new InvalidOperationException("The server returned an invalid OAuth authorization URL.");
+        }
+
+        if (response.IsSuccessStatusCode)
+            throw new InvalidOperationException("The server did not return an OAuth authorization URL.");
+
+        var body = await response.Content.ReadAsStringAsync(ct);
+        throw new InvalidOperationException(OAuthStartUrlHelper.GetErrorMessage(response.StatusCode, body));
+    }
+
+    /// <summary>Surfaces a start failure in Tools instead of leaving a blank browser page.</summary>
+    public void ShowOAuthError(string message) =>
+        FinishOAuthFlow(string.IsNullOrWhiteSpace(message) ? "Could not start OAuth." : message, isError: true);
 
     /// <summary>
     /// Open OAuth in the in-app browser. Embedded browser only mounts on /chat,
@@ -182,17 +230,21 @@ public sealed class MauiOAuthInterceptor : IDisposable
     /// <summary>Close browser pane, return to Tools, surface status banner.</summary>
     private void FinishOAuthFlow(string message, bool isError)
     {
+        var shouldCloseBrowser = _oauthFlowActive;
         _oauthFlowActive = false;
 
         void Apply()
         {
-            try
+            if (shouldCloseBrowser)
             {
-                _ = _browser.NavigateAsync("about:blank");
-            }
-            catch
-            {
-                // ignore
+                try
+                {
+                    _ = _browser.NavigateAsync("about:blank");
+                }
+                catch
+                {
+                    // ignore
+                }
             }
 
             _panel.IsOpen = false;

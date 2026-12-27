@@ -18,6 +18,32 @@ public sealed class MauiUriLauncher : IUriLauncher
         if (string.IsNullOrWhiteSpace(uri))
             return;
 
+        if (OAuthStartUrlHelper.IsStartUrl(uri))
+        {
+            string authorizationUrl;
+            try
+            {
+                authorizationUrl = await _oauth.ResolveOAuthStartUrlAsync(uri, ct);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[OAuth] Start failed: {ex.Message}");
+                var message = ex is HttpRequestException or TaskCanceledException
+                    ? "Could not reach the Wizionic server. Check your connection and try again."
+                    : ex.Message;
+                _oauth.ShowOAuthError(message);
+                return;
+            }
+
+            await OpenWithFallbackAsync(authorizationUrl, ct);
+            return;
+        }
+
+        await OpenWithFallbackAsync(uri, ct);
+    }
+
+    private async Task OpenWithFallbackAsync(string uri, CancellationToken ct)
+    {
         try
         {
             await _oauth.OpenInAppBrowserAsync(uri, ct);
