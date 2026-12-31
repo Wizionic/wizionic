@@ -196,9 +196,21 @@
             else
             {
                 <div class="gallery-toolbar">
-                    <div class="gallery-layout-toggle" title="Layout">
-                        <button type="button" class="@(layoutMode == LayoutMode.Masonry ? "active" : "")" @onclick="() => SetLayout(LayoutMode.Masonry)">Masonry</button>
-                        <button type="button" class="@(layoutMode == LayoutMode.Square ? "active" : "")" @onclick="() => SetLayout(LayoutMode.Square)">Square</button>
+                    <div class="gallery-layout-toggle" role="group" aria-label="Gallery layout">
+                        <button type="button"
+                                class="@(layoutMode == LayoutMode.Masonry ? "active" : "")"
+                                title="Masonry" aria-label="Masonry"
+                                aria-pressed="@(layoutMode == LayoutMode.Masonry ? "true" : "false")"
+                                @onclick="() => SetLayout(LayoutMode.Masonry)">
+                            <i class="bi bi-columns-gap" aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                class="@(layoutMode == LayoutMode.Square ? "active" : "")"
+                                title="Square" aria-label="Square"
+                                aria-pressed="@(layoutMode == LayoutMode.Square ? "true" : "false")"
+                                @onclick="() => SetLayout(LayoutMode.Square)">
+                            <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>
+                        </button>
                     </div>
                     <span style="font-size:0.8rem; color:var(--cf-text-muted);">@LiveImages.Count item(s)</span>
                 </div>

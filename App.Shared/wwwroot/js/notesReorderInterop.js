@@ -119,6 +119,7 @@ window.appNotesReorder = window.appNotesReorder || {
 // Last-selected notebook + Ctrl/Cmd+S while the Notes page is mounted.
 window.appNotesUi = window.appNotesUi || (function () {
     const BASE_STORAGE_KEY = 'app-last-notebook-id';
+    const BASE_LAYOUT_STORAGE_KEY = 'app-notes-layout-mode';
 
     let storagePrefix = '';
     let saveHandler = null;
@@ -174,6 +175,15 @@ window.appNotesUi = window.appNotesUi || (function () {
         writeStorage(storageKey(), id || '');
     }
 
+    function getLayoutMode() {
+        const value = readStorage((storagePrefix || '') + BASE_LAYOUT_STORAGE_KEY);
+        return value && value.trim().toLowerCase() === 'two' ? 'two' : 'single';
+    }
+
+    function setLayoutMode(mode) {
+        writeStorage((storagePrefix || '') + BASE_LAYOUT_STORAGE_KEY, mode === 'two' ? 'two' : 'single');
+    }
+
     function onKeyDown(event) {
         if (!(event.ctrlKey || event.metaKey))
             return;
@@ -227,6 +237,8 @@ window.appNotesUi = window.appNotesUi || (function () {
         setStoragePrefix: setStoragePrefix,
         getLastNotebookId: getLastNotebookId,
         setLastNotebookId: setLastNotebookId,
+        getLayoutMode: getLayoutMode,
+        setLayoutMode: setLayoutMode,
         bindSaveHotkey: bindSaveHotkey,
         unbindSaveHotkey: unbindSaveHotkey,
         getScrollTop: getScrollTop,

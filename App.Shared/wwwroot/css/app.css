@@ -5960,6 +5960,65 @@ body .message-bot,
     padding: 0;
 }
 
+.notes-toolbar {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: var(--chat-max-width, 1080px);
+    margin: 0 auto;
+    padding: 0.75rem 1rem 0;
+    display: flex;
+    justify-content: flex-start;
+    box-sizing: border-box;
+}
+
+.notes-entry-list {
+    min-width: 0;
+}
+
+.notes-entry-list--two-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2rem 1rem;
+    align-items: start;
+}
+
+.notes-entry-list--two-columns > .message-row {
+    min-width: 0;
+    margin-bottom: 0 !important;
+}
+
+.notes-entry-list--two-columns .note-entry-wrap,
+.notes-entry-list--two-columns .note-entry-surface {
+    min-width: 0;
+}
+
+.notes-entry-list--two-columns .quill-editor-host .ql-toolbar.ql-snow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.notes-entry-list--two-columns .quill-editor-host .ql-toolbar.ql-snow::after {
+    display: none;
+}
+
+@media (max-width: 1100px) {
+    .notes-entry-list--two-columns {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (min-width: 1101px) {
+    .notes-toolbar--wide {
+        max-width: none;
+    }
+
+    body .chat-container.notes-container--two-columns {
+        max-width: none !important;
+    }
+}
+
 /* Notes: keep the reading position stable when an entry swaps between display and edit mode. */
 .chat-container.notes-container {
     overflow-anchor: none;
@@ -6032,7 +6091,8 @@ body .message-bot,
     flex-shrink: 0;
 }
 
-.gallery-layout-toggle {
+.gallery-layout-toggle,
+.notes-layout-toggle {
     display: inline-flex;
     gap: 4px;
     background: var(--color-bg-muted, rgba(0,0,0,0.04));
@@ -6040,20 +6100,34 @@ body .message-bot,
     padding: 2px;
 }
 
-.gallery-layout-toggle button {
+.gallery-layout-toggle button,
+.notes-layout-toggle button {
     border: none;
     background: transparent;
     color: var(--cf-text-muted);
-    padding: 4px 10px;
+    padding: 4px;
+    min-width: 2rem;
+    min-height: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 1rem;
+    line-height: 1;
 }
 
-.gallery-layout-toggle button.active {
+.gallery-layout-toggle button.active,
+.notes-layout-toggle button.active {
     background: var(--color-bubble-user, #fff);
     color: var(--color-text);
     box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.gallery-layout-toggle button i,
+.notes-layout-toggle button i {
+    font-size: 1rem;
+    line-height: 1;
 }
 
 .gallery-content {

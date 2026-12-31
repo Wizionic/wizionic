@@ -177,12 +177,34 @@
             }
             else
             {
-                <div class="chat-container notes-container" @ref="chatContainer">
+                @if (!string.IsNullOrEmpty(activeNoteId))
+                {
+                    <div class="notes-toolbar @(notesLayoutMode == NoteLayoutMode.TwoColumns ? "notes-toolbar--wide" : "")">
+                        <div class="notes-layout-toggle" role="group" aria-label="Note entry layout">
+                            <button type="button"
+                                    class="@(notesLayoutMode == NoteLayoutMode.SingleColumn ? "active" : "")"
+                                    title="One column" aria-label="One column"
+                                    aria-pressed="@(notesLayoutMode == NoteLayoutMode.SingleColumn ? "true" : "false")"
+                                    @onclick="() => SetNotesLayoutAsync(NoteLayoutMode.SingleColumn)">
+                                <i class="bi bi-view-list" aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    class="@(notesLayoutMode == NoteLayoutMode.TwoColumns ? "active" : "")"
+                                    title="Two columns" aria-label="Two columns"
+                                    aria-pressed="@(notesLayoutMode == NoteLayoutMode.TwoColumns ? "true" : "false")"
+                                    @onclick="() => SetNotesLayoutAsync(NoteLayoutMode.TwoColumns)">
+                                <i class="bi bi-layout-split" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                }
+                <div class="chat-container notes-container @(notesLayoutMode == NoteLayoutMode.TwoColumns ? "notes-container--two-columns" : "")" @ref="chatContainer">
                     @if (!string.IsNullOrEmpty(_saveError)) { <div role="alert">@_saveError</div> }
                     @foreach (var draft in _recoveredDrafts)
                     {
                         <button type="button" @onclick="() => RecoverDraftAsync(draft)">Recover unsaved edit</button>
                     }
+                    <div class="notes-entry-list @(notesLayoutMode == NoteLayoutMode.TwoColumns ? "notes-entry-list--two-columns" : "")">
                     @for (var i = 0; i < currentNoteMessages.Count; i++)
                     {
                         var msg = currentNoteMessages[i];
@@ -399,6 +421,7 @@
                         
 
                     }
+                    </div>
                 </div>
             }
         </div>
@@ -651,6 +674,7 @@
     private int? pendingDeleteAudioEntryIndex;
 
     private int? openEntryMenuIndex;
+    private NoteLayoutMode notesLayoutMode = NoteLayoutMode.SingleColumn;
     private string? backgroundEntryId;
     private string backgroundChoice = "theme";
     private string backgroundColor = "#ffffff";
@@ -705,6 +729,8 @@
             try
             {
                 await UiStorageNamespace.ApplyAsync(JS, AuthService);
+                var layout = await JS.InvokeAsync<string>("appNotesUi.getLayoutMode");
+                notesLayoutMode = NoteLayoutRules.Parse(layout);
                 var lastId = await JS.InvokeAsync<string>("appNotesUi.getLastNotebookId");
                 if (!string.IsNullOrEmpty(lastId) && notes.Any(n => n.Id == lastId))
                     activeNoteId = lastId;
@@ -1606,6 +1632,19 @@
             await LoadNote(id);
         }
         await SidebarState.CollapseIfMobileAsync(JS);
+    }
+
+    private async Task SetNotesLayoutAsync(NoteLayoutMode mode)
+    {
+        notesLayoutMode = mode;
+        try
+        {
+            await JS.InvokeVoidAsync("appNotesUi.setLayoutMode", NoteLayoutRules.ToStorageValue(mode));
+        }
+        catch
+        {
+            // The layout still applies for this page session if storage is unavailable.
+        }
     }
 
     private async Task PersistLastNotebookIdAsync(string? id)
