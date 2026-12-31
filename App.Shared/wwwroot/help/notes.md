@@ -21,7 +21,9 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 - After a pause in typing, the editor saves an encrypted draft on this device. If editing was interrupted, reopen the notebook and choose **Recover unsaved edit**. Use the check mark or **Ctrl+S** to commit your edit before closing the app.
 - If two devices change the same entry independently, Notes keeps one version and stores the other as an **Earlier version** on that entry. Open it from the entry's date line to compare, restore, or dismiss it. Earlier versions stay out of search, out of the notebook body, and out of the sync payload.
 - The date line shows when an entry was last edited, with its creation time when the two differ.
-- Note paper and default text follow the app theme. Colors you apply in the editor stay as you set them.
+- Each entry can use **⋮ → Background…** to choose **Theme**, **Light**, or a **Custom color**. Theme keeps the current app-theme behavior; custom colors include readable text and controls.
+- Use the clipboard icon beside an entry to copy the whole entry as plain text. While editing, **Copy selection** copies the selected text, and right-clicking a selection offers **Copy as plain text** and **Copy as formatted text**. A confirmation appears after copying.
+- **Paste as plain text** on the editor toolbar pastes without inherited formatting. If clipboard reading is blocked, it asks you to press Ctrl+V for one plain-text paste.
 - Screenshots pasted into a note are stored once per device and synced by content, so editing the text around a picture no longer re-sends the picture. A device still on an older build may show a missing image until it is updated.
 - Drag to reorder when the UI allows it. Entry order stays on the device you set it on; only the text syncs.
 - Sign in if you want the same notebooks on another device via [sync](/help/sync).

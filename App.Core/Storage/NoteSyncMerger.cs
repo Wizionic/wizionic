@@ -123,11 +123,14 @@ public static class NoteSyncMerger
 
             // Positions are presentation state, not content: only a local save may change them.
             var positionFrom = preferIncoming ? m : l;
+            var background = PickBackground(l, m);
             rows[id] = winner with
             {
                 NoteAncestors = ancestry,
                 NotePosition = positionFrom.NotePosition,
-                NotePositionClock = positionFrom.NotePositionClock
+                NotePositionClock = positionFrom.NotePositionClock,
+                NoteBackgroundColor = background.Color,
+                NoteBackgroundChangedTicks = background.Clock
             };
         }
 
@@ -150,6 +153,36 @@ public static class NoteSyncMerger
         cmp = string.CompareOrdinal(ah, bh);
         if (cmp != 0) return cmp > 0 ? a : b;
         return string.CompareOrdinal(a.ItemId ?? "", b.ItemId ?? "") >= 0 ? a : b;
+    }
+
+    private static (string? Color, long Clock, bool HasMetadata) Background(ChatMessage m)
+    {
+        var color = NotePaperStyle.NormalizeColor(m.NoteBackgroundColor);
+        var hasMetadata = m.NoteBackgroundChangedTicks.HasValue || m.NoteBackgroundColor is not null;
+        var clock = m.NoteBackgroundChangedTicks ??
+                    (m.NoteBackgroundColor is not null ? m.ModifiedAt?.Ticks ?? m.Timestamp?.Ticks ?? 0 : 0);
+        return (color, clock, hasMetadata);
+    }
+
+    /// <summary>Resolves paper independently from text so color-only edits do not create conflicts.</summary>
+    private static (string? Color, long? Clock) PickBackground(ChatMessage a, ChatMessage b)
+    {
+        var first = Background(a);
+        var second = Background(b);
+        if (!first.HasMetadata && !second.HasMetadata)
+            return (null, null);
+
+        if (first.Clock != second.Clock)
+            return first.Clock > second.Clock ? (first.Color, first.Clock) : (second.Color, second.Clock);
+
+        var colorComparison = string.CompareOrdinal(first.Color ?? "", second.Color ?? "");
+        if (colorComparison != 0)
+            return colorComparison > 0 ? (first.Color, first.Clock) : (second.Color, second.Clock);
+
+        if (first.HasMetadata != second.HasMetadata)
+            return first.HasMetadata ? (first.Color, first.Clock) : (second.Color, second.Clock);
+
+        return (first.Color, first.Clock);
     }
 
     private static bool SameVisibleContent(ChatMessage a, ChatMessage b) =>

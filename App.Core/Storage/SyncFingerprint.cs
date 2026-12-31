@@ -58,7 +58,9 @@ public static class SyncFingerprint
           .Append(m.DeletedAt?.Ticks.ToString() ?? "0").Append('\u001f')
           .Append(m.Timestamp?.Ticks.ToString() ?? "0").Append('\u001f')
           .Append(m.ModifiedAt?.Ticks.ToString() ?? "0").Append('\u001f')
-          .Append(m.ModelUsed ?? "").Append('\u001f');
+          .Append(m.ModelUsed ?? "").Append('\u001f')
+          .Append(NotePaperStyle.NormalizeColor(m.NoteBackgroundColor) ?? "").Append('\u001f')
+          .Append(m.NoteBackgroundChangedTicks?.ToString() ?? "0").Append('\u001f');
         if (m.Attachments is { Count: > 0 })
         {
             foreach (var a in m.Attachments)

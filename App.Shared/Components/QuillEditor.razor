@@ -108,6 +108,10 @@
 
     public Task<string> GetText() => QuillInterop.GetTextAsync(JS, _editorElement).AsTask();
 
+    public Task CopySelection() => QuillInterop.CopySelectionAsync(JS, _editorElement).AsTask();
+
+    public Task PastePlainText() => QuillInterop.PastePlainTextAsync(JS, _editorElement).AsTask();
+
     public Task InsertText(string text) => QuillInterop.InsertTextAsync(JS, _editorElement, text ?? "").AsTask();
 
     public Task InsertHtml(string html) => QuillInterop.InsertHtmlAsync(JS, _editorElement, html ?? "").AsTask();

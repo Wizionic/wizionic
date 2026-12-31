@@ -33,6 +33,12 @@ internal static class QuillInterop
     public static ValueTask<string> GetTextAsync(IJSRuntime js, ElementReference editorElement) =>
         js.InvokeAsync<string>($"{JsPrefix}getQuillText", editorElement);
 
+    public static ValueTask CopySelectionAsync(IJSRuntime js, ElementReference editorElement) =>
+        js.InvokeVoidAsync($"{JsPrefix}copySelection", editorElement);
+
+    public static ValueTask PastePlainTextAsync(IJSRuntime js, ElementReference editorElement) =>
+        js.InvokeVoidAsync($"{JsPrefix}pastePlainText", editorElement);
+
     public static ValueTask DestroyQuillAsync(IJSRuntime js, ElementReference editorElement) =>
         js.InvokeVoidAsync($"{JsPrefix}destroyQuill", editorElement);
 

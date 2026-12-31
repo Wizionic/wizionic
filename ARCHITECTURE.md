@@ -132,14 +132,15 @@ No memory text, sources, vectors, or extraction data are stored on wizionic.com.
 | **Store** | `INoteStore` — WASM IndexedDB / MAUI SQLite; bodies AES-GCM encrypted; titles cleartext |
 | **Dictation** | Mic on the Quill toolbar; rolling ~25s STT windows via `ISpeechTranscriptionService`. Model is `UserProfileSettings.NotesSttModelId` (Settings → Voice), not the Chat profile STT slot |
 | **Lecture audio** | MAUI only: `INoteAudioStore` encrypted opus/webm blobs in `note_audio_*` tables. Device-local (not WebRTC). WASM is dictation-only |
-| **Theme** | Note paper and default ink follow the app theme; authored inline colors stay as written |
+| **Theme** | Default paper and ink follow the app theme. Each entry may override them with validated `NoteBackgroundColor` / `NoteBackgroundChangedTicks`; `NotePaperStyle` produces readable CSS variables. Authored inline colors stay as written |
+| **Clipboard** | Whole-entry and Quill-selection plain-text copy, right-click plain-text and formatted-text copying, and plain-text paste with a one-shot Ctrl+V fallback are implemented in `quillInterop.js` |
 | **Chat handoff** | “Add to notes” from chat; Notes → Chat “Edit with AI” (`INotesChatHandoff`); optional images via `IConversationMediaBuffer` |
 | **AI tools** | `NotesToolModule`: `search_notes`, `list_notebooks`, `list_note_entries`, `create_notebook`, `add_note_entry`, `append_to_note_entry`, `update_note_entry` |
 | **Search** | `INotesSearchService` decrypt-on-search over unlocked notebooks (no plaintext FTS on disk) |
 | **Deletion** | Entry/notebook/recording deletes no longer run automatic storage compaction (`VACUUM` stays an explicit Sync-page action on a worker thread). Delete confirmation stays open with the shared busy state. |
 | **Routing** | Attached when `ContextualRequestRouter.MessageSuggestsNotesTools` (or AI router picks `Notes`) |
 | **Protection** | Password-protected notebooks blocked for tools until unlocked in the UI |
-| **Sync** | Auto-sync after a **dirty** local save via `INotesSyncBridge` (click-to-edit with no HTML change does not stamp `ModifiedAt` or enqueue). Entry merge is `NoteSyncMerger` (per-entry LWW). Notebook titles LWW via `TitleChangedTicks` (placeholder/id titles never overwrite a real name). Note items jump the WebRTC queue ahead of gallery images. Audio bytes do not sync |
+| **Sync** | Auto-sync after a **dirty** local save via `INotesSyncBridge` (click-to-edit with no HTML change does not stamp `ModifiedAt` or enqueue). Entry merge is `NoteSyncMerger` (per-entry LWW). Background metadata is included in entry fingerprints and resolved independently from text conflicts. Notebook titles LWW via `TitleChangedTicks` (placeholder/id titles never overwrite a real name). Note items jump the WebRTC queue ahead of gallery images. Audio bytes do not sync |
 
 ### Creations (Gallery albums + AI tools)
 
@@ -1280,7 +1281,7 @@ Notes are notebooks of entries (`ItemId`, `ModifiedAt`, HTML body). Incoming not
 4. If the merge still differs from what the peer sent, auto-sync **pushes the merged notebook back** so peers converge.
 5. Open editors fold the draft into memory and re-merge on `OnNotesChanged` so unsaved typing is not wiped by a remote apply.
 
-Same-entry concurrent HTML edits can still lose one body (LWW by time). Gallery/calendar use their own accept/merge helpers (`GallerySyncMerger`, `CalendarSyncMerger`).
+Same-entry concurrent HTML edits can still lose one body (LWW by time). Per-entry paper metadata uses `NoteBackgroundChangedTicks` for deterministic last-write-wins resolution: a color-only change updates the revision without creating a text conflict, and `null` means the app theme. Gallery/calendar use their own accept/merge helpers (`GallerySyncMerger`, `CalendarSyncMerger`).
 
 ### AI relay (WebRTC)
 A phone/tablet without Ollama can designate another online device as **AI server**. Chat completions for that client are sent over a dedicated DataChannel (`app-ai-proxy`) to the peer running local models (same P2P idea as item sync; still not stored on the hub).
