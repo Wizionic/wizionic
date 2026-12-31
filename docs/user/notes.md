@@ -11,6 +11,7 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 
 - Create a notebook, then add entries. The editor is rich text (Quill).
 - Click or tap an entry to edit. The check mark or **Ctrl+S** (**Cmd+S** on Mac) saves and closes the editor.
+- Use the layout icons above the entries to switch between **One column** (the default) and **Two columns**. Two columns uses the full available width, and narrow windows fall back to one column. Editing stays in the entry's column so the neighboring entry remains visible. The choice is remembered on this device.
 - A note linked to a project can also be edited from the project's side preview with the basic formatting toolbar. AI editing, dictation, and earlier versions stay on this Notes page. See [Projects and files](/help/documents).
 - While editing, the stars button on the toolbar opens Chat with that note available to the AI. Summaries stay in chat until you explicitly ask to save or overwrite the notebook.
 - The mic on the toolbar dictates into the entry. It stays on until you click it again or click outside the note. Pick the speech-to-text model under [Settings → Voice](/help/settings-voice).
@@ -25,7 +26,7 @@ Notebooks and entries live on this device. Bodies are encrypted; titles may be c
 - Use the clipboard icon beside an entry to copy the whole entry as plain text. While editing, **Copy selection** copies the selected text, and right-clicking a selection offers **Copy as plain text** and **Copy as formatted text**. A confirmation appears after copying.
 - **Paste as plain text** on the editor toolbar pastes without inherited formatting. If clipboard reading is blocked, it asks you to press Ctrl+V for one plain-text paste.
 - Screenshots pasted into a note are stored once per device and synced by content, so editing the text around a picture no longer re-sends the picture. A device still on an older build may show a missing image until it is updated.
-- Drag to reorder when the UI allows it. Entry order stays on the device you set it on; only the text syncs.
+- Use the up/down arrows on an entry to move it in the notebook. Drag to reorder when the UI allows it. Entry order stays on the device you set it on; only the text syncs.
 - Sign in if you want the same notebooks on another device via [sync](/help/sync).
 
 ## Password-protected notebooks

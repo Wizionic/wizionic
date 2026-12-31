@@ -129,6 +129,7 @@ No memory text, sources, vectors, or extraction data are stored on wizionic.com.
 | Piece | Detail |
 |-------|--------|
 | **UI** | `NotesPage.razor` (`/notes`) - notebooks, Quill HTML entries, floating add; click-to-edit; last notebook restored on this device; collapsible sidebar search panel opened from a header magnifier icon (Find in notes / Ask my notes). Editing is shared with the Projects preview via `NoteEntryEditor` (mount baseline, draft checkpoints, commit/sync) and `NoteEntryContent` (read-only rendering) |
+| **Layout** | **One column** default; optional **Two columns** CSS grid in row-major order that uses the full available workspace width instead of the centered chat-width cap. The preference is stored per user in `localStorage` via `appNotesUi`, narrow viewports fall back to one column, and an edited entry stays in its column |
 | **Store** | `INoteStore` — WASM IndexedDB / MAUI SQLite; bodies AES-GCM encrypted; titles cleartext |
 | **Dictation** | Mic on the Quill toolbar; rolling ~25s STT windows via `ISpeechTranscriptionService`. Model is `UserProfileSettings.NotesSttModelId` (Settings → Voice), not the Chat profile STT slot |
 | **Lecture audio** | MAUI only: `INoteAudioStore` encrypted opus/webm blobs in `note_audio_*` tables. Device-local (not WebRTC). WASM is dictation-only |
@@ -1277,7 +1278,7 @@ Notes are notebooks of entries (`ItemId`, `ModifiedAt`, HTML body). Incoming not
 
 1. `NoteSyncMerger` unions local + remote entries by `ItemId`.
 2. When the same entry exists on both sides, **last-write-wins** uses the newer of `ModifiedAt` / `DeletedAt` / `Timestamp`.
-3. Local-only and remote-only entries are both kept; local order is preserved and remote-only entries are appended.
+3. Local-only and remote-only entries are both kept; local display order comes from `NotePosition` (stripped from sync) via `OrderForDisplay` when loading and after merging, and remote-only entries are appended.
 4. If the merge still differs from what the peer sent, auto-sync **pushes the merged notebook back** so peers converge.
 5. Open editors fold the draft into memory and re-merge on `OnNotesChanged` so unsaved typing is not wiped by a remote apply.
 

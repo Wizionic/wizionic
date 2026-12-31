@@ -36,6 +36,17 @@ public static class NoteSyncMerger
         }).ToList();
     }
 
+    /// <summary>
+    /// Applies the local display order. Positioned entries come first in position order;
+    /// legacy or newly added entries without a position follow in their existing order.
+    /// </summary>
+    public static List<ChatMessage> OrderForDisplay(IEnumerable<ChatMessage> entries) =>
+        entries.Select((entry, index) => (Entry: entry, Index: index))
+            .OrderBy(item => item.Entry.NotePosition ?? int.MaxValue)
+            .ThenBy(item => item.Index)
+            .Select(item => item.Entry)
+            .ToList();
+
     private static string Version(ChatMessage m) => SyncFingerprint.ForEntry(m);
 
     public static ChatMessage Edited(ChatMessage original, ChatMessage edit) => edit with
@@ -137,10 +148,9 @@ public static class NoteSyncMerger
         foreach (var entry in local) Add(entry);
         foreach (var entry in remote) Add(entry);
 
-        var entries = order
+        var entries = OrderForDisplay(order
             .Where(rows.ContainsKey)
-            .Select(id => rows[id])
-            .ToList();
+            .Select(id => rows[id]));
         return new MergeResult(entries, conflicts);
     }
 

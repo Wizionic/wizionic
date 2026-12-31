@@ -182,7 +182,8 @@ public abstract class TransactionalNoteStore(IAuthService auth, ICryptoService c
         if (row.Content is null && (row.Meta == null || !string.IsNullOrEmpty(row.Meta.DeletedAt))) return [];
         if (string.IsNullOrEmpty(row.Content)) throw new InvalidDataException("Notebook body is missing.");
         var json = await crypto.DecryptAsync(await auth.GetOrCreateHistoryEncryptionKeyAsync(), row.Content, ct);
-        return NoteSyncMerger.Normalize(JsonSerializer.Deserialize<List<ChatMessage>>(json) ?? throw new InvalidDataException("Invalid notebook body."));
+        return NoteSyncMerger.OrderForDisplay(NoteSyncMerger.Normalize(
+            JsonSerializer.Deserialize<List<ChatMessage>>(json) ?? throw new InvalidDataException("Invalid notebook body.")));
     }
 
     public async Task<List<ChatMessage>> LoadNoteAsync(string id, CancellationToken ct = default) =>
