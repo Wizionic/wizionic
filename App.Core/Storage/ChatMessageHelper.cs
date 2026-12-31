@@ -42,6 +42,23 @@ public static class ChatMessageHelper
         };
     }
 
+    /// <summary>Changes only the optional paper presentation of a note entry.</summary>
+    public static ChatMessage SetNoteBackground(ChatMessage msg, string? color, DateTime? now = null)
+    {
+        var normalized = NotePaperStyle.NormalizeColor(color);
+        if (!string.IsNullOrWhiteSpace(color) && normalized is null)
+            throw new ArgumentException("Invalid note background color.", nameof(color));
+
+        var timestamp = now ?? DateTime.UtcNow;
+        return msg with
+        {
+            NoteBackgroundColor = normalized,
+            NoteBackgroundChangedTicks = timestamp.Ticks,
+            ModifiedAt = timestamp,
+            Timestamp = msg.Timestamp ?? timestamp
+        };
+    }
+
     public static long GetLatestContentTicks(IEnumerable<ChatMessage> messages)
     {
         long max = 0;

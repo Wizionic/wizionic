@@ -148,6 +148,10 @@ public record ChatMessage(
     List<ProjectSource>? ProjectSources = null,
     List<ProjectSource>? ProjectOutputs = null,
     /// <summary>Memory ids injected into this reply (resolved live in the UI; no copied memory text).</summary>
-    List<MemoryPromptRef>? UsedMemories = null);
+    List<MemoryPromptRef>? UsedMemories = null,
+    /// <summary>Optional per-entry paper color. Null follows the app theme.</summary>
+    string? NoteBackgroundColor = null,
+    /// <summary>UTC ticks of the last intentional background change (null = legacy).</summary>
+    long? NoteBackgroundChangedTicks = null);
 
 public record ProjectSource(string FileId, string Name, int Page);

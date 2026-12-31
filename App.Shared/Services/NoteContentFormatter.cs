@@ -45,6 +45,16 @@ public static class NoteContentFormatter
         return IsHtml(contentFormat) ? content : Markdown.ToHtml(content, Pipeline);
     }
 
+    /// <summary>Converts an entry to the plain text used by copy and plain-text paste actions.</summary>
+    public static string ToPlainText(string? content, string? contentFormat)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return "";
+
+        var html = IsHtml(contentFormat) ? content : Markdown.ToHtml(content, Pipeline);
+        return NotesChatContext.HtmlToPlain(html);
+    }
+
     /// <summary>
     /// AI-only: convert model markdown/HTML into Quill-friendly HTML.
     /// Does not run on manual editor saves. Consecutive blank paragraphs collapse to one

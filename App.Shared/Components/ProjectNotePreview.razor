@@ -63,6 +63,7 @@
                     </div>
 
                     <div class="note-entry-surface @(isEditing ? "note-editing" : "")"
+                         style="@NotePaperStyle.CssVariables(current.NoteBackgroundColor)"
                          @onclick="() => StartEditAsync(current)"
                          @onclick:stopPropagation="true">
                         @if (isEditing)

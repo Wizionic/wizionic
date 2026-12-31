@@ -311,6 +311,12 @@ else
         }
     }
 
+    public Task CopySelection() =>
+        quillEditor?.CopySelection() ?? Task.CompletedTask;
+
+    public Task PastePlainText() =>
+        quillEditor?.PastePlainText() ?? Task.CompletedTask;
+
     public Task InsertText(string text) =>
         quillEditor?.InsertText(text) ?? Task.CompletedTask;
 

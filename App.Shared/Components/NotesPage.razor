@@ -205,6 +205,10 @@
                                         }
                                         else
                                         {
+                                            <button type="button" class="menu-button note-action-btn note-copy-entry-btn" title="Copy entry" aria-label="Copy entry"
+                                                    @onclick="() => CopyEntryAsync(capturedIndex)" @onclick:stopPropagation="true">
+                                                <i class="cf-icon bi bi-clipboard"></i>
+                                            </button>
                                             <button type="button" class="menu-button note-action-btn" @onclick="async () => await StartEdit(capturedIndex)" title="Edit">
                                                 <i class="cf-icon bi bi-pencil"></i>
                                             </button>
@@ -231,6 +235,10 @@
                                                         <div @onclick="() => OpenMoveNotebookDialog(capturedIndex)">
                                                             <button type="button" class="menu-button"><i class="cf-icon bi bi-arrow-right-square"></i></button>
                                                             Move note entry
+                                                        </div>
+                                                        <div @onclick="() => OpenBackgroundDialog(capturedIndex)">
+                                                            <button type="button" class="menu-button"><i class="cf-icon bi bi-palette"></i></button>
+                                                            Background…
                                                         </div>
                                                     </div>
                                                     <div class="menu-overlay" @onclick="CloseEntryMenu"></div>
@@ -268,6 +276,7 @@
                                         }
                                     </div>
                                      <div class="note-entry-surface @(isEditing ? "note-editing" : "")"
+                                         style="@NotePaperStyle.CssVariables(msg.NoteBackgroundColor)"
                                          @onclick="() => OnNoteBodyClick(capturedIndex)"
                                          @onclick:stopPropagation="true">
                                         @if (isEditing)
@@ -284,7 +293,15 @@
                                                              Mounted="RestorePendingScroll">
                                                 <ToolbarExtras>
                                                     <span class="ql-formats">
-                                                        <button type="button" class="note-ai-toolbar-btn" title="Edit with AI"
+                                                        <button type="button" class="note-ai-toolbar-btn note-clipboard-btn" title="Copy selection" aria-label="Copy selection"
+                                                                 @onclick="CopySelectionAsync" @onclick:stopPropagation="true">
+                                                             <i class="bi bi-clipboard"></i>
+                                                         </button>
+                                                         <button type="button" class="note-ai-toolbar-btn note-clipboard-btn" title="Paste as plain text" aria-label="Paste as plain text"
+                                                                 @onclick="PastePlainTextAsync" @onclick:stopPropagation="true">
+                                                             <i class="bi bi-clipboard2"></i>
+                                                         </button>
+                                                         <button type="button" class="note-ai-toolbar-btn" title="Edit with AI"
                                                                 @onclick="OpenCurrentNoteInChat"
                                                                 @onclick:stopPropagation="true">
                                                             <i class="bi bi-stars"></i>
@@ -462,6 +479,39 @@
         <div class="menu-overlay" @onclick="CloseExportAllMenu"></div>
     }
 
+    @if (backgroundEntryId is not null)
+    {
+        <div class="newnote-overlay" @onclick="CancelBackgroundDialog">
+            <div class="newnote-modal" @onclick:stopPropagation>
+                <h4 style="margin:0 0 12px 0;font-size:1.1rem;color:var(--color-text);">Note background</h4>
+                <p style="font-size:0.85rem;color:var(--cf-text-muted);margin:0 0 12px 0;">
+                    Choose a paper color for this entry. Theme follows the app.
+                </p>
+                <label for="note-background-choice" style="display:block;margin-bottom:6px;font-size:0.85rem;">Background</label>
+                <select id="note-background-choice" class="form-control" @bind="backgroundChoice">
+                    <option value="theme">Theme</option>
+                    <option value="light">Light</option>
+                    <option value="custom">Custom color</option>
+                </select>
+                @if (backgroundChoice == "custom")
+                {
+                    <label for="note-background-color" style="display:block;margin:12px 0 6px;font-size:0.85rem;">Color</label>
+                    <input id="note-background-color" type="color" class="form-control"
+                           style="width:4rem;height:2.5rem;padding:0.2rem;" @bind="backgroundColor" />
+                }
+                @if (!string.IsNullOrEmpty(backgroundError))
+                {
+                    <div role="alert" style="color:var(--cf-error-fg);margin-top:8px;font-size:0.85rem;">@backgroundError</div>
+                }
+                <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
+                    <button type="button" class="newnote-btn newnote-btn-secondary" @onclick="CancelBackgroundDialog">Cancel</button>
+                    <button type="button" class="newnote-btn newnote-btn-primary" @onclick="ApplyBackgroundAsync"
+                            disabled="@(backgroundChoice == "custom" && NotePaperStyle.NormalizeColor(backgroundColor) is null)">Apply</button>
+                </div>
+            </div>
+        </div>
+    }
+
     <ConfirmDialog IsVisible="showDeleteConfirm"
                    Title="@deleteConfirmTitle"
                    Message="@deleteConfirmMessage"
@@ -601,6 +651,10 @@
     private int? pendingDeleteAudioEntryIndex;
 
     private int? openEntryMenuIndex;
+    private string? backgroundEntryId;
+    private string backgroundChoice = "theme";
+    private string backgroundColor = "#ffffff";
+    private string? backgroundError;
     private string entryPopupStyle = "";
     private bool openMoveNotebookDialog;
     private string moveSourceNoteId = "";
@@ -1012,6 +1066,150 @@
     }
 
     private Task OnNoteBodyClick(int index) => StartEdit(index);
+
+    private void OpenBackgroundDialog(int index)
+    {
+        if (index < 0 || index >= currentNoteMessages.Count)
+            return;
+
+        CloseEntryMenu();
+        var msg = currentNoteMessages[index];
+        var normalized = NotePaperStyle.NormalizeColor(msg.NoteBackgroundColor);
+        backgroundEntryId = msg.ItemId;
+        backgroundColor = normalized ?? "#ffffff";
+        backgroundChoice = msg.NoteBackgroundColor is null ? "theme" : normalized == "#ffffff" ? "light" : "custom";
+        backgroundError = null;
+    }
+
+    private void CancelBackgroundDialog()
+    {
+        backgroundEntryId = null;
+        backgroundError = null;
+    }
+
+    private async Task ApplyBackgroundAsync()
+    {
+        if (backgroundEntryId is not string entryId || activeNoteId is not string notebookId)
+            return;
+        var color = backgroundChoice switch
+        {
+            "theme" => (string?)null,
+            "light" => "#ffffff",
+            _ => NotePaperStyle.NormalizeColor(backgroundColor)
+        };
+        if (backgroundChoice == "custom" && color is null)
+        {
+            backgroundError = "Choose a valid color.";
+            return;
+        }
+
+        if (!await CommitActiveEditAsync(persistToStore: true))
+            return;
+
+        var current = currentNoteMessages.FirstOrDefault(m =>
+            string.Equals(m.ItemId, entryId, StringComparison.OrdinalIgnoreCase) && m.DeletedAt is null);
+        if (current is null)
+        {
+            CancelBackgroundDialog();
+            return;
+        }
+
+        if (string.Equals(NotePaperStyle.NormalizeColor(current.NoteBackgroundColor), color,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            CancelBackgroundDialog();
+            return;
+        }
+
+        try
+        {
+            var updated = ChatMessageHelper.SetNoteBackground(current, color);
+            var commit = await NoteStore.CommitAsync(notebookId,
+                new(Entries: [NoteSyncMerger.Edited(current, updated)]));
+            if (commit.Changed)
+                SyncBridge.ScheduleAutoSyncNoteAfterLocalSave(notebookId,
+                    commit.Payload?.Title ?? ActiveNoteTitle);
+
+            CancelBackgroundDialog();
+            if (notebookId == activeNoteId && editingMessageIndex is null)
+                await LoadNote(notebookId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] Background save failed: {ex.GetType().Name}");
+            backgroundError = "Could not save the background. Try again.";
+        }
+    }
+
+    private async Task CopyEntryAsync(int index)
+    {
+        if (index < 0 || index >= currentNoteMessages.Count)
+            return;
+
+        var msg = currentNoteMessages[index];
+        var text = NoteContentFormatter.ToPlainText(msg.Content, msg.ContentFormat);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            await ShowCopyStatus("This entry is empty.", true);
+            return;
+        }
+
+        try
+        {
+            var copied = await JS.InvokeAsync<bool>("appCopyText", text);
+            await ShowCopyStatus(
+                copied ? "Copied to clipboard." : "Copy failed. Select the text and try Ctrl+C.", !copied);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] Copy failed: {ex.GetType().Name}");
+            await ShowCopyStatus("Copy failed. Select the text and try Ctrl+C.", true);
+        }
+    }
+
+    private async Task CopySelectionAsync()
+    {
+        if (entryEditor is null)
+            return;
+
+        try
+        {
+            await entryEditor.CopySelection();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] Selection copy failed: {ex.GetType().Name}");
+            await ShowCopyStatus("Copy failed. Select the text and try Ctrl+C.", true);
+        }
+    }
+
+    private async Task PastePlainTextAsync()
+    {
+        if (entryEditor is null)
+            return;
+
+        try
+        {
+            await entryEditor.PastePlainText();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] Plain-text paste failed: {ex.GetType().Name}");
+            await ShowCopyStatus("Could not paste as plain text.", true);
+        }
+    }
+
+    private async Task ShowCopyStatus(string message, bool isError)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("showNoteCopyStatus", message, isError);
+        }
+        catch
+        {
+            _saveError = message;
+        }
+    }
 
     private async Task StartEdit(int index)
     {
