@@ -51,7 +51,7 @@ Uninstalling the GitHub desktop app also stops and removes Home Server (service,
 
 ## Voice {#voice}
 
-**Assistant name** is the wake word for Voice mode in Chat (soundwave button). If Home Assistant is connected on the desktop app, the same name addresses smart-home commands (`Hey Bro, turn off the kitchen light`). Two or more syllables work better than a short common word. Stored on this device (and synced with **About you**).
+**Assistant name** is the wake word for Voice mode in Chat (soundwave button). The default is **Wiz-Ionic** (pronounced “wiz-eye-onic”). If Home Assistant is connected on the desktop app, the same name addresses smart-home commands (`Hey Wiz-Ionic, turn off the kitchen light`). Two or more syllables work better than a short common word. Stored on this device (and synced with **About you**).
 
 Voice mode listens for the wake word, captures until you pause, sends the command, and speaks the reply. By default it then waits for the wake word again so it does not transcribe music or background noise. Optional **Keep listening after a command** allows ~30s of follow-ups without the name. The mic button is still push-to-talk dictation into the box.
 

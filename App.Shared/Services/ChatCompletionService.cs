@@ -149,6 +149,7 @@ public sealed class ChatCompletionService : IChatCompletionService
         // Omni collections run server-side multimodal tools; client function-invocation would compete.
         if (isOmniCollection)
             supportsTools = false;
+        bool modelSupportsTools = supportsTools;
         bool supportsVision = modelInfo?.SupportsVision ?? ResolveLocalCapability(modelId, tools: false)
                               || isOmniCollection;
         int contextSize = modelInfo?.ContextSize ?? ResolveLocalContextSize(modelId);
@@ -262,6 +263,12 @@ public sealed class ChatCompletionService : IChatCompletionService
             var haPromptInjected = false;
             Func<string, IList<AiChatMessage>?, string>? escalation = null;
             AITool? escalationTool = null;
+            string? runtimeRouterSummary = null;
+            int? runtimePinnedCount = null;
+            int? runtimeRecentTurnCount = null;
+            string? runtimeRouteSummary = null;
+            var runtimeLoadableGroups = new List<string>();
+            var runtimePromptBlock = "";
 
             if (supportsTools)
             {
@@ -278,7 +285,8 @@ public sealed class ChatCompletionService : IChatCompletionService
                         source: "Skill");
                     _currentRoute = route;
                     _currentTools = _toolProvider.GetToolsForModules(skillCtx.Modules, includeMcp: skillCtx.IncludeMcp);
-                    _trace.Record($"🧭 Route: Skill → {skillCtx.SkillName} [{string.Join("+", skillCtx.Modules)}] mcp={skillCtx.IncludeMcp}");
+                    runtimeRouteSummary = $"Skill → {skillCtx.SkillName} [{string.Join("+", skillCtx.Modules)}] mcp={skillCtx.IncludeMcp}";
+                    _trace.Record($"🧭 Route: {runtimeRouteSummary}");
                     AppendSystemInstruction(chatHistory, skillCtx.SystemInstructions);
                 }
                 else
@@ -312,23 +320,29 @@ public sealed class ChatCompletionService : IChatCompletionService
 
                     var src = string.IsNullOrWhiteSpace(route.Source) ? "Rules" : route.Source;
                     var reason = string.IsNullOrWhiteSpace(route.Reason) ? "" : $" ({route.Reason})";
+                    var routerSummary = route.Source?.StartsWith("Roomy", StringComparison.Ordinal) == true
+                        ? "skipped"
+                        : $"{_keyStore.ToolRoutingMode} {routeMs:0}ms";
+                    runtimeRouterSummary = routerSummary;
+                    runtimePinnedCount = pinned.Count;
+                    runtimeRecentTurnCount = recentTurns.Count;
                     _trace.Record(
                         $"🧭 Context: {ToolExposureTierPolicy.Label(exposureTier)} " +
                         $"({ToolExposureTierPolicy.FormatContext(contextLimit)}) · " +
-                        $"router {(route.Source?.StartsWith("Roomy", StringComparison.Ordinal) == true ? "skipped" : $"{_keyStore.ToolRoutingMode} {routeMs:0}ms")} · " +
+                        $"router {routerSummary} · " +
                         $"pins {pinned.Count} · recent turns {recentTurns.Count}");
                     if (route.HasTools)
                     {
                         var modList = string.Join("+", route.Modules);
-                        _trace.Record(
-                            route.TargetModule != null
-                                ? $"🧭 Route: {src} → {route.Type} → {route.TargetModule} [{modList}]{reason}"
-                                : $"🧭 Route: {src} → {route.Type} → {modList}{reason}");
+                        runtimeRouteSummary = route.TargetModule != null
+                            ? $"{src} → {route.Type} → {route.TargetModule} [{modList}]{reason}"
+                            : $"{src} → {route.Type} → {modList}{reason}";
                     }
                     else
                     {
-                        _trace.Record($"🧭 Route: {src} → PureChat{reason}");
+                        runtimeRouteSummary = $"{src} → PureChat{reason}";
                     }
+                    _trace.Record($"🧭 Route: {runtimeRouteSummary}");
 
                     if (!route.HasTools && _currentTools.Count > 0)
                         _trace.Record("📌 Pinned tools kept available (Tier 0): search and skill authoring cannot be lost to a misroute.");
@@ -605,6 +619,7 @@ public sealed class ChatCompletionService : IChatCompletionService
                             "name. Do not say a capability is unavailable before trying it.");
 
                         _trace.Record($"🔎 Loadable groups: {string.Join(", ", loadable.Select(g => g.Key))}");
+                        runtimeLoadableGroups.AddRange(loadable.Select(g => g.Key));
                     }
                 }
 
@@ -679,8 +694,27 @@ public sealed class ChatCompletionService : IChatCompletionService
                 _currentTools = [];
                 client = WrapForInspector(baseClient, modelId);
                 chatOptions = new ChatOptions { MaxOutputTokens = defaultMaxOutputTokens };
-                _trace.Record("🧭 Route: PureChat (model tools unavailable)");
+                runtimeRouteSummary = "PureChat (model tools unavailable)";
+                _trace.Record($"🧭 Route: {runtimeRouteSummary}");
             }
+
+            runtimePromptBlock = RuntimeFactsPrompt.Build(new RuntimeFactsPromptInput(
+                ModelLabel: string.IsNullOrWhiteSpace(modelInfo?.Label) ? modelId : modelInfo.Label,
+                ModelId: modelId,
+                ProviderName: modelInfo?.ProviderName ?? "unknown provider",
+                ContextWindow: contextLimit,
+                ExposureTier: ToolExposureTierPolicy.ForContext(contextLimit),
+                RouterSummary: runtimeRouterSummary,
+                PinnedToolCount: runtimePinnedCount,
+                RecentTurnCount: runtimeRecentTurnCount,
+                RouteSummary: runtimeRouteSummary,
+                SupportsToolCalling: modelSupportsTools,
+                SupportsVision: supportsVision,
+                IsOmniCollection: isOmniCollection,
+                KnowledgeCutoff: modelInfo?.KnowledgeCutoff,
+                AttachedTools: _currentTools.OfType<AIFunction>().Select(f => f.Name).ToList(),
+                LoadableGroups: runtimeLoadableGroups));
+            AppendSystemInstruction(chatHistory, runtimePromptBlock);
 
             var prepMs = (DateTime.UtcNow - wallStart).TotalMilliseconds;
             await EnsureLemonadeLoadedAsync(modelId, ct);
@@ -708,6 +742,8 @@ public sealed class ChatCompletionService : IChatCompletionService
                             _trace.Record("PDF draft: gathering information with tools");
                             var gather = new List<AiChatMessage>();
                             PrependSystemPrompt(gather, memoryPrompt.Block);
+                            if (!string.IsNullOrWhiteSpace(runtimePromptBlock))
+                                AppendSystemInstruction(gather, runtimePromptBlock);
                             AppendSystemInstruction(gather, "Gather the information or perform the actions explicitly requested by the user. Use the available tools when needed. Do not write the document in this step.");
                             if (homeToolsEnabled && homeIntent != ProjectHomeIntent.Access.None)
                                 AppendSystemInstruction(gather, "For Home Assistant, use the named devices and actions in the request. For status, list entities and read their current state. Do not infer a different device or action.");
