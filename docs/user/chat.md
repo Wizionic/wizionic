@@ -46,6 +46,8 @@ If a model cannot see images, **Vision** on the selected profile can describe at
 
 If tools appear for this chat, the model may search the web, read a URL, use notes/calendar/gallery, create PDFs, Lemonade image/speech, or connectors you enabled. It should only call tools that are listed. See [Tools](/help/tools) and [Settings → tool routing](/help/tool-routing).
 
+The model is told which model and provider it is running on, its context window, and the tools available for the turn, so it can answer questions about itself.
+
 **Lemonade Omni** runs its own server-side tools. Wizionic tools (Home Assistant, notes, web search, PDFs, and connectors) are disabled when Omni is the chat model, raw or inside a profile. Use a regular chat model for app tools; Omni can still generate images and speak on its own.
 
 **Tools (N):** in the reasoning collapse is the *available* set for that turn, not what ran. `lemonade_generate_image` listed there does not mean Lemonade drew the picture.

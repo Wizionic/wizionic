@@ -1973,7 +1973,7 @@ public class SqliteKeyStore : IKeyStore
                 return _userProfile.AssistantName.Trim();
             var ha = (_homeAssistantConfig.AssistantName ?? "").Trim();
             if (!string.IsNullOrWhiteSpace(ha)
-                && !ha.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+                && !KeyStoreDefaults.IsDefaultAssistantName(ha))
                 return ha;
             return KeyStoreDefaults.DefaultAssistantName;
         }
@@ -2002,7 +2002,7 @@ public class SqliteKeyStore : IKeyStore
 
         if (string.IsNullOrWhiteSpace(_userProfile.AssistantName)
             && !string.IsNullOrWhiteSpace(incoming)
-            && !incoming.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+            && !KeyStoreDefaults.IsDefaultAssistantName(incoming))
         {
             await SetAssistantNameAsync(incoming, ct);
         }
@@ -2022,7 +2022,7 @@ public class SqliteKeyStore : IKeyStore
             return;
         var ha = (_homeAssistantConfig.AssistantName ?? "").Trim();
         if (string.IsNullOrWhiteSpace(ha)
-            || ha.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+            || KeyStoreDefaults.IsDefaultAssistantName(ha))
             return;
         await SetAssistantNameAsync(ha, ct);
     }

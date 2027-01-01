@@ -101,6 +101,8 @@ Streaming tokens → UI (TTFT / total / ctx used/limit); IConversationStore save
 
 **Context compact:** Toolbar button summarizes older turns to free window space without clearing the chat.
 
+**Runtime self-awareness:** the locked core identifies `{{assistant_name}}` as the assistant in Wizionic and points to Runtime facts. After routing/tool selection, `ChatCompletionService` appends a `# Runtime facts (this turn)` system block built by `RuntimeFactsPrompt` (`App.Core/Chat`): model label/id/provider, context window + tier + router/pin/recent-turn summary, route summary, attached and loadable tool groups, tool-calling/vision/Omni capability, and knowledge cutoff when known. This mirrors the meaningful Model/Context/Route/Tools/Loadable trace lines without replaying the raw trace or post-response timings (TTFT, tok/s, token counts). The block contains no credentials, URLs, or server launch/backend settings.
+
 ### Memories (`App.Core/Memory`, `App.Shared/Services/Memory`)
 
 Memories are one record per entry, not a RAG database and not a settings blob.
@@ -311,7 +313,7 @@ listen (mic open, echoCancellation)
 
 Default: **every command needs the wake word** so AVR music / background noise is not transcribed. Optional `UserProfileSettings.VoiceFollowUpWithoutWake` allows ~30s of follow-ups. Utterances longer than 8s are ignored unless that follow-up window is open.
 
-**Wake word storage:** `IKeyStore.AssistantName` on the **profile** (`UserProfileSettings.AssistantName`) plus a dedicated key `wasm-assistant-name`. `HomeAssistantAssistantName` is an alias for routing call sites. Do **not** stamp the old HA-blob default `"Home"` over a saved name. Syncs with settings category **Profile**. UI: Settings → Voice. Help: `settings-voice`.
+**Wake word storage:** `IKeyStore.AssistantName` on the **profile** (`UserProfileSettings.AssistantName`) plus a dedicated key `wasm-assistant-name`. `HomeAssistantAssistantName` is an alias for routing call sites. Do **not** stamp the old HA-blob default `"Home"` over a saved name; `KeyStoreDefaults.IsDefaultAssistantName` recognizes both the current `"Wiz-Ionic"` default and legacy `"Home"`. Syncs with settings category **Profile**. UI: Settings → Voice. Help: `settings-voice`.
 
 ### Omni collections
 
@@ -755,9 +757,9 @@ The HA page is a **companion** (status + area-grouped device toggles + embed), n
 | Base URL | `IKeyStore.HomeAssistantBaseUrl` | e.g. `http://192.168.4.23:8123` |
 | Long-lived token | `IKeyStore.HomeAssistantToken` | Bearer token from HA Profile → Security (Help `?` on the field) |
 | Device summary cache | `IKeyStore.HomeAssistantDeviceSummary` | Cleartext catalog (domains + **areas**) refreshed on save/test/tool success and while the HA page is open |
-| Assistant name (wake word) | `IKeyStore.AssistantName` / `UserProfileSettings.AssistantName` + key `wasm-assistant-name` | Settings → Voice. Default display `Home`. `HomeAssistantAssistantName` is an alias. **Not** owned by the HA blob. |
+| Assistant name (wake word) | `IKeyStore.AssistantName` / `UserProfileSettings.AssistantName` + key `wasm-assistant-name` | Settings → Voice. Default display `Wiz-Ionic` (legacy `Home` is still treated as a default). `HomeAssistantAssistantName` is an alias. **Not** owned by the HA blob. |
 
-Credentials are normalized by `HomeAssistantCredentials` (Core) and persisted in `HomeAssistantConfig` (SQLite / localStorage). Do not migrate HA’s old default `"Home"` over a saved wake word. Profile sync carries the name; HA sync carries URL/token only.
+Credentials are normalized by `HomeAssistantCredentials` (Core) and persisted in `HomeAssistantConfig` (SQLite / localStorage). Do not migrate HA’s old default `"Home"` (or the current `"Wiz-Ionic"` default) over a saved wake word. Profile sync carries the name; HA sync carries URL/token only.
 
 The page calls `TestConnectionAsync`, `GetInstanceInfoAsync` (`GET /api/config` — location name, version), `GetDeviceRowsAsync` (entities + areas), and `BuildDeviceCatalogAsync`. Lights/switches/covers/locks can be toggled on the page via `CallService`. **Disconnect** clears URL/token on this device.
 

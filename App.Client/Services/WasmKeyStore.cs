@@ -1962,7 +1962,7 @@ public class WasmKeyStore : IKeyStore
                 return _userProfile.AssistantName.Trim();
             var ha = (_homeAssistantConfig.AssistantName ?? "").Trim();
             if (!string.IsNullOrWhiteSpace(ha)
-                && !ha.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+                && !KeyStoreDefaults.IsDefaultAssistantName(ha))
                 return ha;
             return KeyStoreDefaults.DefaultAssistantName;
         }
@@ -1992,7 +1992,7 @@ public class WasmKeyStore : IKeyStore
         // Never stamp the old HA default "Home" over a saved wake word.
         if (string.IsNullOrWhiteSpace(_userProfile.AssistantName)
             && !string.IsNullOrWhiteSpace(incoming)
-            && !incoming.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+            && !KeyStoreDefaults.IsDefaultAssistantName(incoming))
         {
             await SetAssistantNameAsync(incoming, ct);
         }
@@ -2012,7 +2012,7 @@ public class WasmKeyStore : IKeyStore
             return;
         var ha = (_homeAssistantConfig.AssistantName ?? "").Trim();
         if (string.IsNullOrWhiteSpace(ha)
-            || ha.Equals(KeyStoreDefaults.DefaultAssistantName, StringComparison.OrdinalIgnoreCase))
+            || KeyStoreDefaults.IsDefaultAssistantName(ha))
             return;
         await SetAssistantNameAsync(ha, ct);
     }
